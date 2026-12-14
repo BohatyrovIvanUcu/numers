@@ -1,0 +1,6 @@
+/target
+/.venv
+__pycache__/
+*.so
+.hypothesis/
+.pytest_cache/
