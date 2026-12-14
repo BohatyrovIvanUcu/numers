@@ -1,0 +1,38 @@
+# Tests of NumPy that fail with rumpy for a known reason. See numpy_suite.py.
+
+# They check `type(x) is np.ndarray`. Ours is rumpy.Array, a subclass.
+suite.lib.test_function_base.TestDiff::test_n
+suite.lib.test_function_base.TestPercentile::test_fraction
+suite.lib.test_function_base.TestQuantile::test_fraction
+suite.lib.test_shape_base.TestApplyAlongAxis::test_axis_insertion
+suite.lib.test_shape_base.TestSqueeze::test_basic
+suite.lib.test_shape_base.TestKron::test_return_type
+suite.linalg.test_linalg.TestSolve::test_sq_cases
+suite.linalg.test_linalg.TestInv::test_sq_cases
+suite.linalg.test_linalg.TestEig::test_sq_cases
+suite.linalg.test_linalg.TestSVD::test_sq_cases
+suite.linalg.test_linalg.TestSVDHermitian::test_herm_cases
+suite.linalg.test_linalg.TestPinv::test_sq_cases
+suite.linalg.test_linalg.TestPinvHermitian::test_herm_cases
+suite.linalg.test_linalg.TestLstsq::test_sq_cases
+suite._core.test_indexing.TestIndexing::test_void_scalar_empty_tuple
+suite._core.test_umath.TestSpecialMethods::test_priority
+suite._core.test_multiarray.TestZeroRank::test_real_imag
+suite._core.test_multiarray.TestSubscripting::test_test_zero_rank
+suite._core.test_ufunc.TestUfunc::test_output_ellipsis[array]
+suite._core.test_ufunc.TestUfunc::test_array_wrap_array_priority
+suite._core.test_numeric.TestNonzero::test_return_type
+suite._core.test_numeric.TestRequire::test_ensure_array
+
+# `np.array(x) is y` where x.__array__() returns the Array y. We return a view of y.
+suite._core.test_multiarray.TestArrayCreationCopyArgument::test___array__
+suite._core.test_multiarray.TestArrayCreationCopyArgument::test___array__copy_arg
+suite._core.test_multiarray.TestArrayCreationCopyArgument::test___array__copy_once
+
+# `b.base is a.base`: our view has one more array in between.
+suite._core.test_einsum.TestEinsum::test_einsum_views
+
+# Next to another subclass: datetime == float, and an __array_ufunc__ that accepts only exact types.
+suite._core.test_umath.TestSpecialMethods::test_ufunc_override_where
+suite._core.test_multiarray::test_equal_subclass_no_override[M8-d-eq]
+suite._core.test_multiarray::test_equal_subclass_no_override[M8-d-ne]

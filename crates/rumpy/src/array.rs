@@ -46,7 +46,11 @@ impl Layout {
             return Err(Error::TooManyDims(shape.len()));
         }
         assert_eq!(shape.len(), strides.len());
-        let mut l = Layout { ndim: shape.len(), shape: [1; MAX_NDIM], strides: [0; MAX_NDIM] };
+        let mut l = Layout {
+            ndim: shape.len(),
+            shape: [1; MAX_NDIM],
+            strides: [0; MAX_NDIM],
+        };
         l.shape[..l.ndim].copy_from_slice(shape);
         l.strides[..l.ndim].copy_from_slice(strides);
         Ok(l)
@@ -71,7 +75,10 @@ impl Layout {
 
     /// Strides that walk this layout as if it had `shape`.
     pub(crate) fn broadcast(&self, shape: &[usize]) -> Result<[isize; MAX_NDIM]> {
-        let lead = shape.len().checked_sub(self.ndim).ok_or(Error::ShapeMismatch)?;
+        let lead = shape
+            .len()
+            .checked_sub(self.ndim)
+            .ok_or(Error::ShapeMismatch)?;
         let mut out = [0; MAX_NDIM];
         for i in 0..self.ndim {
             if self.shape[i] == 1 {
@@ -89,7 +96,13 @@ impl Layout {
         if index.len() != self.ndim || index.iter().zip(self.shape()).any(|(i, n)| i >= n) {
             return None;
         }
-        Some(index.iter().zip(&self.strides).map(|(&i, &s)| i as isize * s).sum())
+        Some(
+            index
+                .iter()
+                .zip(&self.strides)
+                .map(|(&i, &s)| i as isize * s)
+                .sum(),
+        )
     }
 
     fn t(mut self) -> Self {
@@ -118,8 +131,16 @@ impl<'a, T> View<'a, T> {
     /// # Safety
     /// Every element reachable through `shape` and `strides` must be aligned, initialized and
     /// valid for reads for `'a`, and nothing may write to it during that time.
-    pub unsafe fn from_raw_parts(ptr: *const T, shape: &[usize], strides: &[isize]) -> Result<Self> {
-        Ok(View { ptr, layout: Layout::new(shape, strides)?, life: PhantomData })
+    pub unsafe fn from_raw_parts(
+        ptr: *const T,
+        shape: &[usize],
+        strides: &[isize],
+    ) -> Result<Self> {
+        Ok(View {
+            ptr,
+            layout: Layout::new(shape, strides)?,
+            life: PhantomData,
+        })
     }
 
     pub fn shape(&self) -> &[usize] {
@@ -140,7 +161,10 @@ impl<'a, T> View<'a, T> {
 
     /// The transposed view. Nothing is copied.
     pub fn t(self) -> Self {
-        View { layout: self.layout.t(), ..self }
+        View {
+            layout: self.layout.t(),
+            ..self
+        }
     }
 }
 
@@ -158,8 +182,16 @@ impl<'a, T> ViewMut<'a, T> {
     /// Every element reachable through `shape` and `strides` must be aligned and valid for writes
     /// for `'a`, no two indices may reach the same element, and nothing else may access the
     /// elements during that time. They may be uninitialized.
-    pub unsafe fn from_raw_parts_mut(ptr: *mut T, shape: &[usize], strides: &[isize]) -> Result<Self> {
-        Ok(ViewMut { ptr, layout: Layout::new(shape, strides)?, life: PhantomData })
+    pub unsafe fn from_raw_parts_mut(
+        ptr: *mut T,
+        shape: &[usize],
+        strides: &[isize],
+    ) -> Result<Self> {
+        Ok(ViewMut {
+            ptr,
+            layout: Layout::new(shape, strides)?,
+            life: PhantomData,
+        })
     }
 
     pub fn shape(&self) -> &[usize] {
@@ -192,11 +224,18 @@ impl<T> Array<T> {
         }
         let need = count(shape).unwrap_or(usize::MAX);
         if need != data.len() {
-            return Err(Error::LengthMismatch { data: data.len(), shape: need });
+            return Err(Error::LengthMismatch {
+                data: data.len(),
+                shape: need,
+            });
         }
         let mut dims = [1; MAX_NDIM];
         dims[..shape.len()].copy_from_slice(shape);
-        Ok(Array { data, ndim: shape.len(), dims })
+        Ok(Array {
+            data,
+            ndim: shape.len(),
+            dims,
+        })
     }
 
     pub fn shape(&self) -> &[usize] {
@@ -214,25 +253,39 @@ impl<T> Array<T> {
 
     pub fn view(&self) -> View<'_, T> {
         let layout = Layout::c_order(self.shape()).expect("checked on construction");
-        View { ptr: self.data.as_ptr(), layout, life: PhantomData }
+        View {
+            ptr: self.data.as_ptr(),
+            layout,
+            life: PhantomData,
+        }
     }
 
     pub fn view_mut(&mut self) -> ViewMut<'_, T> {
         let layout = Layout::c_order(self.shape()).expect("checked on construction");
-        ViewMut { ptr: self.data.as_mut_ptr(), layout, life: PhantomData }
+        ViewMut {
+            ptr: self.data.as_mut_ptr(),
+            layout,
+            life: PhantomData,
+        }
     }
 }
 
 impl<T: Copy + Default> Array<T> {
     /// An array of zeros (`false` for `bool`).
     pub fn zeros(shape: &[usize]) -> Result<Self> {
-        let n = count(shape).ok_or(Error::LengthMismatch { data: 0, shape: usize::MAX })?;
+        let n = count(shape).ok_or(Error::LengthMismatch {
+            data: 0,
+            shape: usize::MAX,
+        })?;
         Self::from_vec(vec![T::default(); n], shape)
     }
 }
 
 impl<T: fmt::Debug> fmt::Debug for Array<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Array").field("shape", &self.shape()).field("data", &self.data).finish()
+        f.debug_struct("Array")
+            .field("shape", &self.shape())
+            .field("data", &self.data)
+            .finish()
     }
 }

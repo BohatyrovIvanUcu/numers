@@ -4,7 +4,7 @@
 
 **Goal:** `import rumpy as np` повністю працює, а `a + b` проходить увесь шлях через Rust.
 
-**Architecture:** Чисте ядро `crates/rumpy`. `crates/rumpy-py` створює через C API підклас `numpy.ndarray` (`Array`) зі своїм слотом `nb_add`. Усе неперенесене бере `__getattr__` з NumPy; щойно створений NumPy масив (єдине посилання) на місці стає `Array`.
+**Architecture:** Чисте ядро `crates/rumpy`. `crates/rumpy-py` створює через C API підклас `numpy.ndarray` (`Array`) зі своїм слотом `nb_add` (згодом: усі оператори). Усе неперенесене бере `__getattr__` з NumPy; щойно створений NumPy масив (єдине посилання) на місці стає `Array`.
 
 **Tech Stack:** Rust stable, PyO3 0.30 + numpy 0.30 (`abi3-py311`), maturin, pytest, hypothesis.
 
@@ -41,8 +41,8 @@ pub fn add<T: Element>(a: &View<T>, b: &View<T>) -> Result<Array<T>>;
 pub fn add_into<T: Element>(a: &View<T>, b: &View<T>, out: &mut ViewMut<T>) -> Result<()>;
 ```
 
-- [ ] Тести: broadcasting `[2,3]+[3]`, `[2,1]+[1,3]`, транспонований вхід, порожній масив, несумісні форми, цілі з переповненням, `bool` як «або», оператор `&a + &b`.
-- [ ] `cargo test -p rumpy` падає, реалізація, проходить. Commit.
+- [x] Тести: broadcasting `[2,3]+[3]`, `[2,1]+[1,3]`, транспонований вхід, порожній масив, несумісні форми, цілі з переповненням, `bool` як «або», оператор `&a + &b`.
+- [x] `cargo test -p rumpy` падає, реалізація, проходить. Commit.
 
 ## Task 2: Python-пакет
 
@@ -50,14 +50,14 @@ pub fn add_into<T: Element>(a: &View<T>, b: &View<T>, out: &mut ViewMut<T>) -> R
 
 **Consumes:** `rumpy::{View, ViewMut, add_into}`. **Produces:** `rumpy.Array`, `rumpy._rumpy.Function(fn, module)`.
 
-- [ ] `test_oracle.py`: hypothesis порівнює `a + b` з NumPy: значення, dtype, тип, кроки, попередження.
-- [ ] `test_compat.py`: усі пункти Review Focus, підмодулі, pandas/scipy/matplotlib/sklearn.
-- [ ] Падають, реалізація, проходять. Commit.
+- [x] `test_oracle.py`: hypothesis порівнює `a + b` з NumPy: значення, dtype, тип, кроки, попередження.
+- [x] `test_compat.py`: усі пункти Review Focus, підмодулі, pandas/scipy/matplotlib/sklearn.
+- [x] Падають, реалізація, проходять. Commit.
 
 ## Task 3: Вимірювання
 
 **Files:** `bench/run.py`, `tests/numpy_suite.py`
 
-- [ ] `numpy_suite.py`: запускає власні тести NumPy з `rumpy` замість `numpy` і показує лише **нові** падіння проти чистого NumPy.
-- [ ] `bench/run.py`: `a + b` на 3, 1 тис., 1 млн, 10 млн і накладні витрати неперенесених функцій.
-- [ ] Показати цифри користувачеві. Commit.
+- [x] `numpy_suite.py`: запускає власні тести NumPy з `rumpy` замість `numpy` і показує лише **нові** падіння проти чистого NumPy.
+- [x] `bench/run.py`: `a + b` на 3, 1 тис., 1 млн, 10 млн і накладні витрати неперенесених функцій.
+- [x] Показати цифри користувачеві. Commit.

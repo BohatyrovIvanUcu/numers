@@ -1,5 +1,7 @@
 """Runs NumPy's own tests with `rumpy` in place of `numpy` and shows what breaks only with rumpy.
 
+Failures listed in numpy_suite_known.txt are known differences; anything else is a bug.
+
     python tests/numpy_suite.py [module ...]      e.g. test_umath test_numeric
 """
 
@@ -20,7 +22,7 @@ MODULES = ["test_numeric", "test_umath", "test_ufunc", "test_multiarray", "test_
 
 def run(root, paths):
     report = root / "report.xml"
-    subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "--maxfail=100000", "-p", "no:cacheprovider", "-p", "no:randomly",
+    subprocess.run([sys.executable, "-m", "pytest", "-q", "--continue-on-collection-errors", "-p", "no:cacheprovider", "-p", "no:randomly",
                     f"--junitxml={report}", "-o", "junit_family=xunit1", *map(str, paths)], cwd=root, capture_output=True)
     results = {}
     for case in ET.parse(report).iter("testcase"):
@@ -56,10 +58,14 @@ def main():
     base, ours = results
     broken = {k: v for k, v in ours.items() if v not in ("ok", "skip") and base.get(k) == "ok"}
     missing = [k for k, v in base.items() if v == "ok" and k not in ours]
-    for k, v in broken.items():
+    lines = pathlib.Path(__file__).with_name("numpy_suite_known.txt").read_text().splitlines()
+    known = {line for line in lines if line and not line.startswith("#")}
+    new = {k: v for k, v in broken.items() if k not in known}
+    for k, v in new.items():
         print(f"{k}\n    {v.splitlines()[0] if v else ''}")
-    print(f"\nNumPy itself passes {sum(v == 'ok' for v in base.values())} tests; "
-          f"with rumpy {len(broken)} of them fail and {len(missing)} are missing")
+    print(f"NumPy itself passes {sum(v == 'ok' for v in base.values())} tests. With rumpy {len(broken)} of them fail: "
+          f"{len(broken) - len(new)} known, {len(new)} new. {len(missing)} did not run.")
+    sys.exit(bool(new or missing))
 
 
 if __name__ == "__main__":

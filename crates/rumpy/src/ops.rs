@@ -99,8 +99,8 @@ pub fn broadcast_shape(a: &[usize], b: &[usize]) -> Result<([usize; MAX_NDIM], u
 pub fn axis_order(ndim: usize, strides: &[&[isize]]) -> [usize; MAX_NDIM] {
     // `order` is built innermost first and reversed at the end.
     let mut order = [0; MAX_NDIM];
-    for i in 0..ndim {
-        order[i] = ndim - 1 - i;
+    for (i, axis) in order[..ndim].iter_mut().enumerate() {
+        *axis = ndim - 1 - i;
     }
     for i in 1..ndim {
         let axis = order[i];
@@ -172,7 +172,14 @@ fn binary<T: Copy>(
         // SAFETY: `at` is the offset of an in-bounds index, and `len` and `step` walk one axis of
         // the same shape. The constructors of the views promise that all of it is valid.
         unsafe {
-            inner(len, out.ptr.offset(at[0]), a.ptr.offset(at[1]), b.ptr.offset(at[2]), step, f);
+            inner(
+                len,
+                out.ptr.offset(at[0]),
+                a.ptr.offset(at[1]),
+                b.ptr.offset(at[2]),
+                step,
+                f,
+            );
         }
         let mut axis = outer;
         loop {
@@ -226,7 +233,8 @@ unsafe fn inner<T: Copy>(
             }
             [so, sa, sb] => {
                 for i in 0..len as isize {
-                    out.offset(i * so).write(f(*a.offset(i * sa), *b.offset(i * sb)));
+                    out.offset(i * so)
+                        .write(f(*a.offset(i * sa), *b.offset(i * sb)));
                 }
             }
         }

@@ -23,12 +23,13 @@ _FUNCTIONS = (_types.FunctionType, _types.BuiltinFunctionType, type(_np.mean), t
 def _export(module, name):
     """Finds ``name`` in the NumPy twin of ``module`` and keeps it there for the next time."""
     value = getattr(_np if module is _sys.modules[__name__] else _importlib.import_module(_twin(module.__name__)), name)
+    if name.startswith("_"):
+        return value
     if isinstance(value, _types.ModuleType) and value.__name__ == f"{_twin(module.__name__)}.{name}":
         return _importlib.import_module(f"{module.__name__}.{name}")
     if isinstance(value, _FUNCTIONS):
-        func = value
-        value = _functools.update_wrapper(_Function(func, name), func)
-        value.__module__, value.__name__, value.__qualname__ = module.__name__, name, name
+        doc, value = value.__doc__, _Function(value, name, value is _np.array)
+        value.__module__, value.__name__, value.__qualname__, value.__doc__ = module.__name__, name, name, doc
         setattr(module, name, value)
     return value
 
@@ -57,13 +58,33 @@ class _Submodules(_abc.MetaPathFinder, _abc.Loader):
         _attach(module)
 
 
+_plain_asarray = _Function(_np.asarray, "asarray")
+
+
+@_functools.wraps(_np.asarray)
 def asarray(a, *args, **kwargs):
-    # An Array comes back as itself; a plain ndarray becomes an Array that shares its memory.
-    result = (_np.asanyarray if type(a) is Array else _np.asarray)(a, *args, **kwargs)
-    return result.view(Array) if type(result) is _np.ndarray else result
+    if type(a) is Array:
+        return _np.asanyarray(a, *args, **kwargs)  # comes back as itself if nothing changes
+    result = _plain_asarray(a, *args, **kwargs)
+    return a.view(Array) if result is a else result
 
 
-asarray.__doc__ = _np.asarray.__doc__
+asarray.__module__ = __name__
+
+
+def _reduce_ex(self, protocol):
+    # NumPy pickles the data of subclasses in band, which copies it. Let it see a plain array.
+    func, args, *state = self.view(_np.ndarray).__reduce_ex__(protocol)
+    if state:
+        return _np.ndarray.__reduce_ex__(self, protocol)
+    return _rebuild, (func, *args)
+
+
+def _rebuild(func, *args):
+    return _Function(func, "")(*args)
+
+
+Array.__reduce_ex__ = _reduce_ex
 
 _attach(_sys.modules[__name__])
 _sys.meta_path.append(_Submodules())

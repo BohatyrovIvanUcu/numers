@@ -1,37 +1,124 @@
-//! `a + b`
+//! The operators of `Array`.
+//!
+//! Each one is computed in Rust where it is ported and possible. NumPy does everything else, on
+//! plain `ndarray`s, so that it and other array types behave as if `Array` did not exist.
 
-use std::ffi::{c_int, c_long};
+#![allow(non_snake_case)] // the functions are named after their slots
+
+use std::ffi::{c_int, c_long, c_void};
 use std::mem::{size_of, zeroed};
 use std::ptr::null_mut;
 
 use numpy::npyffi::{
-    NPY_ARRAY_ALIGNED, NPY_ARRAY_F_CONTIGUOUS, NPY_TYPES, PY_ARRAY_API, PY_UFUNC_API, PyArrayObject,
-    PyArrayObject_fields, npy_intp,
+    NPY_ARRAY_ALIGNED, NPY_ARRAY_F_CONTIGUOUS, NPY_TYPES, PY_ARRAY_API, PY_UFUNC_API,
+    PyArrayObject, PyArrayObject_fields, npy_intp,
 };
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 use rumpy::raw::{RawBool, axis_order, broadcast_shape};
 use rumpy::{Element, MAX_NDIM, View, ViewMut, add_into};
 
-use crate::array::{Types, adopt, fields, plain, types};
+use crate::array::{Types, adopt_all, fields, plain, types};
 
 /// Elements from which other Python threads may run during the computation.
 const DETACH_FROM: usize = 1 << 15;
 
-pub unsafe extern "C" fn nb_add(a: *mut PyObject, b: *mut PyObject) -> *mut PyObject {
-    // SAFETY: Python calls slots while attached and with valid objects.
+/// Calls the slot of `numpy.ndarray` with plain arrays and turns a new result into an `Array`.
+macro_rules! via_numpy {
+    ($py:ident, $slot:ident as $kind:ident, $($x:ident),+ $(; $extra:expr)?) => {{
+        let t = types($py);
+        $(let $x = plain($py, t, $x);)+
+        let result = if $($x.is_null())||+ {
+            null_mut()
+        } else {
+            let slot: ffi::$kind = std::mem::transmute(t.slots[ffi::$slot as usize]);
+            slot($($x),+ $(, $extra)?)
+        };
+        $(ffi::Py_XDECREF($x);)+
+        if !result.is_null() {
+            adopt_all(t, result);
+        }
+        result
+    }};
+}
+
+macro_rules! operators {
+    (
+        binary { $($binary:ident $(=> $fast:ident)?,)* }
+        unary { $($unary:ident,)* }
+    ) => {
+        $(unsafe extern "C" fn $binary(a: *mut PyObject, b: *mut PyObject) -> *mut PyObject {
+            // SAFETY: Python calls slots while attached and with valid objects.
+            unsafe {
+                let py = Python::assume_attached();
+                $(if let Some(result) = $fast(py, types(py), a, b) {
+                    return result;
+                })?
+                via_numpy!(py, $binary as binaryfunc, a, b)
+            }
+        })*
+        $(unsafe extern "C" fn $unary(a: *mut PyObject) -> *mut PyObject {
+            // SAFETY: as above.
+            unsafe {
+                let py = Python::assume_attached();
+                via_numpy!(py, $unary as unaryfunc, a)
+            }
+        })*
+
+        pub const SLOTS: &[(c_int, *mut c_void)] = &[
+            $((ffi::$binary, $binary as ffi::binaryfunc as *mut c_void),)*
+            $((ffi::$unary, $unary as ffi::unaryfunc as *mut c_void),)*
+            (ffi::Py_nb_power, Py_nb_power as ffi::ternaryfunc as *mut c_void),
+            (ffi::Py_tp_richcompare, Py_tp_richcompare as ffi::richcmpfunc as *mut c_void),
+        ];
+    };
+}
+
+operators! {
+    binary {
+        Py_nb_add => fast,
+        Py_nb_subtract,
+        Py_nb_multiply,
+        Py_nb_true_divide,
+        Py_nb_floor_divide,
+        Py_nb_remainder,
+        Py_nb_divmod,
+        Py_nb_matrix_multiply,
+        Py_nb_and,
+        Py_nb_or,
+        Py_nb_xor,
+        Py_nb_lshift,
+        Py_nb_rshift,
+    }
+    unary {
+        Py_nb_negative,
+        Py_nb_positive,
+        Py_nb_absolute,
+        Py_nb_invert,
+    }
+}
+
+unsafe extern "C" fn Py_nb_power(
+    a: *mut PyObject,
+    b: *mut PyObject,
+    modulo: *mut PyObject,
+) -> *mut PyObject {
+    // SAFETY: as above.
     unsafe {
         let py = Python::assume_attached();
-        let t = types(py);
-        if let Some(result) = fast(py, t, a, b) {
-            return result;
-        }
-        // NumPy does everything else, and sees what it would see without us.
-        let (a, b) = (plain(py, t, a), plain(py, t, b));
-        let result = if a.is_null() || b.is_null() { null_mut() } else { (t.add)(a, b) };
-        ffi::Py_XDECREF(a);
-        ffi::Py_XDECREF(b);
-        adopt(t, result)
+        via_numpy!(py, Py_nb_power as ternaryfunc, a, b, modulo)
+    }
+}
+
+unsafe extern "C" fn Py_tp_richcompare(
+    a: *mut PyObject,
+    b: *mut PyObject,
+    op: c_int,
+) -> *mut PyObject {
+    // SAFETY: as above.
+    unsafe {
+        let py = Python::assume_attached();
+        via_numpy!(py, Py_tp_richcompare as richcmpfunc, a, b; op)
     }
 }
 
@@ -57,7 +144,12 @@ enum Operand<'a> {
 }
 
 /// `None` means that NumPy has to do it. No Python error is set then.
-unsafe fn fast(py: Python<'_>, t: &Types, a: *mut PyObject, b: *mut PyObject) -> Option<*mut PyObject> {
+unsafe fn fast(
+    py: Python<'_>,
+    t: &Types,
+    a: *mut PyObject,
+    b: *mut PyObject,
+) -> Option<*mut PyObject> {
     unsafe {
         let (a, b) = (operand(t, a)?, operand(t, b)?);
         let kind = match (&a, &b) {
@@ -93,7 +185,11 @@ unsafe fn fast(py: Python<'_>, t: &Types, a: *mut PyObject, b: *mut PyObject) ->
 }
 
 unsafe fn operand<'a>(t: &Types, obj: *mut PyObject) -> Option<Operand<'a>> {
-    const SWAPPED: u8 = if cfg!(target_endian = "little") { b'>' } else { b'<' };
+    const SWAPPED: u8 = if cfg!(target_endian = "little") {
+        b'>'
+    } else {
+        b'<'
+    };
     unsafe {
         if let Some(f) = fields(t, obj) {
             let usable = f.flags & NPY_ARRAY_ALIGNED != 0
@@ -191,12 +287,14 @@ unsafe fn run<T: Scalar>(
         for (i, s) in strides[..ndim].iter_mut().enumerate() {
             *s = *f.strides.add(i) / size_of::<T>() as isize;
         }
-        let mut out = ViewMut::from_raw_parts_mut(f.data.cast::<T>(), shape, &strides[..ndim]).ok()?;
+        let mut out =
+            ViewMut::from_raw_parts_mut(f.data.cast::<T>(), shape, &strides[..ndim]).ok()?;
 
         if T::FLOAT {
             PY_UFUNC_API.PyUFunc_clearfperr(py);
         }
-        let thread = (shape.iter().product::<usize>() >= DETACH_FROM).then(|| ffi::PyEval_SaveThread());
+        let thread =
+            (shape.iter().product::<usize>() >= DETACH_FROM).then(|| ffi::PyEval_SaveThread());
         let done = add_into(&a, &b, &mut out);
         if let Some(thread) = thread {
             ffi::PyEval_RestoreThread(thread);
@@ -251,7 +349,10 @@ fn layout<T>(shape: &[usize], a: &View<T>, b: &View<T>) -> Option<Layout> {
     if ndim == 1 {
         return Some(Layout::C);
     }
-    let (sa, sb) = (a.broadcast_strides(shape).ok()?, b.broadcast_strides(shape).ok()?);
+    let (sa, sb) = (
+        a.broadcast_strides(shape).ok()?,
+        b.broadcast_strides(shape).ok()?,
+    );
     let order = axis_order(ndim, &[&sa, &sb]);
     let mut long = order[..ndim].iter().filter(|&&i| shape[i] != 1);
     if long.clone().is_sorted() {

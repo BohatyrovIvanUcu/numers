@@ -8,9 +8,15 @@ fn arr<T>(data: Vec<T>, shape: &[usize]) -> Array<T> {
 #[test]
 fn broadcasts() {
     let c = &arr(vec![1, 2, 3, 4, 5, 6], &[2, 3]) + &arr(vec![10, 20, 30], &[3]);
-    assert_eq!((c.shape(), c.as_slice()), (&[2, 3][..], &[11, 22, 33, 14, 25, 36][..]));
+    assert_eq!(
+        (c.shape(), c.as_slice()),
+        (&[2, 3][..], &[11, 22, 33, 14, 25, 36][..])
+    );
     let c = &arr(vec![10, 20], &[2, 1]) + &arr(vec![1, 2, 3], &[1, 3]);
-    assert_eq!((c.shape(), c.as_slice()), (&[2, 3][..], &[11, 12, 13, 21, 22, 23][..]));
+    assert_eq!(
+        (c.shape(), c.as_slice()),
+        (&[2, 3][..], &[11, 12, 13, 21, 22, 23][..])
+    );
     let c = &arr(vec![5], &[]) + &arr(vec![6], &[]);
     assert_eq!((c.shape(), c.as_slice()), (&[][..], &[11][..]));
 }
@@ -49,16 +55,28 @@ fn three_dims_match_a_naive_loop() {
 fn empty_and_errors() {
     let e = arr(Vec::<f64>::new(), &[0, 3]);
     assert_eq!((&e + &arr(vec![1.0; 3], &[3])).shape(), &[0, 3]);
-    let bad = add(&arr(vec![1, 2], &[2]).view(), &arr(vec![1, 2, 3], &[3]).view());
+    let bad = add(
+        &arr(vec![1, 2], &[2]).view(),
+        &arr(vec![1, 2, 3], &[3]).view(),
+    );
     assert_eq!(bad.unwrap_err(), Error::ShapeMismatch);
-    assert_eq!(Array::<u8>::zeros(&[1; 9]).unwrap_err(), Error::TooManyDims(9));
+    assert_eq!(
+        Array::<u8>::zeros(&[1; 9]).unwrap_err(),
+        Error::TooManyDims(9)
+    );
     assert!(Array::<u8>::zeros(&[usize::MAX, 2]).is_err());
 }
 
 #[test]
 fn numpy_arithmetic() {
-    assert_eq!((&arr(vec![250u8], &[1]) + &arr(vec![10], &[1])).as_slice(), &[4]);
-    assert_eq!((&arr(vec![i64::MAX], &[1]) + &arr(vec![1], &[1])).as_slice(), &[i64::MIN]);
+    assert_eq!(
+        (&arr(vec![250u8], &[1]) + &arr(vec![10], &[1])).as_slice(),
+        &[4]
+    );
+    assert_eq!(
+        (&arr(vec![i64::MAX], &[1]) + &arr(vec![1], &[1])).as_slice(),
+        &[i64::MIN]
+    );
     let t = &arr(vec![true, false, true], &[3]) + &arr(vec![true, false, false], &[3]);
     assert_eq!(t.as_slice(), &[true, false, true]);
 }

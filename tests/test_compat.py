@@ -1,6 +1,7 @@
 """`import rumpy as np` must behave like `import numpy as np`."""
 
 import copy
+import inspect
 import pickle
 import subprocess
 import sys
@@ -78,7 +79,8 @@ def test_expressions(expr):
 def test_identity():
     a, out = np.arange(3.0), np.empty(3)
     plain = numpy.empty(3)
-    assert np.asarray(a) is a and np.asanyarray(a) is a
+    assert np.asarray(a) is a and np.asanyarray(a) is a and np.array(a, copy=False) is a
+    assert np.array(a) is not a and not np.shares_memory(np.array(a), a)
     assert np.add(a, a, out=out) is out and np.cumsum(a, out=plain) is plain and type(plain) is numpy.ndarray
     shared = np.asarray(plain)
     assert type(shared) is np.Array and np.shares_memory(shared, plain)
@@ -124,6 +126,33 @@ def test_pickle_copy_repr():
     assert repr(np.arange(3)) == "array([0, 1, 2])"
     for f in (np.mean, np.linalg.norm, np.random.rand, np.zeros):
         assert pickle.loads(pickle.dumps(f)) is f
+
+
+def test_pickle_without_copying():
+    a = np.arange(1000.0)
+    buffers = []
+    data = pickle.dumps(a, protocol=5, buffer_callback=buffers.append)
+    b = pickle.loads(data, buffers=buffers)
+    assert len(data) < 500 and type(b) is np.Array and np.shares_memory(a, b)
+
+
+def test_signatures():
+    for name in ("mean", "asarray", "zeros_like"):
+        assert inspect.signature(getattr(np, name)) == inspect.signature(getattr(numpy, name))
+
+
+def test_not_hashable():
+    with pytest.raises(TypeError):
+        hash(np.zeros(3))
+
+
+def test_plain_subclass_decides_the_type():
+    class Mine(numpy.ndarray):
+        pass
+
+    a, m = np.arange(3.0), numpy.arange(3.0).view(Mine)
+    for r in (a + m, m + a, a * m, a == m, np.add(a, m), np.add(m, a), np.apply_along_axis(lambda x: x.view(Mine), 0, a)):
+        assert type(r) is Mine
 
 
 def test_functions_as_methods():

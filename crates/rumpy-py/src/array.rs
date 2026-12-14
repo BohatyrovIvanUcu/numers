@@ -12,15 +12,15 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::PyType;
 
-use crate::add;
+use crate::ops;
 
 pub struct Types {
     /// `rumpy.Array`
     pub array: *mut PyTypeObject,
     /// `numpy.ndarray`
     pub ndarray: *mut PyTypeObject,
-    /// `numpy.ndarray.__add__`, the C slot
-    pub add: ffi::binaryfunc,
+    /// The C slots of `numpy.ndarray` that `Array` overrides, by slot number.
+    pub slots: [*mut c_void; 128],
 }
 
 // SAFETY: the pointers are set once and both types live until the interpreter exits.
@@ -42,17 +42,36 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
         let methods = Box::leak(Box::new([
             ffi::PyMethodDef {
                 ml_name: c"__array_wrap__".as_ptr(),
-                ml_meth: ffi::PyMethodDefPointer { PyCFunction: array_wrap },
+                ml_meth: ffi::PyMethodDefPointer {
+                    PyCFunction: array_wrap,
+                },
                 ml_flags: ffi::METH_VARARGS,
                 ml_doc: std::ptr::null(),
             },
             ffi::PyMethodDef::zeroed(),
         ]));
-        let mut slots = [
-            ffi::PyType_Slot { slot: ffi::Py_nb_add, pfunc: add::nb_add as *mut c_void },
-            ffi::PyType_Slot { slot: ffi::Py_tp_methods, pfunc: methods.as_mut_ptr().cast() },
-            ffi::PyType_Slot { slot: 0, pfunc: null_mut() },
+        // A type that compares must say how it hashes: like `ndarray`, not at all.
+        let hash = ffi::PyObject_HashNotImplemented as ffi::hashfunc as *mut c_void;
+        let mut base = [null_mut(); 128];
+        let mut slots = vec![
+            ffi::PyType_Slot {
+                slot: ffi::Py_tp_methods,
+                pfunc: methods.as_mut_ptr().cast(),
+            },
+            ffi::PyType_Slot {
+                slot: ffi::Py_tp_hash,
+                pfunc: hash,
+            },
         ];
+        for &(slot, pfunc) in ops::SLOTS {
+            base[slot as usize] = ffi::PyType_GetSlot(ndarray, slot);
+            assert!(!base[slot as usize].is_null());
+            slots.push(ffi::PyType_Slot { slot, pfunc });
+        }
+        slots.push(ffi::PyType_Slot {
+            slot: 0,
+            pfunc: null_mut(),
+        });
         let mut spec = ffi::PyType_Spec {
             name: c"rumpy.Array".as_ptr(),
             basicsize: 0, // inherited
@@ -64,11 +83,13 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
         let array = Bound::from_owned_ptr_or_err(py, array)?;
         // NumPy prints `type(a).__name__` in front of the values: array([1, 2]).
         array.setattr("__name__", "array")?;
-        let add = ffi::PyType_GetSlot(ndarray, ffi::Py_nb_add);
+        // Any other subclass in a NumPy call decides the type of the result, as it would next to
+        // a plain `ndarray`.
+        array.setattr("__array_priority__", -1.0)?;
         Ok::<_, PyErr>(Types {
             array: array.into_ptr().cast(),
             ndarray,
-            add: std::mem::transmute::<*mut c_void, ffi::binaryfunc>(add),
+            slots: base,
         })
     })?;
     // SAFETY: the type is alive, see `Types`.
@@ -99,6 +120,25 @@ unsafe fn adopt_if(t: &Types, obj: *mut PyObject, max_refs: ffi::Py_ssize_t) -> 
             (*obj).ob_type = t.array;
         }
         obj
+    }
+}
+
+/// Adopts the array, or the arrays directly inside a new tuple or list.
+pub unsafe fn adopt_all(t: &Types, obj: *mut PyObject) {
+    unsafe {
+        adopt(t, obj);
+        if ffi::Py_REFCNT(obj) != 1 {
+            return;
+        }
+        if ffi::PyTuple_Check(obj) != 0 {
+            for i in 0..ffi::PyTuple_Size(obj) {
+                adopt(t, ffi::PyTuple_GetItem(obj, i));
+            }
+        } else if ffi::PyList_Check(obj) != 0 {
+            for i in 0..ffi::PyList_Size(obj) {
+                adopt(t, ffi::PyList_GetItem(obj, i));
+            }
+        }
     }
 }
 
@@ -143,11 +183,10 @@ unsafe extern "C" fn array_wrap(_self: *mut PyObject, args: *mut PyObject) -> *m
         if ffi::PyTuple_Size(args) == 3 {
             adopt_if(t, arr, 3);
         }
-        if ffi::Py_TYPE(arr) == t.array {
+        if ffi::Py_TYPE(arr) != t.ndarray {
             ffi::Py_INCREF(arr);
             return arr;
         }
         PY_ARRAY_API.PyArray_View(py, arr.cast(), null_mut(), t.array)
     }
 }
-
