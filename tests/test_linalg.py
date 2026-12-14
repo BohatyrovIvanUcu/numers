@@ -145,6 +145,41 @@ def test_zeros_that_fill_up_blocks_do_not_warn():
             compare(lambda np, a: a @ a, [a.astype(dtype)], exact=True)
 
 
+def test_out():
+    """The same numbers as without `out`, also if it overlaps with an input."""
+    rng = numpy.random.default_rng(0)
+    for n in (3, 20):
+        a, b = (ours(rng.random((n, n))) for _ in "ab")
+        want = a @ b
+        for f in [
+            lambda x: numpy.matmul(a, x, out=x), lambda x: rumpy.dot(a, x, out=x), lambda x: rumpy.dot(a, x, x),
+            lambda x: a.dot(x, out=x), lambda x: a.dot(x, x), lambda x: numpy.matmul(a, x, x),
+        ]:
+            x = b.copy()
+            assert f(x) is x and (x == want).all()
+        x = a.copy()
+        y = x
+        x @= b
+        assert x is y and (x == want).all()
+    a, v = numpy.arange(9.0).reshape(3, 3), numpy.arange(3.0)
+    for f in [
+        lambda np, a, v, out: np.matmul(a, a, out=out), lambda np, a, v, out: np.dot(a, a, out=out),
+        lambda np, a, v, out: a.dot(a, out), lambda np, a, v, out: np.dot(a, v, out), lambda np, a, v, out: np.dot(v, v, out=out),
+        lambda np, a, v, out: operator.imatmul(out, a), lambda np, a, v, out: operator.imatmul(out, v),
+    ]:
+        for make in [
+            lambda: numpy.zeros((3, 3)), lambda: numpy.zeros((3, 3), "f"), lambda: numpy.zeros((3, 3), order="F"),
+            lambda: numpy.zeros((2, 3)), lambda: numpy.zeros(3), lambda: numpy.zeros((4, 3, 3)), lambda: numpy.zeros((3, 6))[:, ::2],
+            lambda: numpy.zeros((3, 3), "l"), lambda: numpy.zeros(()), lambda: numpy.frombuffer(bytes(72)).reshape(3, 3),
+        ]:
+            theirs, mine = make(), make()
+            (want, log), (got, got_log) = outcome(f, [numpy, a, v, theirs]), outcome(f, [rumpy, ours(a), ours(v), ours(mine)])
+            assert log == got_log
+            assert isinstance(got, tuple) == isinstance(want, tuple), (want, got)
+            numpy.testing.assert_equal(got, want)
+            numpy.testing.assert_array_equal(mine, theirs)
+
+
 def test_symmetric():
     for n, k in [(3, 5), (50, 7), (130, 400)]:
         a = rumpy.asarray(numpy.random.default_rng(0).random((n, k)))

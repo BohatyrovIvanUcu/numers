@@ -3,15 +3,17 @@
 use std::ffi::c_int;
 use std::ptr::null_mut;
 
-use numpy::npyffi::{PY_UFUNC_API, PyArrayObject};
+use numpy::npyffi::{
+    NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_WRITEABLE, PY_ARRAY_API, PY_UFUNC_API, PyArrayObject,
+};
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 use rumpy::MAX_NDIM;
 use rumpy::raw::{RawBool, binary, broadcast_shape, broadcast_strides, cross_raw, matmul_raw};
 
-use crate::array::{Types, adopt, plain, types};
+use crate::array::{Types, adopt, fields, plain, types};
 use crate::operand::{Kind, Operand, with_type};
-use crate::ufunc::{DETACH_FROM, Op, common, memory_order, new_array, new_scalar};
+use crate::ufunc::{DETACH_FROM, Op, WARN_ON_WRITE, common, memory_order, new_array, new_scalar};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Product {
@@ -58,6 +60,41 @@ unsafe fn operands(
         }
         let (kind, type_num) = common(Op::Multiply, &x)?;
         Some((x, kind, type_num))
+    }
+}
+
+/// Like [`product`], but the result goes to the existing array `out`.
+pub unsafe fn product_into(
+    py: Python<'_>,
+    t: &Types,
+    what: Product,
+    args: &[*mut PyObject],
+    out: *mut PyObject,
+) -> Option<*mut PyObject> {
+    const READY: c_int = NPY_ARRAY_WRITEABLE | NPY_ARRAY_C_CONTIGUOUS;
+    unsafe {
+        let f = fields(t, out)?;
+        let target = Operand::from_array(f)?;
+        if f.flags & (READY | WARN_ON_WRITE) != READY || target.ndim == 0 {
+            return None;
+        }
+        // A new array first: `out` may overlap with the inputs.
+        let new = product(py, t, what, args)?;
+        let made = match fields(t, new) {
+            Some(made) => Operand::from_array(made)?,
+            None => {
+                ffi::Py_XDECREF(new);
+                return new.is_null().then_some(new);
+            }
+        };
+        let fits = made.type_num == target.type_num && made.shape() == target.shape();
+        let copied = fits && PY_ARRAY_API.PyArray_CopyInto(py, out.cast(), new.cast()) == 0;
+        ffi::Py_DECREF(new);
+        match (fits, copied) {
+            (false, _) => None, // NumPy converts the result or explains the mistake
+            (_, true) => Some(ffi::Py_NewRef(out)),
+            (_, false) => Some(null_mut()),
+        }
     }
 }
 
@@ -271,10 +308,24 @@ pub unsafe extern "C" fn dot_method(
     unsafe {
         let py = Python::assume_attached();
         let t = types(py);
-        if nargs == 1
-            && names.is_null()
-            && let Some(result) = product(py, t, Product::Dot, &[this, *args])
-        {
+        let out = if names.is_null() {
+            nargs == 2
+        } else {
+            nargs == 1
+                && ffi::PyTuple_Size(names) == 1
+                && ffi::PyUnicode_CompareWithASCIIString(
+                    ffi::PyTuple_GetItem(names, 0),
+                    c"out".as_ptr(),
+                ) == 0
+        };
+        let result = if out {
+            product_into(py, t, Product::Dot, &[this, *args], *args.add(1))
+        } else if nargs == 1 && names.is_null() {
+            product(py, t, Product::Dot, &[this, *args])
+        } else {
+            None
+        };
+        if let Some(result) = result {
             return result;
         }
         via_method(py, t, t.dot, this, args, nargs, names)

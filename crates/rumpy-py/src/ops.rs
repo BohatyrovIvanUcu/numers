@@ -13,7 +13,7 @@ use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
 use crate::array::{adopt_all, fields, plain, types};
-use crate::linalg::{Product, product};
+use crate::linalg::{Product, product, product_into};
 use crate::operand::Kind;
 use crate::ufunc::{Op, call};
 
@@ -79,6 +79,8 @@ macro_rules! operators {
               $((ffi::$inplace, $inplace as ffi::binaryfunc as *mut c_void),)?)*
             $((ffi::$unary, $unary as ffi::unaryfunc as *mut c_void),)*
             (ffi::Py_nb_matrix_multiply, Py_nb_matrix_multiply as ffi::binaryfunc as *mut c_void),
+            (ffi::Py_nb_inplace_matrix_multiply,
+             Py_nb_inplace_matrix_multiply as ffi::binaryfunc as *mut c_void),
             (ffi::Py_nb_power, Py_nb_power as ffi::ternaryfunc as *mut c_void),
             (ffi::Py_tp_richcompare, Py_tp_richcompare as ffi::richcmpfunc as *mut c_void),
         ];
@@ -116,6 +118,24 @@ unsafe extern "C" fn Py_nb_matrix_multiply(a: *mut PyObject, b: *mut PyObject) -
             return result;
         }
         via_numpy!(py, Py_nb_matrix_multiply as binaryfunc, a, b)
+    }
+}
+
+unsafe extern "C" fn Py_nb_inplace_matrix_multiply(
+    a: *mut PyObject,
+    b: *mut PyObject,
+) -> *mut PyObject {
+    // SAFETY: as above.
+    unsafe {
+        let py = Python::assume_attached();
+        let t = types(py);
+        if fields(t, b).is_some_and(|b| b.nd > 1)
+            && let Some(result) = product_into(py, t, Product::Matmul, &[a, b], a)
+        {
+            return result;
+        }
+        let slot = t.slots[ffi::Py_nb_inplace_matrix_multiply as usize];
+        transmute::<*mut c_void, ffi::binaryfunc>(slot)(a, b)
     }
 }
 

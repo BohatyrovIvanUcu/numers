@@ -17,7 +17,7 @@ use rumpy::raw::{self, RawBool, axis_order, broadcast_shape, broadcast_strides};
 use rumpy::{Bits, Element, Float, Integer, MAX_NDIM, Number};
 
 use crate::array::{Types, adopt_all, fields, plain, types};
-use crate::linalg::{Product, product};
+use crate::linalg::{Product, product, product_into};
 use crate::operand::{Kind, Operand, Weight};
 use crate::reduce::ufunc_reduce;
 use crate::select;
@@ -499,7 +499,8 @@ unsafe fn existing(
         Some(out)
     }
 }
-const WARN_ON_WRITE: c_int = 1 << 31;
+/// Set for arrays such as those of `numpy.broadcast_to`.
+pub const WARN_ON_WRITE: c_int = 1 << 31;
 
 /// The memory order NumPy would pick for the result: 0 for C. `None` if it is neither C nor Fortran.
 pub fn memory_order(shape: &[usize], strides: &[&[isize]]) -> Option<c_int> {
@@ -579,28 +580,22 @@ pub unsafe extern "C" fn array_ufunc(
         let is = |s: *mut PyObject, text: &CStr| {
             ffi::PyUnicode_CompareWithASCIIString(s, text.as_ptr()) == 0
         };
+        // The array in `out=(array,)`, if that is the only keyword.
+        let out = (count == 1
+            && is(ffi::PyTuple_GetItem(names, 0), c"out")
+            && ffi::PyTuple_Check(args[nargs]) != 0
+            && ffi::PyTuple_Size(args[nargs]) == 1)
+            .then(|| ffi::PyTuple_GetItem(args[nargs], 0));
 
         if let Ok(i) = t.ufuncs.binary_search_by_key(&(ufunc as usize), |x| x.0)
             && is(method, c"__call__")
             && inputs.len() == t.ufuncs[i].1.inputs()
         {
             let op = t.ufuncs[i].1;
-            let result = if count == 0 {
-                call(py, t, op, inputs, None)
-            } else if count == 1
-                && is(ffi::PyTuple_GetItem(names, 0), c"out")
-                && ffi::PyTuple_Check(args[nargs]) != 0
-                && ffi::PyTuple_Size(args[nargs]) == 1
-            {
-                call(
-                    py,
-                    t,
-                    op,
-                    inputs,
-                    Some(ffi::PyTuple_GetItem(args[nargs], 0)),
-                )
-            } else {
-                None
+            let result = match out {
+                _ if count == 0 => call(py, t, op, inputs, None),
+                Some(out) => call(py, t, op, inputs, Some(out)),
+                None => None,
             };
             if let Some(result) = result {
                 return result;
@@ -613,11 +608,12 @@ pub unsafe extern "C" fn array_ufunc(
         {
             return result;
         }
-        if (ufunc == t.clip || ufunc == t.matmul) && count == 0 && is(method, c"__call__") {
-            let result = if ufunc == t.clip {
-                select::clip(py, t, inputs)
-            } else {
-                product(py, t, Product::Matmul, inputs)
+        if (ufunc == t.clip || ufunc == t.matmul) && is(method, c"__call__") {
+            let result = match out {
+                _ if count == 0 && ufunc == t.clip => select::clip(py, t, inputs),
+                _ if count == 0 => product(py, t, Product::Matmul, inputs),
+                Some(out) if ufunc == t.matmul => product_into(py, t, Product::Matmul, inputs, out),
+                _ => None,
             };
             if let Some(result) = result {
                 return result;

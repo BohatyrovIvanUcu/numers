@@ -6,7 +6,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
 use crate::array::{Types, adopt_all, types};
-use crate::linalg::{Product, cross, outer, product};
+use crate::linalg::{Product, cross, outer, product, product_into};
 use crate::reduce::norm;
 use crate::select;
 
@@ -34,9 +34,16 @@ const PORTED: &[(&str, &str, Rust)] = &[
         kwargs.is_none().then(|| select::where_(py, t, args))?
     }),
     ("numpy", "dot", |py, t, args, kwargs| unsafe {
-        kwargs
-            .is_none()
-            .then(|| product(py, t, Product::Dot, args))?
+        let out = match (args.get(2), kwargs) {
+            (Some(&out), None) => Some(out),
+            (None, Some(k)) if k.len() == 1 => Some(k.get_item("out").ok()??.as_ptr()),
+            (None, None) => None,
+            _ => return None,
+        };
+        match out {
+            Some(out) => product_into(py, t, Product::Dot, args.get(..2)?, out),
+            None => product(py, t, Product::Dot, args),
+        }
     }),
     ("numpy", "inner", |py, t, args, kwargs| unsafe {
         kwargs

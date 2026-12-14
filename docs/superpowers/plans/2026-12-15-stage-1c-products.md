@@ -24,7 +24,7 @@
 
 ## Tasks
 
-- [ ] 1. Ядро: `linalg.rs`, тести, Miri.
-- [ ] 2. Python: `@`, `matmul`, `dot`, `inner`, `vdot`, `outer`, `a.dot`; тести проти NumPy.
-- [ ] 3. Python: `cross`, `norm`.
-- [ ] 4. Бенчмарк, набір NumPy, усі Python, підсумки.
+- [x] 1. Ядро: `linalg.rs`, тести, Miri.
+- [x] 2. Python: `@`, `matmul`, `dot`, `inner`, `vdot`, `outer`, `a.dot`; тести проти NumPy.
+- [x] 3. Python: `cross`, `norm`.
+- [x] 4. Бенчмарк, набір NumPy, усі Python, підсумки.
