@@ -24,7 +24,7 @@
 
 ## Tasks
 
-- [ ] 1. Ядро: `reduce.rs` (`fold`, `arg`), публічні методи `sum()`, `sum_axis(0)` …; тести.
-- [ ] 2. Ядро: `create.rs` (`ones full arange linspace eye`), `shape.rs` (`s![]`, `slice permute broadcast_to reshape concatenate stack assign`), `where_`, `clip`; тести.
-- [ ] 3. Python: `reduce.rs` (методи + `.reduce`), `where`, `clip`.
-- [ ] 4. Тести проти NumPy, бенчмарк, набір NumPy, усі Python, коміт.
+- [x] 1. Ядро: `reduce.rs` (`fold`, `arg`), публічні методи `sum()`, `sum_axis(0)` …; тести.
+- [x] 2. Ядро: `create.rs` (`ones full arange linspace eye`), `shape.rs` (`s![]`, `slice permute broadcast_to reshape concatenate stack assign`), `where_`, `clip`; тести.
+- [x] 3. Python: `reduce.rs` (методи + `.reduce`), `where`, `clip`.
+- [x] 4. Тести проти NumPy, бенчмарк, набір NumPy, усі Python, коміт.
