@@ -27,7 +27,7 @@ def outcome(f, args):
 
 
 def ours(a):
-    return a.view(rumpy.Array) if type(a) is numpy.ndarray else a
+    return a.view(rumpy.Array) if type(a) is numpy.ndarray and a.ndim else a
 
 
 def assert_close(got, want, ulp):
@@ -53,7 +53,7 @@ def check(f, args, ulp=0, zero_signs=True):
     where = f"{f} {[(a, getattr(a, 'dtype', type(a))) for a in args]}"
     if not machine_dependent(f, args):
         assert got_log == want_log, where
-    if isinstance(want, tuple) and type(args[0]) is not numpy.ndarray:
+    if isinstance(want, tuple) and numpy.ndim(args[0]) == 0:
         # Python asks the subclass first, so a message may say "greater" instead of "less".
         assert got[0] is want[0], where
         return

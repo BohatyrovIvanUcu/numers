@@ -94,6 +94,53 @@ pub trait Integer: Number + Bits {
     fn right_shift(self, other: Self) -> Self;
 }
 
+/// How sums and averages are accumulated.
+pub trait Reduce: Element + Cast<Self::Sum> + Cast<Self::Mean> {
+    /// `i64` or `u64` for integers and `bool`, so that small integers do not overflow.
+    type Sum: Number;
+    /// `f64` for integers and `bool`.
+    type Mean: Float;
+    const ONE: Self::Sum;
+    const FLOAT: bool;
+    /// An unsigned integer of the same size: loops over conditions are fastest in that type.
+    type Mask: Bits;
+    fn mask(condition: bool) -> Self::Mask;
+    /// No element is smaller.
+    const LOWEST: Self;
+    /// No element is larger.
+    const HIGHEST: Self;
+    /// `sum / count`
+    fn average(sum: Self::Mean, count: f64) -> Self::Mean;
+}
+
+macro_rules! reduce {
+    ($($t:ident $mask:ident: $sum:ident $mean:ident $low:expr, $high:expr;)*) => {$(
+        impl Reduce for $t {
+            type Sum = $sum;
+            type Mean = $mean;
+            type Mask = $mask;
+            #[inline(always)]
+            fn mask(condition: bool) -> $mask { condition as $mask }
+            const ONE: $sum = 1 as $sum;
+            const FLOAT: bool = !matches!(stringify!($sum).as_bytes()[0], b'i' | b'u');
+            const LOWEST: $t = $low;
+            const HIGHEST: $t = $high;
+            fn average(sum: $mean, count: f64) -> $mean {
+                (sum as f64 / count) as $mean
+            }
+        }
+    )*};
+}
+reduce! {
+    i8 u8: i64 f64 i8::MIN, i8::MAX; i16 u16: i64 f64 i16::MIN, i16::MAX;
+    i32 u32: i64 f64 i32::MIN, i32::MAX; i64 u64: i64 f64 i64::MIN, i64::MAX;
+    u8 u8: u64 f64 0, u8::MAX; u16 u16: u64 f64 0, u16::MAX;
+    u32 u32: u64 f64 0, u32::MAX; u64 u64: u64 f64 0, u64::MAX;
+    f32 u32: f32 f32 f32::NEG_INFINITY, f32::INFINITY;
+    f64 u64: f64 f64 f64::NEG_INFINITY, f64::INFINITY;
+    bool u8: i64 f64 false, true; RawBool u8: i64 f64 RawBool(0), RawBool(1);
+}
+
 /// Conversion between element types, with the rules of `as`. Anything but zero is `true`.
 pub trait Cast<U> {
     fn cast(self) -> U;

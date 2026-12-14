@@ -83,7 +83,7 @@ pub fn axis_order(ndim: usize, strides: &[&[isize]]) -> [usize; MAX_NDIM] {
 ///
 /// `strides` has one entry per array, the first decides ties in the order of the axes.
 #[inline]
-fn walk<const N: usize>(
+pub(crate) fn walk<const N: usize>(
     shape: &[usize],
     strides: [&[isize]; N],
     mut run: impl FnMut([isize; N], usize, [isize; N]),
@@ -137,7 +137,7 @@ fn walk<const N: usize>(
 }
 
 /// Whether to take the loops that are compiled for AVX2. They give the same results, only faster.
-fn has_avx2() -> bool {
+pub(crate) fn has_avx2() -> bool {
     #[cfg(target_arch = "x86_64")]
     return std::arch::is_x86_feature_detected!("avx2");
     #[cfg(not(target_arch = "x86_64"))]

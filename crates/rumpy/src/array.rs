@@ -17,6 +17,10 @@ pub enum Error {
     TooManyDims(usize),
     /// The shapes cannot be broadcast together.
     ShapeMismatch,
+    /// The array has no such axis.
+    AxisOutOfRange { axis: usize, ndim: usize },
+    /// An empty array has no largest or smallest element.
+    Empty,
     /// The data does not have as many elements as the shape needs.
     LengthMismatch { data: usize, shape: usize },
 }
@@ -26,6 +30,10 @@ impl fmt::Display for Error {
         match self {
             Error::TooManyDims(n) => write!(f, "{n} dimensions, at most {MAX_NDIM} are supported"),
             Error::ShapeMismatch => write!(f, "shapes cannot be broadcast together"),
+            Error::AxisOutOfRange { axis, ndim } => {
+                write!(f, "axis {axis} of an array with {ndim} dimensions")
+            }
+            Error::Empty => write!(f, "an empty array has no extremes"),
             Error::LengthMismatch { data, shape } => {
                 write!(f, "{data} elements given, the shape needs {shape}")
             }

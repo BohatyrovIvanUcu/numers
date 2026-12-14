@@ -18,9 +18,10 @@ use rumpy::{Bits, Element, Float, Integer, MAX_NDIM, Number};
 
 use crate::array::{Types, adopt_all, fields, plain, types};
 use crate::operand::{Kind, Operand, Weight};
+use crate::reduce::ufunc_reduce;
 
 /// Elements from which other Python threads may run during the computation.
-const DETACH_FROM: usize = 1 << 15;
+pub const DETACH_FROM: usize = 1 << 15;
 
 /// What a loop gets. Strides count elements.
 struct Call<'a> {
@@ -325,7 +326,12 @@ pub unsafe fn call(
             None => null_mut(),
         };
         let order = if target.is_null() {
-            memory_order(shape, operands)?
+            let mut strides = [[0; MAX_NDIM]; 2];
+            for (s, x) in strides.iter_mut().zip(operands.iter()) {
+                *s = broadcast_strides(x.shape(), &x.strides[..x.ndim], shape).ok()?;
+            }
+            let strides = strides.each_ref().map(|s| &s[..ndim]);
+            memory_order(shape, &strides[..operands.len()])?
         } else {
             0
         };
@@ -465,17 +471,12 @@ unsafe fn existing(
 const WARN_ON_WRITE: c_int = 1 << 31;
 
 /// The memory order NumPy would pick for the result: 0 for C. `None` if it is neither C nor Fortran.
-fn memory_order(shape: &[usize], operands: &[Operand]) -> Option<c_int> {
+pub fn memory_order(shape: &[usize], strides: &[&[isize]]) -> Option<c_int> {
     let ndim = shape.len();
     if ndim == 1 {
         return Some(0);
     }
-    let mut strides = [[0; MAX_NDIM]; 2];
-    for (s, x) in strides.iter_mut().zip(operands) {
-        *s = broadcast_strides(x.shape(), &x.strides[..x.ndim], shape).ok()?;
-    }
-    let strides: [&[isize]; 2] = [&strides[0], &strides[1]];
-    let order = axis_order(ndim, &strides[..operands.len()]);
+    let order = axis_order(ndim, strides);
     let mut long = order[..ndim].iter().filter(|&&i| shape[i] != 1);
     if long.clone().is_sorted() {
         Some(0)
@@ -570,6 +571,13 @@ pub unsafe extern "C" fn array_ufunc(
             if let Some(result) = result {
                 return result;
             }
+        }
+        if let Ok(i) = t.ufuncs.binary_search_by_key(&(ufunc as usize), |x| x.0)
+            && inputs.len() == 1
+            && is(method, c"reduce")
+            && let Some(result) = ufunc_reduce(py, t, t.ufuncs[i].1, &args[2..], names)
+        {
+            return result;
         }
         match via_numpy(py, t, args, nargs, names) {
             Ok(result) => {

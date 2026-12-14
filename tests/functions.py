@@ -54,6 +54,9 @@ INPLACE = ["iadd", "isub", "imul", "itruediv", "ifloordiv", "imod", "ipow", "ian
 for _op, _ufunc in OPERATORS.items():
     PORTED[f"ndarray.__{_op.strip('_')}__"] = PORTED[_ufunc]._replace(function=getattr(operator, _op))
 
+# Methods of arrays and, with the same name, functions: what they reduce in Rust, with any axis and keepdims.
+REDUCTIONS = dict.fromkeys("sum prod max min mean var std any all argmax argmin".split(), NUMBERS)
+
 # Never ported. NumPy keeps serving these in Python.
 LEGACY = {"char", "strings", "ma", "rec", "matrix", "bmat", "asmatrix", "recarray", "record", "memmap",
           "datetime_as_string", "datetime_data", "busday_count", "busday_offset", "is_busday",
@@ -70,9 +73,10 @@ def status():
     names |= {f"ndarray.__{n}__" for n in "add sub mul truediv floordiv mod pow matmul and or xor lshift rshift "
               "eq ne lt le gt ge neg pos abs invert getitem setitem".split()}
     rust = {p.function for p in PORTED.values()}  # np.abs is np.absolute
+    reductions = {*REDUCTIONS, *(f"ndarray.{n}" for n in REDUCTIONS), "amax", "amin"}
 
     def kind(name):
-        if name in PORTED or ("." not in name and getattr(numpy, name) in rust):
+        if name in PORTED or name in reductions or ("." not in name and getattr(numpy, name) in rust):
             return "rust"
         return "legacy" if name in LEGACY else "todo"
 

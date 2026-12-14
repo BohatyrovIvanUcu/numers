@@ -87,15 +87,5 @@ def _rebuild(func, *args):
 Array.__reduce_ex__ = _reduce_ex
 
 
-def _for_0d(method):
-    # NumPy computes these with ufuncs and out=..., which Array.__array_ufunc__ never sees.
-    @_functools.wraps(method)
-    def call(self, *args, **kwargs):
-        return method(self if self.ndim else self.view(_np.ndarray), *args, **kwargs)
-    return call
-
-
-Array.std, Array.var = _for_0d(_np.ndarray.std), _for_0d(_np.ndarray.var)
-
 _attach(_sys.modules[__name__])
 _sys.meta_path.append(_Submodules())

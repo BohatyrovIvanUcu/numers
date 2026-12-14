@@ -1,6 +1,7 @@
 """rumpy against NumPy. Times are the best of 5 runs; a ratio above 1 means rumpy is faster.
 
-    python bench/run.py
+    python bench/run.py               everything, or only names that contain a word:
+    python bench/run.py sum mean
 """
 
 import pathlib
@@ -13,7 +14,7 @@ import numpy
 import rumpy
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "tests"))
-from functions import PORTED
+from functions import PORTED, REDUCTIONS
 
 SIZES = [3, 1_000, 100_000, 5_000_000]
 
@@ -52,7 +53,15 @@ def main():
     print(f"{'ported: NumPy time / rumpy time':34}" + "".join(f"{size:>12,}" for size in SIZES))
     rng = numpy.random.default_rng(0)
     slow = total = 0
-    for name, (f, count, dtypes, _) in PORTED.items():
+    cases = [*PORTED.items()]
+    for name in REDUCTIONS:
+        cases.append((f"a.{name}()", (lambda a, m=name: getattr(a, m)(), 1, "dfl", 0)))
+        cases.append((f"a.{name}(axis=0)", (lambda a, m=name: getattr(a, m)(axis=0), 2, "dfl", 0)))
+        cases.append((f"a.{name}(axis=1)", (lambda a, m=name: getattr(a, m)(axis=1), 2, "dfl", 0)))
+    wanted = sys.argv[1:]
+    for name, (f, count, dtypes, _) in cases:
+        if wanted and not any(w in name for w in wanted):
+            continue
         if name.startswith("ndarray.") and name not in ("ndarray.__add__", "ndarray.__lt__", "ndarray.__pow__"):
             continue  # the same loops as the ufuncs
         for dtype in "dfl":
@@ -63,6 +72,9 @@ def main():
                 # Within the domain of every function; 1 to 6 for integers.
                 values = [rng.random(size) * 0.9 + 0.05 if dtype in "df" else rng.integers(1, 7, size) for _ in range(count)]
                 args = [v.astype(dtype) for v in values]
+                if "axis" in name:  # a square matrix
+                    side = max(2, int(size**0.5))
+                    args = [numpy.resize(args[0], (side, side))]
                 if name == "arccosh":
                     args = [a + 1 for a in args]
                 with numpy.errstate(all="ignore"):

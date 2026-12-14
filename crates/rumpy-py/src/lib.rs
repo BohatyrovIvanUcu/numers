@@ -4,6 +4,7 @@ mod array;
 mod function;
 mod operand;
 mod ops;
+mod reduce;
 mod ufunc;
 
 use pyo3::prelude::*;
@@ -12,5 +13,6 @@ use pyo3::prelude::*;
 fn _rumpy(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("Array", array::create_type(m.py())?)?;
     m.add_class::<function::Function>()?;
+    m.add_function(wrap_pyfunction!(reduce::_reduces_in_rust, m)?)?;
     m.add_function(wrap_pyfunction!(ufunc::_ran_in_rust, m)?)
 }

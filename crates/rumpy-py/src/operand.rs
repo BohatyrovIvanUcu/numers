@@ -40,9 +40,14 @@ macro_rules! with_type {
     };
 }
 
+pub(crate) use with_type;
+
 const LONG_IS_64: bool = size_of::<c_long>() == 8;
 
 impl Kind {
+    /// The type of positions, `numpy.intp`.
+    pub const POSITION: Kind = if size_of::<usize>() == 8 { I64 } else { I32 };
+
     pub fn from_type_num(n: c_int) -> Option<Kind> {
         // In the order of NPY_TYPES, from NPY_BOOL to NPY_DOUBLE.
         const KINDS: [Kind; 13] = [
@@ -90,6 +95,15 @@ impl Kind {
 
     pub fn is_float(self) -> bool {
         self >= F32
+    }
+
+    /// The type in which NumPy sums it.
+    pub fn sum(self) -> Kind {
+        match self {
+            F32 | F64 => self,
+            U8 | U16 | U32 | U64 => U64,
+            _ => I64,
+        }
     }
 
     fn is_signed(self) -> bool {

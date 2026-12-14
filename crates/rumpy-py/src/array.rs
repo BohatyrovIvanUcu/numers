@@ -13,6 +13,7 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::PyType;
 
 use crate::ops;
+use crate::reduce;
 use crate::ufunc::{self, Op, Report};
 
 pub struct Types {
@@ -22,6 +23,8 @@ pub struct Types {
     pub ndarray: *mut PyTypeObject,
     /// The C slots of `numpy.ndarray` that `Array` overrides, by slot number.
     pub slots: [*mut c_void; 128],
+    /// The methods of `numpy.ndarray` that `crate::reduce` overrides.
+    pub methods: [*mut PyObject; 11],
     /// The scalar types such as `numpy.float64`, by type number.
     pub scalars: [*mut PyTypeObject; 13],
     /// The ported ufuncs, sorted by address.
@@ -46,7 +49,9 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
     // the method table may not, hence the leak.
     let types = TYPES.get_or_try_init(py, || unsafe {
         let ndarray = get_type_object(py, NpyTypes::PyArray_Type);
-        let methods = Box::leak(Box::new([
+        let (base_methods, mut methods) =
+            reduce::methods(&Bound::from_borrowed_ptr(py, ndarray.cast()))?;
+        methods.extend([
             ffi::PyMethodDef {
                 ml_name: c"__array_wrap__".as_ptr(),
                 ml_meth: ffi::PyMethodDefPointer {
@@ -64,7 +69,8 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
                 ml_doc: std::ptr::null(),
             },
             ffi::PyMethodDef::zeroed(),
-        ]));
+        ]);
+        let methods = methods.leak();
         // A type that compares must say how it hashes: like `ndarray`, not at all.
         let hash = ffi::PyObject_HashNotImplemented as ffi::hashfunc as *mut c_void;
         let mut base = [null_mut(); 128];
@@ -112,6 +118,7 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
             array: array.into_ptr().cast(),
             ndarray,
             slots: base,
+            methods: base_methods,
             scalars,
             ufuncs,
             report,

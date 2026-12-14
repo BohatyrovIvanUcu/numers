@@ -17,6 +17,7 @@
 //! - Functions of one array are methods: `a.sqrt()`, `a.sin()`, `a.isnan()`.
 //! - Functions of two arrays are free functions that return an [`Error`] if the shapes do not fit:
 //!   `maximum(&a, &b)?`, `less(&a, &b)?`, `floor_divide(&a, &b)?`.
+//! - `a.sum()`, `a.max()`, `a.mean()` etc. reduce the whole array, `a.sum_axis(0)?` one axis.
 //! - The operators `+ - * / % & | ^ - !` and `+=` etc. take arrays and scalars. They panic if the
 //!   shapes do not fit. `/` is only for floats; convert integers with `a.cast::<f64>()`.
 //!   A number on the left needs its type: `1.0_f64 - &a`.
@@ -24,15 +25,17 @@
 mod array;
 mod element;
 mod ops;
+mod reduce;
 mod walk;
 
 pub use array::{Array, AsView, Error, MAX_NDIM, Result, View};
-pub use element::{Bits, Cast, Element, Float, Integer, Number};
+pub use element::{Bits, Cast, Element, Float, Integer, Number, Reduce};
 pub use ops::*;
 
 /// Support for the Python bindings. Not covered by semantic versioning.
 #[doc(hidden)]
 pub mod raw {
     pub use crate::element::RawBool;
+    pub use crate::reduce::{Extreme, any, arg, extreme, fold};
     pub use crate::walk::{axis_order, binary, broadcast_shape, broadcast_strides, unary};
 }
