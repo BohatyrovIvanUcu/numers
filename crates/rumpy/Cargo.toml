@@ -1,0 +1,6 @@
+[package]
+name = "rumpy"
+description = "NumPy-style n-dimensional arrays in pure Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true

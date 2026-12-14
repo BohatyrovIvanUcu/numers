@@ -1,0 +1,153 @@
+//! The `rumpy.Array` type.
+//!
+//! It is a heap type with the exact memory layout of `numpy.ndarray`: no fields, no `__dict__` and
+//! no subclasses of its own. That is what makes [`adopt`] sound.
+
+use std::ffi::{c_int, c_void};
+use std::ptr::null_mut;
+
+use numpy::npyffi::{NpyTypes, PY_ARRAY_API, PyArrayObject, PyArrayObject_fields, get_type_object};
+use pyo3::ffi::{self, PyObject, PyTypeObject};
+use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
+use pyo3::types::PyType;
+
+use crate::add;
+
+pub struct Types {
+    /// `rumpy.Array`
+    pub array: *mut PyTypeObject,
+    /// `numpy.ndarray`
+    pub ndarray: *mut PyTypeObject,
+    /// `numpy.ndarray.__add__`, the C slot
+    pub add: ffi::binaryfunc,
+}
+
+// SAFETY: the pointers are set once and both types live until the interpreter exits.
+unsafe impl Send for Types {}
+unsafe impl Sync for Types {}
+
+static TYPES: PyOnceLock<Types> = PyOnceLock::new();
+
+pub fn types(py: Python<'_>) -> &'static Types {
+    // `Array` objects and `Function`s only exist once `create_type` has run.
+    TYPES.get(py).expect("rumpy._rumpy is initialized")
+}
+
+pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
+    // SAFETY: plain use of the type creation API. The spec and slots may be freed afterwards,
+    // the method table may not, hence the leak.
+    let types = TYPES.get_or_try_init(py, || unsafe {
+        let ndarray = get_type_object(py, NpyTypes::PyArray_Type);
+        let methods = Box::leak(Box::new([
+            ffi::PyMethodDef {
+                ml_name: c"__array_wrap__".as_ptr(),
+                ml_meth: ffi::PyMethodDefPointer { PyCFunction: array_wrap },
+                ml_flags: ffi::METH_VARARGS,
+                ml_doc: std::ptr::null(),
+            },
+            ffi::PyMethodDef::zeroed(),
+        ]));
+        let mut slots = [
+            ffi::PyType_Slot { slot: ffi::Py_nb_add, pfunc: add::nb_add as *mut c_void },
+            ffi::PyType_Slot { slot: ffi::Py_tp_methods, pfunc: methods.as_mut_ptr().cast() },
+            ffi::PyType_Slot { slot: 0, pfunc: null_mut() },
+        ];
+        let mut spec = ffi::PyType_Spec {
+            name: c"rumpy.Array".as_ptr(),
+            basicsize: 0, // inherited
+            itemsize: 0,
+            flags: ffi::Py_TPFLAGS_DEFAULT as _,
+            slots: slots.as_mut_ptr(),
+        };
+        let array = ffi::PyType_FromSpecWithBases(&mut spec, ndarray.cast());
+        let array = Bound::from_owned_ptr_or_err(py, array)?;
+        // NumPy prints `type(a).__name__` in front of the values: array([1, 2]).
+        array.setattr("__name__", "array")?;
+        let add = ffi::PyType_GetSlot(ndarray, ffi::Py_nb_add);
+        Ok::<_, PyErr>(Types {
+            array: array.into_ptr().cast(),
+            ndarray,
+            add: std::mem::transmute::<*mut c_void, ffi::binaryfunc>(add),
+        })
+    })?;
+    // SAFETY: the type is alive, see `Types`.
+    Ok(unsafe { Bound::from_borrowed_ptr(py, types.array.cast()).cast_into_unchecked() })
+}
+
+/// The fields of `obj` if it is exactly an `Array` or a `numpy.ndarray`, not another subclass.
+pub unsafe fn fields<'a>(t: &Types, obj: *mut PyObject) -> Option<&'a PyArrayObject_fields> {
+    unsafe {
+        let ty = ffi::Py_TYPE(obj);
+        (ty == t.array || ty == t.ndarray).then(|| &(*obj.cast::<PyArrayObject>()).fields)
+    }
+}
+
+/// Turns a `numpy.ndarray` that nobody else can see yet into an `Array`, in place.
+///
+/// An object with other references is left alone: it is an `out=` argument or something cached.
+pub unsafe fn adopt(t: &Types, obj: *mut PyObject) -> *mut PyObject {
+    unsafe { adopt_if(t, obj, 1) }
+}
+
+unsafe fn adopt_if(t: &Types, obj: *mut PyObject, max_refs: ffi::Py_ssize_t) -> *mut PyObject {
+    unsafe {
+        if !obj.is_null() && ffi::Py_TYPE(obj) == t.ndarray && ffi::Py_REFCNT(obj) <= max_refs {
+            // SAFETY: both types have the same layout and allocator. Instances of heap types own a
+            // reference to their type, and the deallocator of `Array` gives it back.
+            ffi::Py_INCREF(t.array.cast());
+            (*obj).ob_type = t.array;
+        }
+        obj
+    }
+}
+
+/// A new reference to `obj`, as a plain `numpy.ndarray` if it is an `Array`.
+pub unsafe fn plain(py: Python<'_>, t: &Types, obj: *mut PyObject) -> *mut PyObject {
+    unsafe {
+        if ffi::Py_TYPE(obj) == t.array {
+            PY_ARRAY_API.PyArray_View(py, obj.cast(), null_mut(), t.ndarray)
+        } else {
+            ffi::Py_INCREF(obj);
+            obj
+        }
+    }
+}
+
+/// `__array_wrap__(arr, context=None, return_scalar=False)`: how NumPy hands us its results.
+///
+/// The inherited one returns 0-d arrays where `ndarray` returns scalars.
+unsafe extern "C" fn array_wrap(_self: *mut PyObject, args: *mut PyObject) -> *mut PyObject {
+    unsafe {
+        let py = Python::assume_attached();
+        let t = types(py);
+        let (mut arr, mut context, mut scalar): (*mut PyObject, *mut PyObject, c_int) =
+            (null_mut(), null_mut(), 0);
+        let ok = ffi::PyArg_ParseTuple(
+            args,
+            c"O!|Op:__array_wrap__".as_ptr(),
+            t.ndarray,
+            &mut arr,
+            &mut context,
+            &mut scalar,
+        );
+        if ok == 0 {
+            return null_mut();
+        }
+        if scalar != 0 && (*arr.cast::<PyArrayObject>()).fields.nd == 0 {
+            ffi::Py_INCREF(arr); // PyArray_Return steals it
+            return PY_ARRAY_API.PyArray_Return(py, arr.cast());
+        }
+        // NumPy's C code passes all three arguments and holds two references to its new array,
+        // `args` holds the third. Python code passes only `arr`, which may be anyone's.
+        if ffi::PyTuple_Size(args) == 3 {
+            adopt_if(t, arr, 3);
+        }
+        if ffi::Py_TYPE(arr) == t.array {
+            ffi::Py_INCREF(arr);
+            return arr;
+        }
+        PY_ARRAY_API.PyArray_View(py, arr.cast(), null_mut(), t.array)
+    }
+}
+

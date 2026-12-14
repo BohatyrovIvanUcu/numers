@@ -1,0 +1,66 @@
+"""Runs NumPy's own tests with `rumpy` in place of `numpy` and shows what breaks only with rumpy.
+
+    python tests/numpy_suite.py [module ...]      e.g. test_umath test_numeric
+"""
+
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+import numpy
+
+MODULES = ["test_numeric", "test_umath", "test_ufunc", "test_multiarray", "test_indexing", "test_shape_base",
+           "test_function_base", "test_einsum", "test_nep50_promotions", "test_item_selection", "test_errstate",
+           "test_array_coercion", "test_half", "test_scalarmath", "test_linalg", "test_twodim_base", "test_index_tricks"]
+
+
+def run(root, paths):
+    report = root / "report.xml"
+    subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "--maxfail=100000", "-p", "no:cacheprovider", "-p", "no:randomly",
+                    f"--junitxml={report}", "-o", "junit_family=xunit1", *map(str, paths)], cwd=root, capture_output=True)
+    results = {}
+    for case in ET.parse(report).iter("testcase"):
+        bad = case.find("failure") if case.find("failure") is not None else case.find("error")
+        skipped = case.find("skipped") is not None
+        results[f"{case.get('classname')}::{case.get('name')}"] = "skip" if skipped else "ok" if bad is None else (bad.get("message") or "")[:200]
+    return results
+
+
+def main():
+    wanted = sys.argv[1:] or MODULES
+    source = pathlib.Path(numpy.__file__).parent
+    results = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for swap in (False, True):
+            root = pathlib.Path(tmp, "rumpy" if swap else "numpy")
+            paths = []
+            for tests in source.rglob("tests"):
+                files = [f for f in tests.glob("test_*.py") if f.stem in wanted]
+                if not files:
+                    continue
+                target = root / "suite" / tests.parent.name
+                shutil.copytree(tests, target, dirs_exist_ok=True)
+                for f in files:
+                    path = target / f.name
+                    if swap:
+                        text = path.read_text()
+                        text = re.sub(r"^(\s*)import numpy as np$", r"\1import rumpy as np", text, flags=re.M)
+                        text = re.sub(r"^(\s*)from numpy(\.(?:linalg|lib|fft|random)[\w.]*)? import", r"\1from rumpy\2 import", text, flags=re.M)
+                        path.write_text(text)
+                    paths.append(path)
+            results.append(run(root, paths))
+    base, ours = results
+    broken = {k: v for k, v in ours.items() if v not in ("ok", "skip") and base.get(k) == "ok"}
+    missing = [k for k, v in base.items() if v == "ok" and k not in ours]
+    for k, v in broken.items():
+        print(f"{k}\n    {v.splitlines()[0] if v else ''}")
+    print(f"\nNumPy itself passes {sum(v == 'ok' for v in base.values())} tests; "
+          f"with rumpy {len(broken)} of them fail and {len(missing)} are missing")
+
+
+if __name__ == "__main__":
+    main()
