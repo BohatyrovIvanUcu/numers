@@ -99,17 +99,25 @@ pub trait Integer: Number + Bits {
     fn right_shift(self, other: Self) -> Self;
 }
 
-/// How sums and averages are accumulated.
-pub trait Reduce: Element + Cast<Self::Sum> + Cast<Self::Mean> {
+/// How elements are summed, averaged and sorted.
+pub trait Reduce: Element + Cast<Self::Sum> + Cast<Self::Mean> + Cast<f64> {
     /// `i64` or `u64` for integers and `bool`, so that small integers do not overflow.
     type Sum: Number;
     /// `f64` for integers and `bool`.
-    type Mean: Float;
+    type Mean: Float + Cast<f64>;
     const ONE: Self::Sum;
     const FLOAT: bool;
     /// An unsigned integer of the same size: loops over conditions are fastest in that type.
-    type Mask: Bits;
+    type Mask: Bits + Ord + Into<u64>;
     fn mask(condition: bool) -> Self::Mask;
+    /// Numbers with the order of the elements, NaN last. Every element has its own, also -0.0.
+    fn key(self) -> Self::Mask;
+    fn from_key(key: Self::Mask) -> Self;
+    /// Like `key`, but the same for -0.0 and 0.0, and for all NaN.
+    #[inline(always)]
+    fn rank(self) -> Self::Mask {
+        self.key()
+    }
     /// No element is smaller.
     const LOWEST: Self;
     /// No element is larger.
@@ -127,13 +135,14 @@ pub type Gemm<T> =
     unsafe fn([usize; 3], (*const T, [isize; 2]), (*const T, [isize; 2]), (*mut T, [isize; 2]));
 
 macro_rules! reduce {
-    ($($t:ident $mask:ident: $sum:ident $mean:ident $low:expr, $high:expr $(, $gemm:ident)?;)*) => {$(
+    ($($order:ident $t:ident $mask:ident: $sum:ident $mean:ident $low:expr, $high:expr $(, $gemm:ident)?;)*) => {$(
         impl Reduce for $t {
             type Sum = $sum;
             type Mean = $mean;
             type Mask = $mask;
             #[inline(always)]
             fn mask(condition: bool) -> $mask { condition as $mask }
+            reduce!(@$order $t $mask);
             const ONE: $sum = 1 as $sum;
             const FLOAT: bool = !matches!(stringify!($sum).as_bytes()[0], b'i' | b'u');
             const LOWEST: $t = $low;
@@ -147,15 +156,49 @@ macro_rules! reduce {
             });)?
         }
     )*};
+    (@int $t:ident $mask:ident) => {
+        // For signed types this flips the sign bit, so that negative numbers come first.
+        #[inline(always)]
+        fn key(self) -> $mask { self as $mask ^ Self::LOWEST as $mask }
+        #[inline(always)]
+        fn from_key(key: $mask) -> $t { (key ^ Self::LOWEST as $mask) as $t }
+    };
+    (@bool $t:ident $mask:ident) => {
+        #[inline(always)]
+        fn key(self) -> $mask { self.truthy() as $mask }
+        #[inline(always)]
+        fn from_key(key: $mask) -> $t { (key != 0).into() }
+    };
+    (@float $t:ident $mask:ident) => {
+        // With the sign bit flipped, and all bits for negative numbers, the bits have the order of
+        // the numbers. Only NaN with a sign comes first; the subtraction wraps it around to the end.
+        #[inline(always)]
+        fn key(self) -> $mask {
+            const SIGN: $mask = !($mask::MAX >> 1);
+            let bits = self.to_bits();
+            let ordered = if bits & SIGN == 0 { bits | SIGN } else { !bits };
+            ordered.wrapping_sub(!$t::NEG_INFINITY.to_bits())
+        }
+        #[inline(always)]
+        fn from_key(key: $mask) -> $t {
+            const SIGN: $mask = !($mask::MAX >> 1);
+            let ordered = key.wrapping_add(!$t::NEG_INFINITY.to_bits());
+            $t::from_bits(if ordered & SIGN == 0 { !ordered } else { ordered ^ SIGN })
+        }
+        #[inline(always)]
+        fn rank(self) -> $mask {
+            (if self.is_nan() { $t::NAN } else { self + 0.0 }).key()
+        }
+    };
 }
 reduce! {
-    i8 u8: i64 f64 i8::MIN, i8::MAX; i16 u16: i64 f64 i16::MIN, i16::MAX;
-    i32 u32: i64 f64 i32::MIN, i32::MAX; i64 u64: i64 f64 i64::MIN, i64::MAX;
-    u8 u8: u64 f64 0, u8::MAX; u16 u16: u64 f64 0, u16::MAX;
-    u32 u32: u64 f64 0, u32::MAX; u64 u64: u64 f64 0, u64::MAX;
-    f32 u32: f32 f32 f32::NEG_INFINITY, f32::INFINITY, sgemm;
-    f64 u64: f64 f64 f64::NEG_INFINITY, f64::INFINITY, dgemm;
-    bool u8: i64 f64 false, true; RawBool u8: i64 f64 RawBool(0), RawBool(1);
+    int i8 u8: i64 f64 i8::MIN, i8::MAX; int i16 u16: i64 f64 i16::MIN, i16::MAX;
+    int i32 u32: i64 f64 i32::MIN, i32::MAX; int i64 u64: i64 f64 i64::MIN, i64::MAX;
+    int u8 u8: u64 f64 0, u8::MAX; int u16 u16: u64 f64 0, u16::MAX;
+    int u32 u32: u64 f64 0, u32::MAX; int u64 u64: u64 f64 0, u64::MAX;
+    float f32 u32: f32 f32 f32::NEG_INFINITY, f32::INFINITY, sgemm;
+    float f64 u64: f64 f64 f64::NEG_INFINITY, f64::INFINITY, dgemm;
+    bool bool u8: i64 f64 false, true; bool RawBool u8: i64 f64 RawBool(0), RawBool(1);
 }
 
 /// Conversion between element types, with the rules of `as`. Anything but zero is `true`.
@@ -167,6 +210,8 @@ macro_rules! float_trait {
     ($($name:ident $(= $rust:ident)?,)*) => {
         /// `f32` and `f64`. The functions have their NumPy names.
         pub trait Float: Number {
+            /// The nearest number of this type.
+            fn from_f64(x: f64) -> Self;
             fn divide(self, other: Self) -> Self;
             fn arctan2(self, x: Self) -> Self;
             fn hypot(self, other: Self) -> Self;
@@ -186,6 +231,7 @@ macro_rules! float_trait {
     };
     (@impl $t:ident $($name:ident $(= $rust:ident)?,)*) => {
         impl Float for $t {
+            #[inline(always)] fn from_f64(x: f64) -> Self { x as $t }
             #[inline(always)] fn divide(self, other: Self) -> Self { self / other }
             #[inline(always)] fn arctan2(self, x: Self) -> Self { self.atan2(x) }
             #[inline(always)] fn hypot(self, other: Self) -> Self { <$t>::hypot(self, other) }

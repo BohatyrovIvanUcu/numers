@@ -144,6 +144,40 @@ pub(crate) fn walk<const N: usize>(
     }
 }
 
+/// Calls `run(index, offsets)` for the start of every row along the last axis, in row-major order.
+/// `index` is the position on all axes but the last.
+pub(crate) fn lines<const N: usize>(
+    shape: &[usize],
+    strides: [&[isize]; N],
+    mut run: impl FnMut(&[usize], [isize; N]),
+) {
+    if shape.contains(&0) {
+        return;
+    }
+    let outer = shape.len().saturating_sub(1);
+    let (mut index, mut at) = ([0; MAX_NDIM], [0; N]);
+    loop {
+        run(&index[..outer], at);
+        let mut axis = outer;
+        loop {
+            if axis == 0 {
+                return;
+            }
+            axis -= 1;
+            index[axis] += 1;
+            let wraps = index[axis] == shape[axis];
+            for k in 0..N {
+                let back = if wraps { shape[axis] as isize } else { 0 };
+                at[k] += strides[k][axis] * (1 - back);
+            }
+            if !wraps {
+                break;
+            }
+            index[axis] = 0;
+        }
+    }
+}
+
 /// Whether to take the loops that are compiled for AVX2. They give the same results, only faster.
 pub(crate) fn has_avx2() -> bool {
     #[cfg(target_arch = "x86_64")]

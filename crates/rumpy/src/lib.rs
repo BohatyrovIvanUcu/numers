@@ -29,23 +29,32 @@
 mod array;
 mod create;
 mod element;
+mod index;
 mod linalg;
 mod ops;
 mod reduce;
 mod shape;
+mod sort;
 mod walk;
 
 pub use array::{Array, AsView, Error, MAX_NDIM, Result, View};
 pub use element::{Bits, Cast, Element, Float, Integer, Number, Reduce};
+pub use index::bincount;
 pub use linalg::{cross, matmul, outer, vdot};
 pub use ops::*;
 pub use shape::{Slice, concatenate, stack};
+pub use sort::{Side, Unique};
 
 /// Support for the Python bindings. Not covered by semantic versioning.
 #[doc(hidden)]
 pub mod raw {
     pub use crate::element::RawBool;
+    pub use crate::index::{compress, histogram, nonzero, take};
     pub use crate::linalg::{cross_raw, matmul_raw};
     pub use crate::reduce::{Extreme, any, arg, extreme, fold};
+    pub use crate::sort::{
+        accumulate, argpartition_rows, argsort_rows, distinct, distinct_all, lerp, partition_rows,
+        quantile_at, quantile_rows, rows, search, sort_rows,
+    };
     pub use crate::walk::{axis_order, binary, broadcast_shape, broadcast_strides, ternary, unary};
 }
