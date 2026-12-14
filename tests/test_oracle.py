@@ -137,6 +137,18 @@ def test_special_values(name, dtype):
                 check_named(name, [numpy.array([v]), numpy.array([w])])
 
 
+@pytest.mark.parametrize("dtype", "fd")
+@pytest.mark.parametrize("f", [operator.pow, operator.ipow, numpy.power])
+def test_scalar_exponents(f, dtype):
+    """NumPy computes some of them with other functions than pow."""
+    exponents = [2, 2.0, 0.5, -1, -1.0, 0, 0.0, 1, 1.0, 3, True, numpy.float64(0.5), numpy.float64(2), numpy.float32(2),
+                 numpy.int64(2), numpy.array(2.0), numpy.array(0.5), numpy.array([0.5]), numpy.array([[0.5], [3.0]], dtype)]
+    big = 1e200 if dtype == "d" else 1e30
+    for values in [[v] * n for v in (big, 1 / big, float("inf"), float("-inf"), 0.0, -0.0, -2.0, 3.0) for n in (1, 2, 9)]:
+        for e in exponents:
+            check(lambda b, e: f(b.copy(), e), [numpy.array(values, dtype), e], 4)
+
+
 @pytest.mark.parametrize("name", PORTED)
 def test_all_small_integers(name):
     f, n, *_ = PORTED[name]
@@ -172,7 +184,9 @@ def test_runs_in_rust(name):
         a = numpy.ones((3, 4), dtype) if name != "arctanh" else numpy.zeros((3, 4), dtype)
         for x in (a, a.T, a[::-1, ::2], a[:1], a[:, :1]):
             assert _ran_in_rust(name, *[x] * n), dtype
-        if n == 2:
+        if name == "power" and dtype in "fd":
+            assert _ran_in_rust(name, a, 3) and not _ran_in_rust(name, a, 0.5)  # NumPy uses sqrt
+        elif n == 2:
             assert _ran_in_rust(name, a, a[0]) and _ran_in_rust(name, a[0, 0], a)
             if dtype not in "?qQ":
                 assert _ran_in_rust(name, a, 1) and _ran_in_rust(name, 1, a)

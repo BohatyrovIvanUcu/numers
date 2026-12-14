@@ -122,9 +122,8 @@ unsafe extern "C" fn Py_nb_power(
             .and_then(|f| Kind::from_type_num((*f.descr).fields.type_num))
             .is_some_and(Kind::is_float);
         let op = match exponent(b) {
-            Some(_) if !is_float && ffi::PyFloat_CheckExact(b) != 0 => Some(Op::Power),
-            Some(2.0) => Some(Op::Square),
-            Some(0.5) => Some(Op::Sqrt),
+            Some(2.0) if ffi::PyLong_CheckExact(b) != 0 => Some(Op::Square),
+            Some(0.5) if is_float => Some(Op::Sqrt),
             Some(-1.0 | 0.0 | 1.0) => None,
             _ => Some(Op::Power),
         };

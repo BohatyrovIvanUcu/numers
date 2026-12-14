@@ -333,6 +333,9 @@ pub unsafe fn call(
             x.settle(kind)?;
             x.convert(loop_kind);
         }
+        if op == Op::Power && loop_kind.is_float() && !plain_power(&operands[1], shape) {
+            return None;
+        }
 
         if !target.is_null() && op.may_repeat() {
             // `out` may be an input too, which NumPy needs unchanged if it has to take over.
@@ -407,6 +410,22 @@ pub unsafe fn call(
         }
         Some(target)
     }
+}
+
+/// Whether NumPy uses `pow` for these exponents. Where one exponent serves a whole row, it has
+/// special loops for some values, and `sqrt` is not the same as `pow` for -0.0 and -inf.
+unsafe fn plain_power(b: &Operand, shape: &[usize]) -> bool {
+    if b.shape().iter().product::<usize>() == 1 {
+        let value = unsafe {
+            match b.kind {
+                Kind::F32 => *b.data().cast::<f32>() as f64,
+                _ => *b.data().cast::<f64>(),
+            }
+        };
+        return ![-1.0, 0.0, 0.5, 1.0, 2.0].contains(&value);
+    }
+    let strides = b.elements(shape);
+    !shape.iter().zip(strides).any(|(&n, s)| n > 1 && s == 0)
 }
 
 /// Checks that the result can be written straight into `out`.

@@ -63,6 +63,8 @@ def main():
     new = {k: v for k, v in broken.items() if k not in known}
     for k, v in new.items():
         print(f"{k}\n    {v.splitlines()[0] if v else ''}")
+    for k in sorted(known & ours.keys() - broken.keys()):
+        print(f"{k}\n    passes now, remove it from numpy_suite_known.txt")
     print(f"NumPy itself passes {sum(v == 'ok' for v in base.values())} tests. With rumpy {len(broken)} of them fail: "
           f"{len(broken) - len(new)} known, {len(new)} new. {len(missing)} did not run.")
     sys.exit(bool(new or missing))

@@ -132,13 +132,19 @@ pub unsafe fn fields<'a>(t: &Types, obj: *mut PyObject) -> Option<&'a PyArrayObj
 /// Turns a `numpy.ndarray` that nobody else can see yet into an `Array`, in place.
 ///
 /// An object with other references is left alone: it is an `out=` argument or something cached.
+/// So are 0-d arrays: Rust has nothing to speed up there, and `numpy.std` fails for them, because
+/// NumPy does not pass `out=...` on to `__array_ufunc__`.
 pub unsafe fn adopt(t: &Types, obj: *mut PyObject) -> *mut PyObject {
     unsafe { adopt_if(t, obj, 1) }
 }
 
 unsafe fn adopt_if(t: &Types, obj: *mut PyObject, max_refs: ffi::Py_ssize_t) -> *mut PyObject {
     unsafe {
-        if !obj.is_null() && ffi::Py_TYPE(obj) == t.ndarray && ffi::Py_REFCNT(obj) <= max_refs {
+        if !obj.is_null()
+            && ffi::Py_TYPE(obj) == t.ndarray
+            && ffi::Py_REFCNT(obj) <= max_refs
+            && (*obj.cast::<PyArrayObject>()).fields.nd > 0
+        {
             // SAFETY: both types have the same layout and allocator. Instances of heap types own a
             // reference to their type, and the deallocator of `Array` gives it back.
             ffi::Py_INCREF(t.array.cast());

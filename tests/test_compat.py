@@ -109,6 +109,18 @@ def test_types_are_not_leaked():
     assert abs(sys.getrefcount(np.Array) - before) < 100
 
 
+def test_zero_dimensional():
+    """NumPy's own functions pass out=... for these, which __array_ufunc__ never sees."""
+    for make in (lambda n: n.array(3.0), lambda n: n.array(3), lambda n: n.asarray(numpy.array(3.0)),
+                 lambda n: n.ones(3)[0, ...]):
+        for name in ("std", "var", "nanstd", "nanvar", "mean", "median", "ptp", "sin"):
+            got, want = getattr(np, name)(make(np)), getattr(numpy, name)(make(numpy))
+            assert type(got) is type(want) and got == want
+        assert np.quantile(np.arange(5.0), make(np) / 10) == numpy.quantile(numpy.arange(5.0), make(numpy) / 10)
+        assert make(np).std() == 0 and np.vectorize(lambda x: x + 1)(make(np)) == make(numpy) + 1
+        assert type(make(np) + np.ones(2)) is np.Array
+
+
 def test_errstate():
     big = np.array([1e308, 1.0])
     with pytest.warns(RuntimeWarning, match="overflow encountered in add"):
