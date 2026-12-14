@@ -6,8 +6,15 @@ build-backend = "maturin"
 name = "rumpy"
 version = "0.1.0"
 description = "NumPy, being ported to Rust function by function"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = ["numpy>=2"]
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Rust",
+]
 
 [tool.maturin]
 manifest-path = "crates/rumpy-py/Cargo.toml"

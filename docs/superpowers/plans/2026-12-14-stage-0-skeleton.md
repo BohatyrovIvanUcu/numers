@@ -6,7 +6,7 @@
 
 **Architecture:** Чисте ядро `crates/rumpy`. `crates/rumpy-py` створює через C API підклас `numpy.ndarray` (`Array`) зі своїм слотом `nb_add` (згодом: усі оператори). Усе неперенесене бере `__getattr__` з NumPy; щойно створений NumPy масив (єдине посилання) на місці стає `Array`.
 
-**Tech Stack:** Rust stable, PyO3 0.30 + numpy 0.30 (`abi3-py311`), maturin, pytest, hypothesis.
+**Tech Stack:** Rust stable, PyO3 0.30 + numpy 0.30 (`abi3-py312`), maturin, pytest, hypothesis.
 
 **Spec:** `docs/superpowers/specs/2026-12-14-rumpy-design.md`
 
