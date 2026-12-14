@@ -1,6 +1,9 @@
 use std::fmt;
 use std::marker::PhantomData;
 
+use crate::element::{Cast, Element};
+use crate::walk;
+
 /// Largest supported number of dimensions.
 ///
 /// Shapes and strides are stored inline, so creating a view never allocates.
@@ -73,23 +76,8 @@ impl Layout {
         &self.shape[..self.ndim]
     }
 
-    /// Strides that walk this layout as if it had `shape`.
-    pub(crate) fn broadcast(&self, shape: &[usize]) -> Result<[isize; MAX_NDIM]> {
-        let lead = shape
-            .len()
-            .checked_sub(self.ndim)
-            .ok_or(Error::ShapeMismatch)?;
-        let mut out = [0; MAX_NDIM];
-        for i in 0..self.ndim {
-            if self.shape[i] == 1 {
-                continue; // one element repeats; its stride means nothing
-            }
-            if self.shape[i] != shape[lead + i] {
-                return Err(Error::ShapeMismatch);
-            }
-            out[lead + i] = self.strides[i];
-        }
-        Ok(out)
+    pub(crate) fn strides(&self) -> &[isize] {
+        &self.strides[..self.ndim]
     }
 
     fn offset(&self, index: &[usize]) -> Option<isize> {
@@ -154,48 +142,12 @@ impl<'a, T> View<'a, T> {
         Some(unsafe { &*self.ptr.offset(offset) })
     }
 
-    #[doc(hidden)]
-    pub fn broadcast_strides(&self, shape: &[usize]) -> Result<[isize; MAX_NDIM]> {
-        self.layout.broadcast(shape)
-    }
-
     /// The transposed view. Nothing is copied.
     pub fn t(self) -> Self {
         View {
             layout: self.layout.t(),
             ..self
         }
-    }
-}
-
-/// Borrowed, writable, possibly strided array.
-pub struct ViewMut<'a, T> {
-    pub(crate) ptr: *mut T,
-    pub(crate) layout: Layout,
-    life: PhantomData<&'a mut [T]>,
-}
-
-impl<'a, T> ViewMut<'a, T> {
-    /// Builds a writable view. Strides count elements, not bytes.
-    ///
-    /// # Safety
-    /// Every element reachable through `shape` and `strides` must be aligned and valid for writes
-    /// for `'a`, no two indices may reach the same element, and nothing else may access the
-    /// elements during that time. They may be uninitialized.
-    pub unsafe fn from_raw_parts_mut(
-        ptr: *mut T,
-        shape: &[usize],
-        strides: &[isize],
-    ) -> Result<Self> {
-        Ok(ViewMut {
-            ptr,
-            layout: Layout::new(shape, strides)?,
-            life: PhantomData,
-        })
-    }
-
-    pub fn shape(&self) -> &[usize] {
-        self.layout.shape()
     }
 }
 
@@ -247,6 +199,11 @@ impl<T> Array<T> {
         &self.data
     }
 
+    /// All elements in row-major order.
+    pub fn as_mut_slice(&mut self) -> &mut [T] {
+        &mut self.data
+    }
+
     pub fn into_vec(self) -> Vec<T> {
         self.data
     }
@@ -259,14 +216,89 @@ impl<T> Array<T> {
             life: PhantomData,
         }
     }
+}
 
-    pub fn view_mut(&mut self) -> ViewMut<'_, T> {
-        let layout = Layout::c_order(self.shape()).expect("checked on construction");
-        ViewMut {
-            ptr: self.data.as_mut_ptr(),
-            layout,
-            life: PhantomData,
+/// Something that can be read as a [`View`]: an [`Array`] or a `View` itself.
+pub trait AsView<T> {
+    fn as_view(&self) -> View<'_, T>;
+}
+
+impl<T> AsView<T> for Array<T> {
+    fn as_view(&self) -> View<'_, T> {
+        self.view()
+    }
+}
+
+impl<T> AsView<T> for View<'_, T> {
+    fn as_view(&self) -> View<'_, T> {
+        View { ..*self }
+    }
+}
+
+impl<T: Copy> View<'_, T> {
+    /// A new array with `f` applied to every element.
+    pub fn map<U>(&self, f: impl Fn(T) -> U) -> Array<U> {
+        let strides = self.layout.strides();
+        // SAFETY: `a` comes from a valid view, `out` is fresh memory of the same shape.
+        unsafe {
+            Array::build(self.shape(), |out, s| {
+                walk::unary(self.shape(), (self.ptr, strides), (out, s), f)
+            })
         }
+    }
+
+    /// Converts every element like `as` does.
+    ///
+    /// ```
+    /// # use rumpy::Array;
+    /// let a = Array::from_vec(vec![1.9, -1.9, 300.0], &[3])?;
+    /// assert_eq!(a.cast::<u8>().as_slice(), &[1, 0, 255]);
+    /// # Ok::<(), rumpy::Error>(())
+    /// ```
+    pub fn cast<U: Element>(&self) -> Array<U>
+    where
+        T: Cast<U>,
+    {
+        self.map(T::cast)
+    }
+}
+
+impl<T: Copy> Array<T> {
+    /// A new array with `f` applied to every element.
+    ///
+    /// ```
+    /// # use rumpy::Array;
+    /// let a = Array::from_vec(vec![1, 2, 3], &[3])?;
+    /// assert_eq!(a.map(|x| x * x + 1).as_slice(), &[2, 5, 10]);
+    /// # Ok::<(), rumpy::Error>(())
+    /// ```
+    pub fn map<U>(&self, f: impl Fn(T) -> U) -> Array<U> {
+        self.view().map(f)
+    }
+
+    /// Converts every element like `as` does.
+    pub fn cast<U: Element>(&self) -> Array<U>
+    where
+        T: Cast<U>,
+    {
+        self.view().cast()
+    }
+}
+
+impl<T> Array<T> {
+    /// Allocates an array and lets `fill(pointer, strides)` write it.
+    ///
+    /// # Safety
+    /// `shape` must be the shape of an existing array or view with at most [`MAX_NDIM`] dimensions,
+    /// or what such shapes broadcast to. `fill` must write every element.
+    pub(crate) unsafe fn build(shape: &[usize], fill: impl FnOnce(*mut T, &[isize])) -> Self {
+        let n = count(shape).expect("the result fits in memory");
+        let mut data = Vec::with_capacity(n);
+        let layout = Layout::c_order(shape).expect("checked by the caller");
+        fill(data.as_mut_ptr(), layout.strides());
+        // SAFETY: `fill` has written all `n` elements.
+        unsafe { data.set_len(n) };
+        Self::from_vec(data, shape).expect("the length matches")
     }
 }
 

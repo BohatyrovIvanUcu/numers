@@ -155,6 +155,32 @@ def test_plain_subclass_decides_the_type():
         assert type(r) is Mine
 
 
+def test_classes_with_their_own_ufuncs():
+    class Wrapped:
+        """Like pandas or xarray: not an array, but ufuncs work."""
+
+        def __init__(self, data):
+            self.data = data
+
+        def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
+            assert ufunc is np.add  # rumpy.add is the very same object
+            return Wrapped(getattr(ufunc, method)(*(getattr(x, "data", x) if type(x) is Wrapped else x for x in inputs), **kwargs))
+
+    class Sub(numpy.ndarray):
+        def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
+            inputs = [x.view(numpy.ndarray) if type(x) is Sub else x for x in inputs]
+            result = super().__array_ufunc__(ufunc, method, *inputs, **kwargs)
+            return result if result is NotImplemented else result.view(Sub)
+
+    a = np.arange(3.0)
+    for r in (np.add(a, Wrapped(a)), np.add(Wrapped(a), a)):
+        assert type(r) is Wrapped and r.data.tolist() == [0, 2, 4]
+    s = numpy.arange(3.0).view(Sub)
+    for r in (a + s, s + a, np.add(a, s), np.add(s, a)):
+        assert type(r) is Sub and r.tolist() == [0, 2, 4]
+    assert isinstance(np.sqrt, np.ufunc) and np.sqrt is numpy.sqrt
+
+
 def test_functions_as_methods():
     class Thing:
         total = np.sum

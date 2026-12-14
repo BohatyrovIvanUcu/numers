@@ -1,0 +1,301 @@
+//! Loops over strided memory.
+
+use crate::{Error, MAX_NDIM, Result};
+
+/// The shape that both shapes broadcast to, padded with ones, and its number of dimensions.
+pub fn broadcast_shape(a: &[usize], b: &[usize]) -> Result<([usize; MAX_NDIM], usize)> {
+    let ndim = a.len().max(b.len());
+    let mut shape = [1; MAX_NDIM];
+    for s in [a, b] {
+        let lead = ndim - s.len();
+        for (d, &n) in shape[lead..].iter_mut().zip(s) {
+            if *d == 1 {
+                *d = n;
+            } else if n != 1 && n != *d {
+                return Err(Error::ShapeMismatch);
+            }
+        }
+    }
+    Ok((shape, ndim))
+}
+
+/// Strides that walk an array of shape `from` as if it had shape `to`.
+pub fn broadcast_strides(
+    from: &[usize],
+    strides: &[isize],
+    to: &[usize],
+) -> Result<[isize; MAX_NDIM]> {
+    let lead = to
+        .len()
+        .checked_sub(from.len())
+        .ok_or(Error::ShapeMismatch)?;
+    let mut out = [0; MAX_NDIM];
+    for i in 0..from.len() {
+        if from[i] == 1 {
+            continue; // one element repeats; its stride means nothing
+        }
+        if from[i] != to[lead + i] {
+            return Err(Error::ShapeMismatch);
+        }
+        out[lead + i] = strides[i];
+    }
+    Ok(out)
+}
+
+/// The axes from outermost to innermost, in the order that walks memory best.
+///
+/// This is NumPy's "K" order, so it also tells which layout NumPy would give the result.
+pub fn axis_order(ndim: usize, strides: &[&[isize]]) -> [usize; MAX_NDIM] {
+    // `order` is built innermost first and reversed at the end.
+    let mut order = [0; MAX_NDIM];
+    for (i, axis) in order[..ndim].iter_mut().enumerate() {
+        *axis = ndim - 1 - i;
+    }
+    for i in 1..ndim {
+        let axis = order[i];
+        let mut pos = i;
+        for j in (0..i).rev() {
+            let inner = order[j];
+            let mut swap = None;
+            for s in strides {
+                let (x, y) = (s[axis].unsigned_abs(), s[inner].unsigned_abs());
+                if x != 0 && y != 0 {
+                    if y <= x {
+                        swap = Some(false);
+                    } else if swap.is_none() {
+                        swap = Some(true);
+                    }
+                }
+            }
+            match swap {
+                Some(true) => pos = j,
+                Some(false) => break,
+                None => {}
+            }
+        }
+        order[pos..=i].rotate_right(1);
+    }
+    order[..ndim].reverse();
+    order
+}
+
+/// Calls `run(offsets, len, steps)` for straight runs of elements that together cover `shape`.
+///
+/// `strides` has one entry per array, the first decides ties in the order of the axes.
+#[inline]
+fn walk<const N: usize>(
+    shape: &[usize],
+    strides: [&[isize]; N],
+    mut run: impl FnMut([isize; N], usize, [isize; N]),
+) {
+    if shape.contains(&0) {
+        return;
+    }
+    // Reorder the axes, drop those of length 1 and merge neighbours that are contiguous in memory.
+    let mut dims = [1usize; MAX_NDIM];
+    let mut steps = [[0isize; N]; MAX_NDIM];
+    let mut n = 0;
+    for &axis in &axis_order(shape.len(), &strides)[..shape.len()] {
+        let (len, step) = (shape[axis], strides.map(|s| s[axis]));
+        if len == 1 {
+            continue;
+        }
+        if n > 0 && (0..N).all(|k| steps[n - 1][k] == step[k] * len as isize) {
+            dims[n - 1] *= len;
+            steps[n - 1] = step;
+        } else {
+            dims[n] = len;
+            steps[n] = step;
+            n += 1;
+        }
+    }
+
+    let outer = n.saturating_sub(1);
+    let mut index = [0usize; MAX_NDIM];
+    let mut at = [0isize; N];
+    loop {
+        run(at, dims[outer], steps[outer]);
+        let mut axis = outer;
+        loop {
+            if axis == 0 {
+                return;
+            }
+            axis -= 1;
+            index[axis] += 1;
+            for k in 0..N {
+                at[k] += steps[axis][k];
+            }
+            if index[axis] < dims[axis] {
+                break;
+            }
+            for k in 0..N {
+                at[k] -= steps[axis][k] * dims[axis] as isize;
+            }
+            index[axis] = 0;
+        }
+    }
+}
+
+/// Whether to take the loops that are compiled for AVX2. They give the same results, only faster.
+fn has_avx2() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return std::arch::is_x86_feature_detected!("avx2");
+    #[cfg(not(target_arch = "x86_64"))]
+    false
+}
+
+/// Writes `f(a)` to `out` for every element. Strides count elements.
+///
+/// # Safety
+/// All strides must have the length of `shape`. Every element they reach must be aligned and valid
+/// for reads (`a`) or writes (`out`, which may be uninitialized). `out` must not overlap `a`, except
+/// that it may be the very same elements of the same size, visited in the same order.
+#[inline]
+pub unsafe fn unary<A: Copy, O>(
+    shape: &[usize],
+    a: (*const A, &[isize]),
+    out: (*mut O, &[isize]),
+    f: impl Fn(A) -> O,
+) {
+    let avx2 = has_avx2();
+    walk(shape, [out.1, a.1], |at, len, step| unsafe {
+        let (o, a) = (out.0.offset(at[0]), a.0.offset(at[1]));
+        #[cfg(target_arch = "x86_64")]
+        if avx2 {
+            return unary_avx2(o, a, len, step, &f);
+        }
+        let _ = avx2;
+        unary_run(o, a, len, step, &f)
+    });
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn unary_avx2<A: Copy, O>(
+    o: *mut O,
+    a: *const A,
+    len: usize,
+    step: [isize; 2],
+    f: &impl Fn(A) -> O,
+) {
+    unsafe { unary_run(o, a, len, step, f) }
+}
+
+#[inline(always)]
+unsafe fn unary_run<A: Copy, O>(
+    o: *mut O,
+    a: *const A,
+    len: usize,
+    step: [isize; 2],
+    f: &impl Fn(A) -> O,
+) {
+    unsafe {
+        match step {
+            // In place: one pointer, so that the compiler sees that nothing else overlaps.
+            [1, 1] if o.cast_const().cast() == a => {
+                for i in 0..len {
+                    let p = o.add(i);
+                    p.write(f(p.cast::<A>().read()));
+                }
+            }
+            [1, 1] => {
+                for i in 0..len {
+                    o.add(i).write(f(*a.add(i)));
+                }
+            }
+            [so, sa] => {
+                for i in 0..len as isize {
+                    o.offset(i * so).write(f(*a.offset(i * sa)));
+                }
+            }
+        }
+    }
+}
+
+/// Writes `f(a, b)` to `out` for every element. Strides count elements.
+///
+/// # Safety
+/// As for [`unary`], for both inputs.
+#[inline]
+pub unsafe fn binary<A: Copy, B: Copy, O>(
+    shape: &[usize],
+    a: (*const A, &[isize]),
+    b: (*const B, &[isize]),
+    out: (*mut O, &[isize]),
+    f: impl Fn(A, B) -> O,
+) {
+    let avx2 = has_avx2();
+    walk(shape, [out.1, a.1, b.1], |at, len, step| unsafe {
+        let (o, a, b) = (out.0.offset(at[0]), a.0.offset(at[1]), b.0.offset(at[2]));
+        #[cfg(target_arch = "x86_64")]
+        if avx2 {
+            return binary_avx2(o, a, b, len, step, &f);
+        }
+        let _ = avx2;
+        binary_run(o, a, b, len, step, &f)
+    });
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn binary_avx2<A: Copy, B: Copy, O>(
+    o: *mut O,
+    a: *const A,
+    b: *const B,
+    len: usize,
+    step: [isize; 3],
+    f: &impl Fn(A, B) -> O,
+) {
+    unsafe { binary_run(o, a, b, len, step, f) }
+}
+
+#[inline(always)]
+unsafe fn binary_run<A: Copy, B: Copy, O>(
+    o: *mut O,
+    a: *const A,
+    b: *const B,
+    len: usize,
+    step: [isize; 3],
+    f: &impl Fn(A, B) -> O,
+) {
+    unsafe {
+        match step {
+            [1, 1, 1] if o.cast_const().cast() == a => {
+                for i in 0..len {
+                    let p = o.add(i);
+                    p.write(f(p.cast::<A>().read(), *b.add(i)));
+                }
+            }
+            [1, 1, 0] if o.cast_const().cast() == a => {
+                let y = *b;
+                for i in 0..len {
+                    let p = o.add(i);
+                    p.write(f(p.cast::<A>().read(), y));
+                }
+            }
+            [1, 1, 1] => {
+                for i in 0..len {
+                    o.add(i).write(f(*a.add(i), *b.add(i)));
+                }
+            }
+            [1, 0, 1] => {
+                let x = *a;
+                for i in 0..len {
+                    o.add(i).write(f(x, *b.add(i)));
+                }
+            }
+            [1, 1, 0] => {
+                let y = *b;
+                for i in 0..len {
+                    o.add(i).write(f(*a.add(i), y));
+                }
+            }
+            [so, sa, sb] => {
+                for i in 0..len as isize {
+                    o.offset(i * so)
+                        .write(f(*a.offset(i * sa), *b.offset(i * sb)));
+                }
+            }
+        }
+    }
+}

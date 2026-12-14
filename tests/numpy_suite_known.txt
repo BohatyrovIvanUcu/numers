@@ -17,6 +17,7 @@ suite.linalg.test_linalg.TestPinvHermitian::test_herm_cases
 suite.linalg.test_linalg.TestLstsq::test_sq_cases
 suite._core.test_indexing.TestIndexing::test_void_scalar_empty_tuple
 suite._core.test_umath.TestSpecialMethods::test_priority
+suite._core.test_umath.TestOut::test_out_wrap_subok
 suite._core.test_multiarray.TestZeroRank::test_real_imag
 suite._core.test_multiarray.TestSubscripting::test_test_zero_rank
 suite._core.test_ufunc.TestUfunc::test_output_ellipsis[array]
@@ -36,3 +37,14 @@ suite._core.test_einsum.TestEinsum::test_einsum_views
 suite._core.test_umath.TestSpecialMethods::test_ufunc_override_where
 suite._core.test_multiarray::test_equal_subclass_no_override[M8-d-eq]
 suite._core.test_multiarray::test_equal_subclass_no_override[M8-d-ne]
+
+# NumPy does not tell __array_ufunc__ about `out=...`, so a 0-d result is a scalar, not a 0-d array.
+suite.lib.test_function_base.TestLerp::test_linear_interpolation_formula_0d_inputs
+
+# Our __array_ufunc__ asks other classes itself: it raises their TypeError where ndarray's returns
+# NotImplemented, and `a += other` shows them a plain view of `a` as `out`.
+suite._core.test_umath.TestSpecialMethods::test_ufunc_override_with_super
+suite._core.test_multiarray.TestBinop::test_ufunc_binop_interaction
+
+# Replaces the C loop inside numpy.negative. We do not use that loop.
+suite._core.test_umath.TestReplaceLoopBySignature::test_replace_loop

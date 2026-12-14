@@ -1,0 +1,373 @@
+//! What one element can do. Everything follows NumPy where Rust and NumPy differ.
+
+use std::cmp::Ordering;
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// A type that arrays can hold: `bool`, the integers up to 64 bits, `f32` and `f64`.
+pub trait Element:
+    sealed::Sealed + Copy + Default + PartialEq + PartialOrd + Send + Sync + 'static
+{
+    /// Integers wrap around, `bool` is a logical or.
+    fn add(self, other: Self) -> Self;
+    /// Integers wrap around, `bool` is a logical and.
+    fn multiply(self, other: Self) -> Self;
+    /// Whether it differs from zero. NaN does.
+    fn truthy(self) -> bool;
+
+    /// The larger one, or NaN if either is NaN.
+    #[inline(always)]
+    #[allow(clippy::eq_op)] // only NaN differs from itself
+    fn maximum(self, other: Self) -> Self {
+        if self >= other || self != self {
+            self
+        } else {
+            other
+        }
+    }
+    /// The smaller one, or NaN if either is NaN.
+    #[inline(always)]
+    #[allow(clippy::eq_op)]
+    fn minimum(self, other: Self) -> Self {
+        if self <= other || self != self {
+            self
+        } else {
+            other
+        }
+    }
+    /// The larger one. NaN only if both are.
+    #[inline(always)]
+    #[allow(clippy::eq_op)]
+    fn fmax(self, other: Self) -> Self {
+        if self >= other || other != other {
+            self
+        } else {
+            other
+        }
+    }
+    /// The smaller one. NaN only if both are.
+    #[inline(always)]
+    #[allow(clippy::eq_op)]
+    fn fmin(self, other: Self) -> Self {
+        if self <= other || other != other {
+            self
+        } else {
+            other
+        }
+    }
+}
+
+/// Integers and floats.
+pub trait Number: Element {
+    fn subtract(self, other: Self) -> Self;
+    fn negative(self) -> Self;
+    fn absolute(self) -> Self;
+    /// -1, 0 or 1; NaN for NaN.
+    fn sign(self) -> Self;
+    /// Rounds down, unlike `/` in Rust. Integers divided by zero give 0.
+    fn floor_divide(self, other: Self) -> Self;
+    /// Has the sign of the divisor, unlike `%` in Rust. Integers modulo zero give 0.
+    fn remainder(self, other: Self) -> Self;
+    /// Integers wrap around; a negative exponent rounds the result towards zero.
+    fn power(self, exponent: Self) -> Self;
+    /// An integer division that has no correct result: by zero, or the smallest integer by -1.
+    fn division_fails(self, other: Self) -> bool;
+    /// An integer power that has no integer result.
+    fn power_fails(exponent: Self) -> bool;
+}
+
+/// `bool` and integers.
+pub trait Bits: Element {
+    fn bitwise_and(self, other: Self) -> Self;
+    fn bitwise_or(self, other: Self) -> Self;
+    fn bitwise_xor(self, other: Self) -> Self;
+    fn invert(self) -> Self;
+}
+
+/// Integers.
+pub trait Integer: Number + Bits {
+    /// Shifting by the width of the type or more gives 0.
+    fn left_shift(self, other: Self) -> Self;
+    /// Shifting by the width of the type or more gives 0, or -1 for negative numbers.
+    fn right_shift(self, other: Self) -> Self;
+}
+
+/// Conversion between element types, with the rules of `as`. Anything but zero is `true`.
+pub trait Cast<U> {
+    fn cast(self) -> U;
+}
+
+macro_rules! float_trait {
+    ($($name:ident $(= $rust:ident)?,)*) => {
+        /// `f32` and `f64`. The functions have their NumPy names.
+        pub trait Float: Number {
+            fn divide(self, other: Self) -> Self;
+            fn arctan2(self, x: Self) -> Self;
+            fn hypot(self, other: Self) -> Self;
+            fn copysign(self, sign: Self) -> Self;
+            fn reciprocal(self) -> Self;
+            fn isnan(self) -> bool;
+            fn isinf(self) -> bool;
+            fn isfinite(self) -> bool;
+            fn signbit(self) -> bool;
+            fn arcsinh(self) -> Self;
+            fn arccosh(self) -> Self;
+            fn arctanh(self) -> Self;
+            $(fn $name(self) -> Self;)*
+        }
+        float_trait!(@impl f32 $($name $(= $rust)?,)*);
+        float_trait!(@impl f64 $($name $(= $rust)?,)*);
+    };
+    (@impl $t:ident $($name:ident $(= $rust:ident)?,)*) => {
+        impl Float for $t {
+            #[inline(always)] fn divide(self, other: Self) -> Self { self / other }
+            #[inline(always)] fn arctan2(self, x: Self) -> Self { self.atan2(x) }
+            #[inline(always)] fn hypot(self, other: Self) -> Self { <$t>::hypot(self, other) }
+            #[inline(always)] fn copysign(self, sign: Self) -> Self { <$t>::copysign(self, sign) }
+            #[inline(always)] fn reciprocal(self) -> Self { 1.0 / self }
+            #[inline(always)] fn isnan(self) -> bool { self.is_nan() }
+            #[inline(always)] fn isinf(self) -> bool { self.is_infinite() }
+            #[inline(always)] fn isfinite(self) -> bool { self.is_finite() }
+            #[inline(always)] fn signbit(self) -> bool { self.is_sign_negative() }
+            // SAFETY: these are plain C functions without preconditions.
+            fn arcsinh(self) -> Self { unsafe { asinh(self as f64) as $t } }
+            fn arccosh(self) -> Self { unsafe { acosh(self as f64) as $t } }
+            fn arctanh(self) -> Self { unsafe { atanh(self as f64) as $t } }
+            $(#[inline(always)] fn $name(self) -> Self { float_trait!(@call $t self $name $($rust)?) })*
+        }
+    };
+    (@call $t:ident $x:ident $name:ident $rust:ident) => { <$t>::$rust($x) };
+    (@call $t:ident $x:ident $name:ident) => { <$t>::$name($x) };
+}
+
+// From the C library, like everything else here that is not exact. Rust has its own formulas for
+// these three, which overflow for large numbers.
+unsafe extern "C" {
+    fn asinh(x: f64) -> f64;
+    fn acosh(x: f64) -> f64;
+    fn atanh(x: f64) -> f64;
+}
+
+float_trait! {
+    sqrt, cbrt,
+    exp, exp2, expm1 = exp_m1, log = ln, log2, log10, log1p = ln_1p,
+    sin, cos, tan, arcsin = asin, arccos = acos, arctan = atan,
+    sinh, cosh, tanh,
+    floor, ceil, trunc, rint = round_ties_even,
+    radians = to_radians, degrees = to_degrees,
+}
+
+macro_rules! floats {
+    ($($t:ident)*) => {$(
+        impl sealed::Sealed for $t {}
+        impl Element for $t {
+            #[inline(always)] fn add(self, other: Self) -> Self { self + other }
+            #[inline(always)] fn multiply(self, other: Self) -> Self { self * other }
+            #[inline(always)] fn truthy(self) -> bool { self != 0.0 }
+        }
+        impl Number for $t {
+            #[inline(always)] fn subtract(self, other: Self) -> Self { self - other }
+            #[inline(always)] fn negative(self) -> Self { -self }
+            #[inline(always)] fn absolute(self) -> Self { self.abs() }
+            #[inline(always)]
+            fn sign(self) -> Self {
+                if self > 0.0 { 1.0 } else if self < 0.0 { -1.0 } else if self == 0.0 { 0.0 } else { self }
+            }
+            #[inline]
+            fn floor_divide(self, other: Self) -> Self {
+                if other == 0.0 {
+                    return self / other;
+                }
+                let modulo = self % other;
+                let mut div = (self - modulo) / other;
+                if modulo != 0.0 && (other < 0.0) != (modulo < 0.0) {
+                    div -= 1.0;
+                }
+                if div == 0.0 {
+                    return (0.0 as $t).copysign(self / other);
+                }
+                let floor = div.floor();
+                if div - floor > 0.5 { floor + 1.0 } else { floor }
+            }
+            #[inline]
+            fn remainder(self, other: Self) -> Self {
+                let modulo = self % other;
+                if other == 0.0 {
+                    modulo
+                } else if modulo == 0.0 {
+                    (0.0 as $t).copysign(other)
+                } else if (other < 0.0) != (modulo < 0.0) {
+                    modulo + other
+                } else {
+                    modulo
+                }
+            }
+            #[inline(always)] fn power(self, exponent: Self) -> Self { self.powf(exponent) }
+            #[inline(always)] fn division_fails(self, _: Self) -> bool { false }
+            #[inline(always)] fn power_fails(_: Self) -> bool { false }
+        }
+    )*};
+}
+floats!(f32 f64);
+
+macro_rules! integers {
+    ($($t:ident $signed:tt,)*) => {$(
+        impl sealed::Sealed for $t {}
+        impl Element for $t {
+            #[inline(always)] fn add(self, other: Self) -> Self { self.wrapping_add(other) }
+            #[inline(always)] fn multiply(self, other: Self) -> Self { self.wrapping_mul(other) }
+            #[inline(always)] fn truthy(self) -> bool { self != 0 }
+        }
+        impl Number for $t {
+            #[inline(always)] fn subtract(self, other: Self) -> Self { self.wrapping_sub(other) }
+            #[inline(always)] fn negative(self) -> Self { self.wrapping_neg() }
+            #[inline(always)] fn absolute(self) -> Self { integers!(@abs $signed self) }
+            #[inline(always)]
+            fn sign(self) -> Self {
+                (self > 0) as $t - integers!(@negative $signed self) as $t
+            }
+            #[inline]
+            fn floor_divide(self, other: Self) -> Self {
+                if other == 0 {
+                    return 0;
+                }
+                let (div, modulo) = (self.wrapping_div(other), self.wrapping_rem(other));
+                let down = modulo != 0 && integers!(@negative $signed modulo) != integers!(@negative $signed other);
+                if down { div.wrapping_sub(1) } else { div }
+            }
+            #[inline]
+            fn remainder(self, other: Self) -> Self {
+                if other == 0 {
+                    return 0;
+                }
+                let modulo = self.wrapping_rem(other);
+                let wrong = modulo != 0 && integers!(@negative $signed modulo) != integers!(@negative $signed other);
+                if wrong { modulo + other } else { modulo }
+            }
+            fn power(self, exponent: Self) -> Self {
+                if Self::power_fails(exponent) {
+                    return match self {
+                        1 => 1,
+                        // -1 to an even or odd power
+                        _ if self.wrapping_add(1) == 0 => if exponent % 2 == 0 { 1 } else { self },
+                        _ => 0,
+                    };
+                }
+                let (mut base, mut e, mut result) = (self, exponent, 1 as $t);
+                while e != 0 {
+                    if e & 1 == 1 {
+                        result = result.wrapping_mul(base);
+                    }
+                    base = base.wrapping_mul(base);
+                    e >>= 1;
+                }
+                result
+            }
+            #[inline(always)]
+            fn division_fails(self, other: Self) -> bool {
+                other == 0 || self.checked_div(other).is_none()
+            }
+            #[inline(always)] fn power_fails(exponent: Self) -> bool { integers!(@negative $signed exponent) }
+        }
+        impl Bits for $t {
+            #[inline(always)] fn bitwise_and(self, other: Self) -> Self { self & other }
+            #[inline(always)] fn bitwise_or(self, other: Self) -> Self { self | other }
+            #[inline(always)] fn bitwise_xor(self, other: Self) -> Self { self ^ other }
+            #[inline(always)] fn invert(self) -> Self { !self }
+        }
+        impl Integer for $t {
+            #[inline(always)]
+            fn left_shift(self, other: Self) -> Self {
+                if (other as u64) < <$t>::BITS as u64 { self << other } else { 0 }
+            }
+            #[inline(always)]
+            fn right_shift(self, other: Self) -> Self {
+                let last = <$t>::BITS - 1;
+                if (other as u64) <= last as u64 { self >> other } else { self >> last >> 1u32.min(last) }
+            }
+        }
+    )*};
+    (@abs signed $x:ident) => { $x.wrapping_abs() };
+    (@abs unsigned $x:ident) => { $x };
+    (@negative signed $x:ident) => { ($x < 0) };
+    (@negative unsigned $x:ident) => {{
+        let _ = $x;
+        false
+    }};
+}
+integers! {
+    i8 signed, i16 signed, i32 signed, i64 signed,
+    u8 unsigned, u16 unsigned, u32 unsigned, u64 unsigned,
+}
+
+/// A NumPy `bool`. Unlike in Rust, any non-zero byte means true.
+#[derive(Clone, Copy, Default)]
+#[repr(transparent)]
+pub struct RawBool(pub u8);
+
+impl From<RawBool> for bool {
+    #[inline(always)]
+    fn from(x: RawBool) -> bool {
+        x.0 != 0
+    }
+}
+impl From<bool> for RawBool {
+    #[inline(always)]
+    fn from(x: bool) -> RawBool {
+        RawBool(x as u8)
+    }
+}
+impl PartialEq for RawBool {
+    #[inline(always)]
+    fn eq(&self, other: &Self) -> bool {
+        bool::from(*self) == bool::from(*other)
+    }
+}
+impl PartialOrd for RawBool {
+    #[inline(always)]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        bool::from(*self).partial_cmp(&bool::from(*other))
+    }
+}
+
+macro_rules! bools {
+    ($($t:ident)*) => {$(
+        impl sealed::Sealed for $t {}
+        impl Element for $t {
+            #[inline(always)] fn add(self, other: Self) -> Self { self.bitwise_or(other) }
+            #[inline(always)] fn multiply(self, other: Self) -> Self { self.bitwise_and(other) }
+            #[inline(always)] fn truthy(self) -> bool { self.into() }
+        }
+        impl Bits for $t {
+            #[inline(always)] fn bitwise_and(self, other: Self) -> Self { (self.truthy() & other.truthy()).into() }
+            #[inline(always)] fn bitwise_or(self, other: Self) -> Self { (self.truthy() | other.truthy()).into() }
+            #[inline(always)] fn bitwise_xor(self, other: Self) -> Self { (self.truthy() ^ other.truthy()).into() }
+            #[inline(always)] fn invert(self) -> Self { (!self.truthy()).into() }
+        }
+        impl Cast<$t> for $t {
+            #[inline(always)] fn cast(self) -> $t { self }
+        }
+        bools!(@cast $t i8 i16 i32 i64 u8 u16 u32 u64 f32 f64);
+    )*};
+    (@cast $t:ident $($n:ident)*) => {$(
+        impl Cast<$n> for $t {
+            #[inline(always)] fn cast(self) -> $n { self.truthy() as u8 as $n }
+        }
+        impl Cast<$t> for $n {
+            #[inline(always)] fn cast(self) -> $t { self.truthy().into() }
+        }
+    )*};
+}
+bools!(bool RawBool);
+
+macro_rules! casts {
+    ($($from:ident)*) => { $(casts!(@to $from i8 i16 i32 i64 u8 u16 u32 u64 f32 f64);)* };
+    (@to $from:ident $($to:ident)*) => {$(
+        impl Cast<$to> for $from {
+            #[inline(always)] fn cast(self) -> $to { self as $to }
+        }
+    )*};
+}
+casts!(i8 i16 i32 i64 u8 u16 u32 u64 f32 f64);

@@ -1,4 +1,4 @@
-"""rumpy against NumPy. Times are the best of 7 runs; a ratio above 1 means rumpy is faster.
+"""rumpy against NumPy. Times are the best of 5 runs; a ratio above 1 means rumpy is faster.
 
     python bench/run.py
 """
@@ -15,7 +15,7 @@ import rumpy
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "tests"))
 from functions import PORTED
 
-SIZES = [3, 1_000, 100_000, 1_000_000, 10_000_000]
+SIZES = [3, 1_000, 100_000, 5_000_000]
 
 
 def best(f, *args):
@@ -23,9 +23,9 @@ def best(f, *args):
     f(*args)
     start = time.perf_counter()
     f(*args)
-    n = max(1, int(0.01 / max(time.perf_counter() - start, 1e-7)))
+    n = max(1, int(0.004 / max(time.perf_counter() - start, 1e-7)))
     runs = []
-    for _ in range(7):
+    for _ in range(5):
         start = time.perf_counter()
         for _ in range(n):
             f(*args)
@@ -49,18 +49,32 @@ def cpu():
 def main():
     blas = numpy.show_config("dicts")["Build Dependencies"]["blas"]
     print(f"{cpu()}, Python {platform.python_version()}, NumPy {numpy.__version__}, {blas['name']} {blas['version']}\n")
-    print(f"{'ported':34}{'NumPy':>10}{'rumpy':>10}")
+    print(f"{'ported: NumPy time / rumpy time':34}" + "".join(f"{size:>12,}" for size in SIZES))
     rng = numpy.random.default_rng(0)
-    for name, (f, count, _) in PORTED.items():
-        for dtype in ("d", "f", "l"):
+    slow = total = 0
+    for name, (f, count, dtypes, _) in PORTED.items():
+        if name.startswith("ndarray.") and name not in ("ndarray.__add__", "ndarray.__lt__", "ndarray.__pow__"):
+            continue  # the same loops as the ufuncs
+        for dtype in "dfl":
+            if dtype not in dtypes:
+                continue
+            row = []
             for size in SIZES:
-                args = [(rng.random(size) * 100).astype(dtype) for _ in range(count)]
-                show(f"{name} {numpy.dtype(dtype)} {size:,}", best(f, *args), best(f, *(a.view(rumpy.Array) for a in args)))
+                # Within the domain of every function; 1 to 6 for integers.
+                values = [rng.random(size) * 0.9 + 0.05 if dtype in "df" else rng.integers(1, 7, size) for _ in range(count)]
+                args = [v.astype(dtype) for v in values]
+                if name == "arccosh":
+                    args = [a + 1 for a in args]
+                with numpy.errstate(all="ignore"):
+                    row.append(best(f, *args) / best(f, *(a.view(rumpy.Array) for a in args)))
+            total += len(row)
+            slow += sum(r < 0.9 for r in row)
+            print(f"{name:26}{numpy.dtype(dtype)!s:8}" + "".join(f"{r:11.2f}{'x' if r >= 0.9 else '!'}" for r in row), flush=True)
+    print(f"\n{slow} of {total} are more than 10% slower than NumPy, marked with !")
 
     print(f"\n{'not ported: cost of the detour':34}{'NumPy':>10}{'rumpy':>10}")
     detour = {
-        "a * a": lambda np, a: a * a,
-        "np.sqrt(a)": lambda np, a: np.sqrt(a),
+        "np.divmod(a, 2)": lambda np, a: np.divmod(a, 2),
         "a.sum()": lambda np, a: a.sum(),
         "np.sum(a)": lambda np, a: np.sum(a),
         "np.zeros(3)": lambda np, a: np.zeros(3),

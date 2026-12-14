@@ -1,15 +1,58 @@
 """What is ported to Rust. The tests and the benchmark both read this table."""
 
 import operator
+from typing import Callable, NamedTuple
 
 import numpy
 
-NUMBERS = ["?", "b", "h", "i", "l", "q", "B", "H", "I", "L", "Q", "f", "d"]
+BOOL, SIGNED, UNSIGNED, FLOATS = "?", "bhilq", "BHILQ", "fd"
+INTS = SIGNED + UNSIGNED
+NUMBERS = BOOL + INTS + FLOATS
+WIDE = "hilqHILQfd"  # NumPy computes sqrt(int8) in float16, which is not ported
 
-# name -> (function, number of array arguments, dtypes that run in Rust)
-PORTED = {
-    "ndarray.__add__": (operator.add, 2, NUMBERS),
+
+class Ported(NamedTuple):
+    function: Callable
+    inputs: int
+    dtypes: str  # run in Rust, at least if all inputs have the same one
+    ulp: int = 0  # allowed difference from NumPy, in units of the last place
+
+
+PORTED = {}
+
+
+def _add(names, inputs, dtypes, ulp=0):
+    for name in names.split():
+        PORTED[name] = Ported(getattr(numpy, name), inputs, dtypes, ulp)
+
+
+_add("add multiply maximum minimum fmax fmin equal not_equal less less_equal greater greater_equal", 2, NUMBERS)
+_add("logical_and logical_or logical_xor", 2, NUMBERS)
+_add("subtract floor_divide remainder", 2, INTS + FLOATS)
+_add("power", 2, INTS + FLOATS, 4)
+_add("bitwise_and bitwise_or bitwise_xor", 2, BOOL + INTS)
+_add("left_shift right_shift", 2, INTS)
+_add("divide", 2, NUMBERS)
+_add("copysign", 2, WIDE)
+_add("arctan2 hypot", 2, WIDE, 4)
+_add("logical_not", 1, NUMBERS)
+_add("absolute negative positive sign square", 1, INTS + FLOATS)
+_add("invert", 1, BOOL + INTS)
+_add("sqrt fabs signbit", 1, WIDE)
+_add("cbrt exp exp2 expm1 log log2 log10 log1p sin cos tan arcsin arccos arctan sinh cosh tanh arcsinh arccosh arctanh "
+     "deg2rad radians rad2deg degrees", 1, WIDE, 4)
+_add("reciprocal floor ceil trunc rint isnan isinf isfinite", 1, FLOATS)
+
+# operator -> the ufunc whose Rust loop it runs
+OPERATORS = {
+    "add": "add", "sub": "subtract", "mul": "multiply", "truediv": "divide", "floordiv": "floor_divide", "mod": "remainder",
+    "pow": "power", "and_": "bitwise_and", "or_": "bitwise_or", "xor": "bitwise_xor", "lshift": "left_shift",
+    "rshift": "right_shift", "eq": "equal", "ne": "not_equal", "lt": "less", "le": "less_equal", "gt": "greater",
+    "ge": "greater_equal", "neg": "negative", "pos": "positive", "abs": "absolute", "invert": "invert",
 }
+INPLACE = ["iadd", "isub", "imul", "itruediv", "ifloordiv", "imod", "ipow", "iand", "ior", "ixor", "ilshift", "irshift"]
+for _op, _ufunc in OPERATORS.items():
+    PORTED[f"ndarray.__{_op.strip('_')}__"] = PORTED[_ufunc]._replace(function=getattr(operator, _op))
 
 # Never ported. NumPy keeps serving these in Python.
 LEGACY = {"char", "strings", "ma", "rec", "matrix", "bmat", "asmatrix", "recarray", "record", "memmap",
@@ -25,8 +68,15 @@ def status():
                   if not isinstance(getattr(getattr(numpy, sub), n), type)}
     names |= {f"ndarray.{n}" for n in dir(numpy.ndarray) if callable(getattr(numpy.ndarray, n)) and not n.startswith("_")}
     names |= {f"ndarray.__{n}__" for n in "add sub mul truediv floordiv mod pow matmul and or xor lshift rshift "
-              "eq ne lt le gt ge neg abs invert getitem setitem".split()}
-    return {n: "rust" if n in PORTED else "legacy" if n in LEGACY else "todo" for n in sorted(names)}
+              "eq ne lt le gt ge neg pos abs invert getitem setitem".split()}
+    rust = {p.function for p in PORTED.values()}  # np.abs is np.absolute
+
+    def kind(name):
+        if name in PORTED or ("." not in name and getattr(numpy, name) in rust):
+            return "rust"
+        return "legacy" if name in LEGACY else "todo"
+
+    return {n: kind(n) for n in sorted(names)}
 
 
 if __name__ == "__main__":

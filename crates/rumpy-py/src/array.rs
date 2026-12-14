@@ -13,6 +13,7 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::PyType;
 
 use crate::ops;
+use crate::ufunc::{self, Op, Report};
 
 pub struct Types {
     /// `rumpy.Array`
@@ -21,6 +22,12 @@ pub struct Types {
     pub ndarray: *mut PyTypeObject,
     /// The C slots of `numpy.ndarray` that `Array` overrides, by slot number.
     pub slots: [*mut c_void; 128],
+    /// The scalar types such as `numpy.float64`, by type number.
+    pub scalars: [*mut PyTypeObject; 13],
+    /// The ported ufuncs, sorted by address.
+    pub ufuncs: Vec<(usize, Op)>,
+    /// Turns floating point errors into what `numpy.errstate` asks for.
+    pub report: Report,
 }
 
 // SAFETY: the pointers are set once and both types live until the interpreter exits.
@@ -46,6 +53,14 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
                     PyCFunction: array_wrap,
                 },
                 ml_flags: ffi::METH_VARARGS,
+                ml_doc: std::ptr::null(),
+            },
+            ffi::PyMethodDef {
+                ml_name: c"__array_ufunc__".as_ptr(),
+                ml_meth: ffi::PyMethodDefPointer {
+                    PyCFunctionFastWithKeywords: ufunc::array_ufunc,
+                },
+                ml_flags: ffi::METH_FASTCALL | ffi::METH_KEYWORDS,
                 ml_doc: std::ptr::null(),
             },
             ffi::PyMethodDef::zeroed(),
@@ -86,10 +101,20 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
         // Any other subclass in a NumPy call decides the type of the result, as it would next to
         // a plain `ndarray`.
         array.setattr("__array_priority__", -1.0)?;
+        let (report, ufuncs) = ufunc::load(py)?;
+        let scalars = std::array::from_fn(|n| {
+            // A new reference that is never given back: these live forever anyway.
+            (*PY_ARRAY_API.PyArray_DescrFromType(py, n as c_int))
+                .fields
+                .typeobj
+        });
         Ok::<_, PyErr>(Types {
             array: array.into_ptr().cast(),
             ndarray,
             slots: base,
+            scalars,
+            ufuncs,
+            report,
         })
     })?;
     // SAFETY: the type is alive, see `Types`.

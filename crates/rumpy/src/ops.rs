@@ -1,242 +1,321 @@
-use std::ops::Add;
+use std::ops;
 
-use crate::{Array, Error, MAX_NDIM, Result, View, ViewMut};
+use crate::walk::{self, broadcast_shape, broadcast_strides};
+use crate::{Array, AsView, Bits, Element, Float, Integer, Number, Result, View};
 
-mod sealed {
-    pub trait Sealed {}
+fn zip<T: Copy, U>(a: View<T>, b: View<T>, f: impl Fn(T, T) -> U) -> Result<Array<U>> {
+    let (shape, ndim) = broadcast_shape(a.shape(), b.shape())?;
+    let shape = &shape[..ndim];
+    let sa = broadcast_strides(a.shape(), a.layout.strides(), shape)?;
+    let sb = broadcast_strides(b.shape(), b.layout.strides(), shape)?;
+    // SAFETY: the inputs are valid views and broadcast to `shape`, the output is fresh memory.
+    Ok(unsafe {
+        Array::build(shape, |out, s| {
+            walk::binary(
+                shape,
+                (a.ptr, &sa[..ndim]),
+                (b.ptr, &sb[..ndim]),
+                (out, s),
+                f,
+            )
+        })
+    })
 }
 
-/// A type that arrays can hold and compute with.
-pub trait Element: sealed::Sealed + Copy + Default + Send + Sync + 'static {
-    /// NumPy's addition: integers wrap around, `bool` is a logical or.
-    fn add(self, other: Self) -> Self;
+fn zip_assign<T: Copy>(a: &mut Array<T>, b: View<T>, f: impl Fn(T, T) -> T) -> Result<()> {
+    let sb = broadcast_strides(b.shape(), b.layout.strides(), a.shape())?;
+    let shape = a.shape().to_vec();
+    let strides = a.view().layout.strides().to_vec();
+    let p = a.as_mut_slice().as_mut_ptr();
+    // SAFETY: `a` is borrowed mutably, so `b` is other memory. In and out are the same elements.
+    unsafe {
+        walk::binary(
+            &shape,
+            (p.cast_const(), &strides),
+            (b.ptr, &sb[..shape.len()]),
+            (p, &strides),
+            f,
+        )
+    };
+    Ok(())
 }
 
-macro_rules! element {
-    ($($t:ty: $add:expr;)*) => {$(
-        impl sealed::Sealed for $t {}
-        impl Element for $t {
-            #[inline(always)]
-            fn add(self, other: Self) -> Self {
-                let f: fn($t, $t) -> $t = $add;
-                f(self, other)
+macro_rules! functions {
+    ($($(#[$doc:meta])* $name:ident: $bound:ident -> $out:tt, $f:expr;)*) => {$(
+        $(#[$doc])*
+        ///
+        /// The shapes broadcast.
+        pub fn $name<T: $bound>(a: &impl AsView<T>, b: &impl AsView<T>) -> Result<Array<functions!(@out $out)>> {
+            zip(a.as_view(), b.as_view(), $f)
+        }
+    )*};
+    (@out same) => { T };
+    (@out bool) => { bool };
+}
+
+functions! {
+    /// `a + b`. Integers wrap around, `bool` is a logical or.
+    ///
+    /// ```
+    /// # use rumpy::{Array, add};
+    /// let column = Array::from_vec(vec![10, 20], &[2, 1])?;
+    /// let row = Array::from_vec(vec![1, 2, 3], &[3])?;
+    /// assert_eq!(add(&column, &row)?.as_slice(), &[11, 12, 13, 21, 22, 23]);
+    /// # Ok::<(), rumpy::Error>(())
+    /// ```
+    add: Element -> same, T::add;
+    /// `a - b`. Integers wrap around.
+    subtract: Number -> same, T::subtract;
+    /// `a * b`. Integers wrap around, `bool` is a logical and.
+    multiply: Element -> same, T::multiply;
+    /// `a / b`
+    divide: Float -> same, T::divide;
+    /// Division rounded down. Integers divided by zero give 0.
+    ///
+    /// ```
+    /// # use rumpy::{Array, floor_divide, remainder};
+    /// let a = Array::from_vec(vec![7, -7], &[2])?;
+    /// let b = Array::from_vec(vec![2], &[1])?;
+    /// assert_eq!(floor_divide(&a, &b)?.as_slice(), &[3, -4]);
+    /// assert_eq!(remainder(&a, &b)?.as_slice(), &[1, 1]);
+    /// # Ok::<(), rumpy::Error>(())
+    /// ```
+    floor_divide: Number -> same, T::floor_divide;
+    /// What [`floor_divide`] leaves. It has the sign of `b`, unlike `%` on numbers in Rust.
+    remainder: Number -> same, T::remainder;
+    /// `a` to the power of `b`. Integers wrap around.
+    power: Number -> same, T::power;
+    /// The larger elements. NaN if either is NaN, see [`fmax`].
+    maximum: Element -> same, T::maximum;
+    /// The smaller elements. NaN if either is NaN, see [`fmin`].
+    minimum: Element -> same, T::minimum;
+    /// The larger elements, ignoring NaN.
+    fmax: Element -> same, T::fmax;
+    /// The smaller elements, ignoring NaN.
+    fmin: Element -> same, T::fmin;
+    /// The angle of the point (`b`, `a`), in radians.
+    arctan2: Float -> same, T::arctan2;
+    /// `sqrt(a² + b²)` without overflow in between.
+    hypot: Float -> same, T::hypot;
+    /// The size of `a` with the sign of `b`.
+    copysign: Float -> same, T::copysign;
+    /// `a & b`
+    bitwise_and: Bits -> same, T::bitwise_and;
+    /// `a | b`
+    bitwise_or: Bits -> same, T::bitwise_or;
+    /// `a ^ b`
+    bitwise_xor: Bits -> same, T::bitwise_xor;
+    /// `a << b`. Shifting out all bits gives 0.
+    left_shift: Integer -> same, T::left_shift;
+    /// `a >> b`. Shifting out all bits gives 0, or -1 if `a` is negative.
+    right_shift: Integer -> same, T::right_shift;
+    /// `a == b`
+    equal: Element -> bool, |a, b| a == b;
+    /// `a != b`
+    not_equal: Element -> bool, |a, b| a != b;
+    /// `a < b`
+    ///
+    /// ```
+    /// # use rumpy::{Array, less};
+    /// let a = Array::from_vec(vec![1.0, 5.0, f64::NAN], &[3])?;
+    /// let b = Array::from_vec(vec![2.0], &[1])?;
+    /// assert_eq!(less(&a, &b)?.as_slice(), &[true, false, false]);
+    /// # Ok::<(), rumpy::Error>(())
+    /// ```
+    less: Element -> bool, |a, b| a < b;
+    /// `a <= b`
+    less_equal: Element -> bool, |a, b| a <= b;
+    /// `a > b`
+    greater: Element -> bool, |a, b| a > b;
+    /// `a >= b`
+    greater_equal: Element -> bool, |a, b| a >= b;
+    /// Whether both differ from zero.
+    logical_and: Element -> bool, |a, b| a.truthy() & b.truthy();
+    /// Whether either differs from zero.
+    logical_or: Element -> bool, |a, b| a.truthy() | b.truthy();
+    /// Whether exactly one differs from zero.
+    logical_xor: Element -> bool, |a, b| a.truthy() ^ b.truthy();
+}
+
+macro_rules! methods {
+    ($($bound:ident { $($(#[$doc:meta])* $name:ident -> $out:tt, $f:expr;)* })*) => {$(
+        methods!(@impl $bound View<'_, T> { $($(#[$doc])* $name -> $out, $f;)* });
+        methods!(@impl $bound Array<T> { $($(#[$doc])* $name -> $out, $f;)* });
+    )*};
+    (@impl $bound:ident $of:ty { $($(#[$doc:meta])* $name:ident -> $out:tt, $f:expr;)* }) => {
+        impl<T: $bound> $of {$(
+            $(#[$doc])*
+            pub fn $name(&self) -> Array<functions!(@out $out)> {
+                self.map($f)
+            }
+        )*}
+    };
+}
+
+methods! {
+    Element {
+        /// Whether each element is zero.
+        logical_not -> bool, |x: T| !x.truthy();
+    }
+    Number {
+        /// The elements without their sign. The smallest integer stays as it is.
+        absolute -> same, T::absolute;
+        /// -1, 0 or 1; NaN for NaN.
+        sign -> same, T::sign;
+        /// `x * x`
+        square -> same, |x: T| x.multiply(x);
+    }
+    Float {
+        /// The square root; NaN for negative numbers.
+        sqrt -> same, T::sqrt;
+        /// The cube root.
+        cbrt -> same, T::cbrt;
+        /// `1 / x`
+        reciprocal -> same, T::reciprocal;
+        /// e to the power of x.
+        exp -> same, T::exp;
+        /// 2 to the power of x.
+        exp2 -> same, T::exp2;
+        /// `exp(x) - 1`, exact for small x.
+        expm1 -> same, T::expm1;
+        /// The natural logarithm.
+        log -> same, T::log;
+        /// The logarithm to base 2.
+        log2 -> same, T::log2;
+        /// The logarithm to base 10.
+        log10 -> same, T::log10;
+        /// `log(1 + x)`, exact for small x.
+        log1p -> same, T::log1p;
+        /// The sine of x in radians.
+        sin -> same, T::sin;
+        /// The cosine of x in radians.
+        cos -> same, T::cos;
+        /// The tangent of x in radians.
+        tan -> same, T::tan;
+        /// The inverse sine, in radians.
+        arcsin -> same, T::arcsin;
+        /// The inverse cosine, in radians.
+        arccos -> same, T::arccos;
+        /// The inverse tangent, in radians. See [`arctan2`] for all four quadrants.
+        arctan -> same, T::arctan;
+        /// The hyperbolic sine.
+        sinh -> same, T::sinh;
+        /// The hyperbolic cosine.
+        cosh -> same, T::cosh;
+        /// The hyperbolic tangent.
+        tanh -> same, T::tanh;
+        /// The inverse hyperbolic sine.
+        arcsinh -> same, T::arcsinh;
+        /// The inverse hyperbolic cosine.
+        arccosh -> same, T::arccosh;
+        /// The inverse hyperbolic tangent.
+        arctanh -> same, T::arctanh;
+        /// Rounded down.
+        floor -> same, T::floor;
+        /// Rounded up.
+        ceil -> same, T::ceil;
+        /// Rounded towards zero.
+        trunc -> same, T::trunc;
+        /// Rounded to the nearest integer, halves to the even one.
+        rint -> same, T::rint;
+        /// Degrees to radians.
+        radians -> same, T::radians;
+        /// Radians to degrees.
+        degrees -> same, T::degrees;
+        /// Whether each element is NaN.
+        isnan -> bool, T::isnan;
+        /// Whether each element is infinite.
+        isinf -> bool, T::isinf;
+        /// Whether each element is neither infinite nor NaN.
+        isfinite -> bool, T::isfinite;
+        /// Whether the sign bit is set, as it is for -0.0.
+        signbit -> bool, T::signbit;
+    }
+}
+
+fn or_panic<T>(a: &[usize], b: &[usize], f: impl FnOnce() -> Result<T>) -> T {
+    f().unwrap_or_else(|e| panic!("{e}: {a:?} and {b:?}"))
+}
+
+macro_rules! operators {
+    ($($trait:ident $method:ident $assign:ident $assign_method:ident: $bound:ident $f:ident [$($scalar:ident)*];)*) => {$(
+        operators!(@arrays $trait $method $bound $f, &Array<T>, &Array<T>);
+        operators!(@arrays $trait $method $bound $f, &Array<T>, Array<T>);
+        operators!(@arrays $trait $method $bound $f, Array<T>, &Array<T>);
+        operators!(@arrays $trait $method $bound $f, Array<T>, Array<T>);
+        operators!(@scalar $trait $method $bound $f, &Array<T>);
+        operators!(@scalar $trait $method $bound $f, Array<T>);
+        $(
+            operators!(@left $trait $method $bound $f, $scalar, &Array<$scalar>);
+            operators!(@left $trait $method $bound $f, $scalar, Array<$scalar>);
+        )*
+        /// Panics if the shape of the right side does not broadcast to the left one.
+        impl<T: $bound> ops::$assign<&Array<T>> for Array<T> {
+            fn $assign_method(&mut self, other: &Array<T>) {
+                let shape = self.shape().to_vec();
+                or_panic(&shape, other.shape(), || zip_assign(self, other.view(), T::$f))
+            }
+        }
+        impl<T: $bound> ops::$assign<T> for Array<T> {
+            fn $assign_method(&mut self, other: T) {
+                for x in self.as_mut_slice() {
+                    *x = x.$f(other);
+                }
+            }
+        }
+    )*};
+    (@arrays $trait:ident $method:ident $bound:ident $f:ident, $a:ty, $b:ty) => {
+        /// Panics if the shapes do not broadcast; the function of this name returns an error instead.
+        impl<T: $bound> ops::$trait<$b> for $a {
+            type Output = Array<T>;
+            fn $method(self, other: $b) -> Array<T> {
+                or_panic(self.shape(), other.shape(), || zip(self.view(), other.view(), T::$f))
+            }
+        }
+    };
+    (@scalar $trait:ident $method:ident $bound:ident $f:ident, $a:ty) => {
+        impl<T: $bound> ops::$trait<T> for $a {
+            type Output = Array<T>;
+            fn $method(self, other: T) -> Array<T> {
+                self.map(|x| x.$f(other))
+            }
+        }
+    };
+    (@left $trait:ident $method:ident $bound:ident $f:ident, $t:ident, $b:ty) => {
+        impl ops::$trait<$b> for $t {
+            type Output = Array<$t>;
+            fn $method(self, other: $b) -> Array<$t> {
+                other.map(|x| <$t as $bound>::$f(self, x))
+            }
+        }
+    };
+}
+
+operators! {
+    Add add AddAssign add_assign: Element add [bool i8 i16 i32 i64 u8 u16 u32 u64 f32 f64];
+    Sub sub SubAssign sub_assign: Number subtract [i8 i16 i32 i64 u8 u16 u32 u64 f32 f64];
+    Mul mul MulAssign mul_assign: Element multiply [bool i8 i16 i32 i64 u8 u16 u32 u64 f32 f64];
+    Div div DivAssign div_assign: Float divide [f32 f64];
+    Rem rem RemAssign rem_assign: Number remainder [i8 i16 i32 i64 u8 u16 u32 u64 f32 f64];
+    BitAnd bitand BitAndAssign bitand_assign: Bits bitwise_and [bool i8 i16 i32 i64 u8 u16 u32 u64];
+    BitOr bitor BitOrAssign bitor_assign: Bits bitwise_or [bool i8 i16 i32 i64 u8 u16 u32 u64];
+    BitXor bitxor BitXorAssign bitxor_assign: Bits bitwise_xor [bool i8 i16 i32 i64 u8 u16 u32 u64];
+}
+
+macro_rules! prefix {
+    ($($trait:ident $method:ident $bound:ident $f:ident, $a:ty;)*) => {$(
+        impl<T: $bound> ops::$trait for $a {
+            type Output = Array<T>;
+            fn $method(self) -> Array<T> {
+                self.map(T::$f)
             }
         }
     )*};
 }
 
-element! {
-    bool: |a, b| a | b;
-    i8: i8::wrapping_add; i16: i16::wrapping_add; i32: i32::wrapping_add; i64: i64::wrapping_add;
-    u8: u8::wrapping_add; u16: u16::wrapping_add; u32: u32::wrapping_add; u64: u64::wrapping_add;
-    f32: |a, b| a + b; f64: |a, b| a + b;
-}
-
-/// A NumPy `bool`. Unlike in Rust, any non-zero byte means true.
-#[derive(Clone, Copy, Default)]
-#[repr(transparent)]
-pub struct RawBool(pub u8);
-
-impl sealed::Sealed for RawBool {}
-impl Element for RawBool {
-    #[inline(always)]
-    fn add(self, other: Self) -> Self {
-        RawBool(((self.0 | other.0) != 0) as u8)
-    }
-}
-
-/// Adds two arrays, broadcasting their shapes.
-///
-/// ```
-/// # use rumpy::{Array, add};
-/// let column = Array::from_vec(vec![10, 20], &[2, 1])?;
-/// let row = Array::from_vec(vec![1, 2, 3], &[3])?;
-/// let sum = add(&column.view(), &row.view())?;
-/// assert_eq!(sum.as_slice(), &[11, 12, 13, 21, 22, 23]);
-/// # Ok::<(), rumpy::Error>(())
-/// ```
-pub fn add<T: Element>(a: &View<T>, b: &View<T>) -> Result<Array<T>> {
-    let (shape, ndim) = broadcast_shape(a.shape(), b.shape())?;
-    let mut out = Array::zeros(&shape[..ndim])?;
-    add_into(a, b, &mut out.view_mut())?;
-    Ok(out)
-}
-
-/// Like [`add`], but writes into `out`. The inputs broadcast to the shape of `out`.
-pub fn add_into<T: Element>(a: &View<T>, b: &View<T>, out: &mut ViewMut<T>) -> Result<()> {
-    binary(a, b, out, T::add)
-}
-
-/// Panics if the shapes do not broadcast; use [`add`] to get an error instead.
-impl<T: Element> Add for &Array<T> {
-    type Output = Array<T>;
-    fn add(self, other: Self) -> Array<T> {
-        add(&self.view(), &other.view())
-            .unwrap_or_else(|e| panic!("{e}: {:?} + {:?}", self.shape(), other.shape()))
-    }
-}
-
-pub fn broadcast_shape(a: &[usize], b: &[usize]) -> Result<([usize; MAX_NDIM], usize)> {
-    let ndim = a.len().max(b.len());
-    let mut shape = [1; MAX_NDIM];
-    for s in [a, b] {
-        let lead = ndim - s.len();
-        for (i, &n) in s.iter().enumerate() {
-            let d = &mut shape[lead + i];
-            if *d == 1 {
-                *d = n;
-            } else if n != 1 && n != *d {
-                return Err(Error::ShapeMismatch);
-            }
-        }
-    }
-    Ok((shape, ndim))
-}
-
-/// The axes from outermost to innermost, in the order that walks memory best.
-///
-/// This is NumPy's "K" order, so it also tells which layout NumPy would give the result.
-pub fn axis_order(ndim: usize, strides: &[&[isize]]) -> [usize; MAX_NDIM] {
-    // `order` is built innermost first and reversed at the end.
-    let mut order = [0; MAX_NDIM];
-    for (i, axis) in order[..ndim].iter_mut().enumerate() {
-        *axis = ndim - 1 - i;
-    }
-    for i in 1..ndim {
-        let axis = order[i];
-        let mut pos = i;
-        for j in (0..i).rev() {
-            let inner = order[j];
-            let mut swap = None;
-            for s in strides {
-                let (x, y) = (s[axis].unsigned_abs(), s[inner].unsigned_abs());
-                if x != 0 && y != 0 {
-                    if y <= x {
-                        swap = Some(false);
-                    } else if swap.is_none() {
-                        swap = Some(true);
-                    }
-                }
-            }
-            match swap {
-                Some(true) => pos = j,
-                Some(false) => break,
-                None => {}
-            }
-        }
-        order[pos..=i].rotate_right(1);
-    }
-    order[..ndim].reverse();
-    order
-}
-
-fn binary<T: Copy>(
-    a: &View<T>,
-    b: &View<T>,
-    out: &mut ViewMut<T>,
-    f: impl Fn(T, T) -> T + Copy,
-) -> Result<()> {
-    let shape = out.layout.shape();
-    let ndim = shape.len();
-    let sa = a.layout.broadcast(shape)?;
-    let sb = b.layout.broadcast(shape)?;
-    let so = out.layout.broadcast(shape)?;
-    if shape.contains(&0) {
-        return Ok(());
-    }
-
-    // Reorder the axes, drop those of length 1 and merge neighbours that are contiguous in memory.
-    let mut dims = [1usize; MAX_NDIM];
-    let mut steps = [[0isize; 3]; MAX_NDIM];
-    let mut n = 0;
-    for &axis in &axis_order(ndim, &[&so, &sa, &sb])[..ndim] {
-        let (len, step) = (shape[axis], [so[axis], sa[axis], sb[axis]]);
-        if len == 1 {
-            continue;
-        }
-        if n > 0 && (0..3).all(|k| steps[n - 1][k] == step[k] * len as isize) {
-            dims[n - 1] *= len;
-            steps[n - 1] = step;
-        } else {
-            dims[n] = len;
-            steps[n] = step;
-            n += 1;
-        }
-    }
-
-    let outer = n.saturating_sub(1);
-    let (len, step) = (dims[outer], steps[outer]);
-    let mut index = [0usize; MAX_NDIM];
-    let mut at = [0isize; 3];
-    loop {
-        // SAFETY: `at` is the offset of an in-bounds index, and `len` and `step` walk one axis of
-        // the same shape. The constructors of the views promise that all of it is valid.
-        unsafe {
-            inner(
-                len,
-                out.ptr.offset(at[0]),
-                a.ptr.offset(at[1]),
-                b.ptr.offset(at[2]),
-                step,
-                f,
-            );
-        }
-        let mut axis = outer;
-        loop {
-            if axis == 0 {
-                return Ok(());
-            }
-            axis -= 1;
-            index[axis] += 1;
-            for k in 0..3 {
-                at[k] += steps[axis][k];
-            }
-            if index[axis] < dims[axis] {
-                break;
-            }
-            for k in 0..3 {
-                at[k] -= steps[axis][k] * dims[axis] as isize;
-            }
-            index[axis] = 0;
-        }
-    }
-}
-
-/// One run along the innermost axis. The common step patterns get a loop the compiler can vectorize.
-#[inline]
-unsafe fn inner<T: Copy>(
-    len: usize,
-    out: *mut T,
-    a: *const T,
-    b: *const T,
-    step: [isize; 3],
-    f: impl Fn(T, T) -> T,
-) {
-    unsafe {
-        match step {
-            [1, 1, 1] => {
-                for i in 0..len {
-                    out.add(i).write(f(*a.add(i), *b.add(i)));
-                }
-            }
-            [1, 0, 1] => {
-                let x = *a;
-                for i in 0..len {
-                    out.add(i).write(f(x, *b.add(i)));
-                }
-            }
-            [1, 1, 0] => {
-                let y = *b;
-                for i in 0..len {
-                    out.add(i).write(f(*a.add(i), y));
-                }
-            }
-            [so, sa, sb] => {
-                for i in 0..len as isize {
-                    out.offset(i * so)
-                        .write(f(*a.offset(i * sa), *b.offset(i * sb)));
-                }
-            }
-        }
-    }
+prefix! {
+    Neg neg Number negative, &Array<T>;
+    Neg neg Number negative, Array<T>;
+    Not not Bits invert, &Array<T>;
+    Not not Bits invert, Array<T>;
 }
