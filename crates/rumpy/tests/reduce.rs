@@ -36,6 +36,9 @@ fn every_axis_matches_a_naive_loop() {
 
 #[test]
 fn pairwise_sums_are_accurate() {
+    if cfg!(miri) {
+        return; // takes too long
+    }
     let a = arr(vec![0.1_f32; 1_000_000], &[1_000_000]);
     assert!((a.sum() - 100_000.0).abs() < 1.0, "{}", a.sum()); // a plain loop gives 100958
     assert!(a.std(0) < 1e-3);

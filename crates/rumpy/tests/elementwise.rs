@@ -32,7 +32,7 @@ fn strided_inputs() {
 
     // Every second element, backwards.
     let data = [0, 1, 2, 3, 4, 5];
-    let back = unsafe { View::from_raw_parts(&data[4], &[3], &[-2]).unwrap() };
+    let back = unsafe { View::from_raw_parts(data.as_ptr().add(4), &[3], &[-2]).unwrap() };
     assert_eq!(add(&back, &back).unwrap().as_slice(), &[8, 4, 0]);
 }
 
