@@ -91,6 +91,14 @@ pub(crate) fn walk<const N: usize>(
     if shape.contains(&0) {
         return;
     }
+    // The stride of an axis of length 1 means nothing and must not influence the order.
+    let mut used = [[0; MAX_NDIM]; N];
+    for (used, s) in used.iter_mut().zip(strides) {
+        for i in (0..shape.len()).filter(|&i| shape[i] != 1) {
+            used[i] = s[i];
+        }
+    }
+    let strides = used.each_ref().map(|s| &s[..shape.len()]);
     // Reorder the axes, drop those of length 1 and merge neighbours that are contiguous in memory.
     let mut dims = [1usize; MAX_NDIM];
     let mut steps = [[0isize; N]; MAX_NDIM];
@@ -297,5 +305,71 @@ unsafe fn binary_run<A: Copy, B: Copy, O>(
                 }
             }
         }
+    }
+}
+
+/// Writes `f(a, b, c)` to `out` for every element. Strides count elements.
+///
+/// # Safety
+/// As for [`unary`], for all inputs.
+#[inline]
+pub unsafe fn ternary<A: Copy, B: Copy, C: Copy, O>(
+    shape: &[usize],
+    a: (*const A, &[isize]),
+    b: (*const B, &[isize]),
+    c: (*const C, &[isize]),
+    out: (*mut O, &[isize]),
+    f: impl Fn(A, B, C) -> O,
+) {
+    let avx2 = has_avx2();
+    walk(shape, [out.1, a.1, b.1, c.1], |at, len, step| unsafe {
+        let inputs = (a.0.offset(at[1]), b.0.offset(at[2]), c.0.offset(at[3]));
+        let o = out.0.offset(at[0]);
+        #[cfg(target_arch = "x86_64")]
+        if avx2 {
+            return ternary_avx2(o, inputs, len, step, &f);
+        }
+        let _ = avx2;
+        ternary_run(o, inputs, len, step, &f)
+    });
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn ternary_avx2<A: Copy, B: Copy, C: Copy, O>(
+    o: *mut O,
+    inputs: (*const A, *const B, *const C),
+    len: usize,
+    step: [isize; 4],
+    f: &impl Fn(A, B, C) -> O,
+) {
+    unsafe { ternary_run(o, inputs, len, step, f) }
+}
+
+#[inline(always)]
+unsafe fn ternary_run<A: Copy, B: Copy, C: Copy, O>(
+    o: *mut O,
+    (a, b, c): (*const A, *const B, *const C),
+    len: usize,
+    step: [isize; 4],
+    f: &impl Fn(A, B, C) -> O,
+) {
+    // One loop, compiled for each common combination of strides.
+    macro_rules! run {
+        ($so:expr, $sa:expr, $sb:expr, $sc:expr) => {
+            for i in 0..len as isize {
+                unsafe {
+                    let x = f(*a.offset(i * $sa), *b.offset(i * $sb), *c.offset(i * $sc));
+                    o.offset(i * $so).write(x);
+                }
+            }
+        };
+    }
+    match step {
+        [1, 1, 1, 1] => run!(1, 1, 1, 1),
+        [1, 1, 1, 0] => run!(1, 1, 1, 0),
+        [1, 1, 0, 1] => run!(1, 1, 0, 1),
+        [1, 1, 0, 0] => run!(1, 1, 0, 0),
+        [so, sa, sb, sc] => run!(so, sa, sb, sc),
     }
 }

@@ -97,6 +97,11 @@ impl Kind {
         self >= F32
     }
 
+    /// The float type that NumPy picks for it next to `float32`.
+    pub fn as_float(self) -> Kind {
+        self.to_float().unwrap_or(F32)
+    }
+
     /// The type in which NumPy sums it.
     pub fn sum(self) -> Kind {
         match self {

@@ -132,6 +132,16 @@ unsafe fn fold_run<const AVX2: bool, const L: usize, A: Copy, B: Copy, R: Copy>(
         match step {
             [0, sa, _] => {
                 let b = *b;
+                if L == 1 {
+                    // One running result through all rows, as in NumPy.
+                    macro_rules! row {
+                        ($step:expr) => {
+                            (0..len as isize).fold(*o, |r, i| op(r, load(*a.offset(i * $step), b)))
+                        };
+                    }
+                    *o = if sa == 1 { row!(1) } else { row!(sa) };
+                    return;
+                }
                 for from in (0..len).step_by(chunk) {
                     let (a, n) = (a.offset(from as isize * sa), chunk.min(len - from));
                     let sum = if sa == 1 {

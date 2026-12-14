@@ -150,3 +150,12 @@ def test_errstate():
             f()
         with rumpy.errstate(all="ignore"):
             assert f() == float("inf")
+
+
+def test_products_run_through_all_rows():
+    """The zero has to come before the product overflows, or after it, exactly where NumPy meets it."""
+    for zero in range(6):
+        a = numpy.full((2, 6), 6.9814636e12, "f")[:, ::2]
+        a[numpy.unravel_index(zero, a.shape)] = 0
+        for x in (a, a.T, a[:, ::-1], a[::-1]):
+            check("prod", x, exact=True)

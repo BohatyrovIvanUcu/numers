@@ -1,10 +1,12 @@
-//! NumPy functions that are not ported yet, made to return `Array`s.
+//! NumPy functions, made to return `Array`s.
 
 use pyo3::exceptions::PyAttributeError;
+use pyo3::ffi::PyObject;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
-use crate::array::{adopt_all, types};
+use crate::array::{Types, adopt_all, types};
+use crate::select;
 
 /// Calls a NumPy function and turns the new arrays it returns into `Array`s.
 #[pyclass(frozen, dict, weakref, module = "rumpy")]
@@ -13,14 +15,24 @@ pub struct Function {
     name: String,
     /// The function has a `subok` parameter that decides whether an `Array` may stay itself.
     subok: bool,
+    /// Runs the function in Rust if it can.
+    rust: Option<Rust>,
 }
+
+type Rust = unsafe fn(Python<'_>, &Types, &[*mut PyObject]) -> Option<*mut PyObject>;
 
 #[pymethods]
 impl Function {
     #[new]
     #[pyo3(signature = (func, name, subok = false))]
-    fn new(func: Py<PyAny>, name: String, subok: bool) -> Self {
-        Function { func, name, subok }
+    fn new(py: Python<'_>, func: Py<PyAny>, name: String, subok: bool) -> PyResult<Self> {
+        let is_where = name == "where" && func.is(&py.import("numpy")?.getattr("where")?);
+        Ok(Function {
+            func,
+            name,
+            subok,
+            rust: is_where.then_some(select::where_),
+        })
     }
 
     #[pyo3(signature = (*args, **kwargs))]
@@ -31,6 +43,17 @@ impl Function {
     ) -> PyResult<Bound<'py, PyAny>> {
         let py = args.py();
         let t = types(py);
+        if let Some(rust) = self.rust
+            && kwargs.is_none()
+        {
+            let args: Vec<_> = args.iter_borrowed().map(|x| x.as_ptr()).collect();
+            // SAFETY: `args` holds valid objects; a non-null result is a reference we own.
+            unsafe {
+                if let Some(result) = rust(py, t, &args) {
+                    return Bound::from_owned_ptr_or_err(py, result);
+                }
+            }
+        }
         let func = self.func.bind(py);
         let result = if self.subok && args.get_item(0).is_ok_and(|a| a.get_type_ptr() == t.array) {
             let kwargs = kwargs.map_or_else(|| Ok(PyDict::new(py)), |k| k.copy())?;

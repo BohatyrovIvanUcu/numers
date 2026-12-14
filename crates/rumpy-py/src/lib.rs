@@ -5,6 +5,7 @@ mod function;
 mod operand;
 mod ops;
 mod reduce;
+mod select;
 mod ufunc;
 
 use pyo3::prelude::*;

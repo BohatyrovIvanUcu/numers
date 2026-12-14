@@ -29,6 +29,8 @@ pub struct Types {
     pub scalars: [*mut PyTypeObject; 13],
     /// The ported ufuncs, sorted by address.
     pub ufuncs: Vec<(usize, Op)>,
+    /// The ufunc behind `numpy.clip`.
+    pub clip: *mut PyObject,
     /// Turns floating point errors into what `numpy.errstate` asks for.
     pub report: Report,
 }
@@ -107,7 +109,7 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
         // Any other subclass in a NumPy call decides the type of the result, as it would next to
         // a plain `ndarray`.
         array.setattr("__array_priority__", -1.0)?;
-        let (report, ufuncs) = ufunc::load(py)?;
+        let (report, ufuncs, clip) = ufunc::load(py)?;
         let scalars = std::array::from_fn(|n| {
             // A new reference that is never given back: these live forever anyway.
             (*PY_ARRAY_API.PyArray_DescrFromType(py, n as c_int))
@@ -121,6 +123,7 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
             methods: base_methods,
             scalars,
             ufuncs,
+            clip,
             report,
         })
     })?;

@@ -37,5 +37,5 @@ pub use ops::*;
 pub mod raw {
     pub use crate::element::RawBool;
     pub use crate::reduce::{Extreme, any, arg, extreme, fold};
-    pub use crate::walk::{axis_order, binary, broadcast_shape, broadcast_strides, unary};
+    pub use crate::walk::{axis_order, binary, broadcast_shape, broadcast_strides, ternary, unary};
 }

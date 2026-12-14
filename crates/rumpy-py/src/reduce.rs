@@ -3,7 +3,7 @@
 use std::ffi::{CStr, CString, c_int};
 use std::ptr::null_mut;
 
-use numpy::npyffi::{PY_ARRAY_API, PY_UFUNC_API, PyArray_Descr, PyArrayObject, npy_intp};
+use numpy::npyffi::{PY_ARRAY_API, PY_UFUNC_API, PyArray_Descr, PyArrayObject};
 use pyo3::exceptions::PyTypeError;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
@@ -12,7 +12,7 @@ use rumpy::{Cast, Element, Float, MAX_NDIM, Number, Reduce};
 
 use crate::array::{Types, adopt, fields, plain, types};
 use crate::operand::{Kind, Operand, with_type};
-use crate::ufunc::{DETACH_FROM, Op, memory_order};
+use crate::ufunc::{DETACH_FROM, Op, memory_order, new_array};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reduction {
@@ -222,7 +222,10 @@ pub unsafe fn reduce(
         }
         let lost = lost_axes(p.axis, ndim)?;
         let size = a.kind.size() as isize;
-        let strides: [isize; MAX_NDIM] = a.strides.map(|s| s / size);
+        let mut strides: [isize; MAX_NDIM] = a.strides.map(|s| s / size);
+        for i in (0..ndim).filter(|&i| shape[i] == 1) {
+            strides[i] = 0; // means nothing and must not influence the layout of the result
+        }
 
         // The shape of the result, and how it lies in memory: like the input.
         let (mut left, mut left_strides, mut kept) = ([1; MAX_NDIM], [0; MAX_NDIM], 0);
@@ -266,7 +269,6 @@ pub unsafe fn reduce(
 
         // The result: a new array, or one element that becomes a scalar.
         let mut element = 0u64;
-        let descr = PY_ARRAY_API.PyArray_DescrFromType(py, type_num);
         let (array, data) = if kept == 0 {
             (null_mut(), (&raw mut element).cast())
         } else {
@@ -276,21 +278,7 @@ pub unsafe fn reduce(
             } else {
                 memory_order(left, &[left_strides])
             };
-            let Some(order) = order else {
-                ffi::Py_DECREF(descr.cast());
-                return None;
-            };
-            let array = PY_ARRAY_API.PyArray_NewFromDescr(
-                py,
-                t.array,
-                descr, // stolen
-                kept as c_int,
-                left.as_ptr() as *mut npy_intp,
-                null_mut(),
-                null_mut(),
-                order,
-                null_mut(),
-            );
+            let array = new_array(py, t, type_num, left, order?);
             if array.is_null() {
                 return Some(array); // out of memory
             }
@@ -345,13 +333,16 @@ pub unsafe fn reduce(
             }
             return Some(array);
         }
-        let scalar = match (repeat, failed) {
+        match (repeat, failed) {
             (true, _) => None,
             (_, true) => Some(null_mut()),
-            _ => Some(PY_ARRAY_API.PyArray_Scalar(py, data.cast(), descr, null_mut())),
-        };
-        ffi::Py_DECREF(descr.cast());
-        scalar
+            _ => {
+                let descr = PY_ARRAY_API.PyArray_DescrFromType(py, type_num);
+                let scalar = PY_ARRAY_API.PyArray_Scalar(py, data.cast(), descr, null_mut());
+                ffi::Py_DECREF(descr.cast());
+                Some(scalar)
+            }
+        }
     }
 }
 

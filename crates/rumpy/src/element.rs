@@ -37,6 +37,11 @@ pub trait Element:
             other
         }
     }
+    /// Limited to the range from `low` to `high`, or NaN if any of them is NaN.
+    #[inline(always)]
+    fn clip(self, low: Self, high: Self) -> Self {
+        self.maximum(low).minimum(high)
+    }
     /// The larger one. NaN only if both are.
     #[inline(always)]
     #[allow(clippy::eq_op)]

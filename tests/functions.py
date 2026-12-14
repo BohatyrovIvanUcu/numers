@@ -73,10 +73,10 @@ def status():
     names |= {f"ndarray.__{n}__" for n in "add sub mul truediv floordiv mod pow matmul and or xor lshift rshift "
               "eq ne lt le gt ge neg pos abs invert getitem setitem".split()}
     rust = {p.function for p in PORTED.values()}  # np.abs is np.absolute
-    reductions = {*REDUCTIONS, *(f"ndarray.{n}" for n in REDUCTIONS), "amax", "amin"}
+    others = {*REDUCTIONS, *(f"ndarray.{n}" for n in REDUCTIONS), "amax", "amin", "where", "clip", "ndarray.clip"}
 
     def kind(name):
-        if name in PORTED or name in reductions or ("." not in name and getattr(numpy, name) in rust):
+        if name in PORTED or name in others or ("." not in name and getattr(numpy, name) in rust):
             return "rust"
         return "legacy" if name in LEGACY else "todo"
 

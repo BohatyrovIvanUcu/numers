@@ -61,7 +61,7 @@ def check(f, args, ulp=0, zero_signs=True):
         assert type(got) is type(want), where
         numpy.testing.assert_equal(got, want)
         return
-    assert type(got) is rumpy.Array, where
+    assert type(got) is (rumpy.Array if want.ndim else numpy.ndarray), where
     assert (got.dtype, got.dtype.char, got.shape) == (want.dtype, want.dtype.char, want.shape), where
     assert str(got.flags) == str(want.flags), where
     assert [s for s, n in zip(got.strides, got.shape) if n > 1] == [s for s, n in zip(want.strides, want.shape) if n > 1]

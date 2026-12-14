@@ -19,6 +19,7 @@ use rumpy::{Bits, Element, Float, Integer, MAX_NDIM, Number};
 use crate::array::{Types, adopt_all, fields, plain, types};
 use crate::operand::{Kind, Operand, Weight};
 use crate::reduce::ufunc_reduce;
+use crate::select;
 
 /// Elements from which other Python threads may run during the computation.
 pub const DETACH_FROM: usize = 1 << 15;
@@ -250,15 +251,21 @@ impl Op {
 }
 
 /// The type number of the common type, or `None` where NumPy has rules of its own.
-fn common(op: Op, args: &[Operand]) -> Option<(Kind, c_int)> {
-    let mut typed = args.iter().filter(|x| x.weight == Weight::Typed);
-    let first = typed.next()?;
+pub fn common(op: Op, args: &[Operand]) -> Option<(Kind, c_int)> {
+    let typed = || args.iter().filter(|x| x.weight == Weight::Typed);
+    let first = typed().next()?;
     let (mut kind, mut type_num) = (first.kind, first.type_num);
-    for x in typed {
+    // Next to a float, each integer becomes a float on its own: uint16, int8 and float32 give
+    // float32, although uint16 and int8 alone give int32.
+    let floats = typed().any(|x| x.kind.is_float());
+    for x in typed() {
         if x.type_num == type_num {
             continue;
         }
-        let both = kind.promote(x.kind);
+        let both = match floats {
+            true => kind.as_float().max(x.kind.as_float()),
+            false => kind.promote(x.kind),
+        };
         // `long long` next to another type may stay `long long`, although `long` is the same.
         if x.type_num != x.kind.type_num() || type_num != kind.type_num() {
             return None;
@@ -356,17 +363,7 @@ pub unsafe fn call(
             });
         }
         let target = if target.is_null() {
-            let new = PY_ARRAY_API.PyArray_NewFromDescr(
-                py,
-                t.array,
-                PY_ARRAY_API.PyArray_DescrFromType(py, out_num), // stolen
-                ndim as c_int,
-                shape.as_ptr() as *mut npy_intp,
-                null_mut(),
-                null_mut(),
-                order,
-                null_mut(),
-            );
+            let new = new_array(py, t, out_num, shape, order);
             if new.is_null() {
                 return Some(new); // out of memory
             }
@@ -415,6 +412,29 @@ pub unsafe fn call(
             }
         }
         Some(target)
+    }
+}
+
+/// A new `Array` with undefined contents, or null and a Python error. `order` is 0 for C.
+pub unsafe fn new_array(
+    py: Python<'_>,
+    t: &Types,
+    type_num: c_int,
+    shape: &[usize],
+    order: c_int,
+) -> *mut PyObject {
+    unsafe {
+        PY_ARRAY_API.PyArray_NewFromDescr(
+            py,
+            t.array,
+            PY_ARRAY_API.PyArray_DescrFromType(py, type_num), // stolen
+            shape.len() as c_int,
+            shape.as_ptr() as *mut npy_intp,
+            null_mut(),
+            null_mut(),
+            order,
+            null_mut(),
+        )
     }
 }
 
@@ -490,8 +510,9 @@ pub fn memory_order(shape: &[usize], strides: &[&[isize]]) -> Option<c_int> {
 /// `PyUFunc_GiveFloatingpointErrors`
 pub type Report = unsafe extern "C" fn(*const c_char, c_int) -> c_int;
 
-/// The functions of NumPy that this module needs: the reporter and the ported ufuncs.
-pub fn load(py: Python<'_>) -> PyResult<(Report, Vec<(usize, Op)>)> {
+/// The functions of NumPy that this module needs: the reporter, the ported ufuncs and `clip`.
+#[allow(clippy::type_complexity)] // used once
+pub fn load(py: Python<'_>) -> PyResult<(Report, Vec<(usize, Op)>, *mut PyObject)> {
     const GIVE_FLOATINGPOINT_ERRORS: usize = 46; // since NumPy 2.0, missing in rust-numpy
     let module = py.import("numpy._core._multiarray_umath")?;
     // SAFETY: the capsule holds the function table that numpy/__ufunc_api.h describes.
@@ -513,7 +534,7 @@ pub fn load(py: Python<'_>) -> PyResult<(Report, Vec<(usize, Op)>)> {
     }
     ufuncs.sort_by_key(|x| x.0);
     ufuncs.dedup_by_key(|x| x.0);
-    Ok((report, ufuncs))
+    Ok((report, ufuncs, module.getattr("clip")?.into_ptr()))
 }
 
 /// `__array_ufunc__(self, ufunc, method, *inputs, **kwargs)`: NumPy calls this for every ufunc
@@ -576,6 +597,13 @@ pub unsafe extern "C" fn array_ufunc(
             && inputs.len() == 1
             && is(method, c"reduce")
             && let Some(result) = ufunc_reduce(py, t, t.ufuncs[i].1, &args[2..], names)
+        {
+            return result;
+        }
+        if ufunc == t.clip
+            && count == 0
+            && is(method, c"__call__")
+            && let Some(result) = select::clip(py, t, inputs)
         {
             return result;
         }

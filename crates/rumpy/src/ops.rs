@@ -22,6 +22,63 @@ fn zip<T: Copy, U>(a: View<T>, b: View<T>, f: impl Fn(T, T) -> U) -> Result<Arra
     })
 }
 
+fn zip3<A: Copy, T: Copy>(
+    a: View<A>,
+    b: View<T>,
+    c: View<T>,
+    f: impl Fn(A, T, T) -> T,
+) -> Result<Array<T>> {
+    let (shape, ndim) = broadcast_shape(a.shape(), b.shape())?;
+    let (shape, ndim) = broadcast_shape(&shape[..ndim], c.shape())?;
+    let shape = &shape[..ndim];
+    let sa = broadcast_strides(a.shape(), a.layout.strides(), shape)?;
+    let sb = broadcast_strides(b.shape(), b.layout.strides(), shape)?;
+    let sc = broadcast_strides(c.shape(), c.layout.strides(), shape)?;
+    let (a, b, c) = (
+        (a.ptr, &sa[..ndim]),
+        (b.ptr, &sb[..ndim]),
+        (c.ptr, &sc[..ndim]),
+    );
+    // SAFETY: the inputs are valid views and broadcast to `shape`, the output is fresh memory.
+    Ok(unsafe { Array::build(shape, |out, s| walk::ternary(shape, a, b, c, (out, s), f)) })
+}
+
+/// Elements of `x` where `condition` holds, of `y` elsewhere. The shapes broadcast. NumPy's name,
+/// `where`, is a keyword in Rust.
+///
+/// ```
+/// # use rumpy::{Array, less, where_};
+/// let a = Array::from_vec(vec![1, -2, 3], &[3])?;
+/// let zero = Array::from_vec(vec![0], &[])?;
+/// assert_eq!(where_(&less(&a, &zero)?, &zero, &a)?.as_slice(), &[1, 0, 3]);
+/// # Ok::<(), rumpy::Error>(())
+/// ```
+pub fn where_<T: Element>(
+    condition: &impl AsView<bool>,
+    x: &impl AsView<T>,
+    y: &impl AsView<T>,
+) -> Result<Array<T>> {
+    let pick = |c, x, y| if c { x } else { y };
+    zip3(condition.as_view(), x.as_view(), y.as_view(), pick)
+}
+
+/// The elements of `a`, limited to the range from `low` to `high`. The shapes broadcast.
+///
+/// ```
+/// # use rumpy::{Array, clip};
+/// let a = Array::from_vec(vec![1, 5, 9], &[3])?;
+/// let (low, high) = (Array::from_vec(vec![2], &[])?, Array::from_vec(vec![6], &[])?);
+/// assert_eq!(clip(&a, &low, &high)?.as_slice(), &[2, 5, 6]);
+/// # Ok::<(), rumpy::Error>(())
+/// ```
+pub fn clip<T: Element>(
+    a: &impl AsView<T>,
+    low: &impl AsView<T>,
+    high: &impl AsView<T>,
+) -> Result<Array<T>> {
+    zip3(a.as_view(), low.as_view(), high.as_view(), T::clip)
+}
+
 fn zip_assign<T: Copy>(a: &mut Array<T>, b: View<T>, f: impl Fn(T, T) -> T) -> Result<()> {
     let sb = broadcast_strides(b.shape(), b.layout.strides(), a.shape())?;
     let shape = a.shape().to_vec();
