@@ -80,11 +80,14 @@ pub unsafe fn product_into(
         }
         // A new array first: `out` may overlap with the inputs.
         let new = product(py, t, what, args)?;
+        if new.is_null() {
+            return Some(new);
+        }
         let made = match fields(t, new) {
             Some(made) => Operand::from_array(made)?,
             None => {
-                ffi::Py_XDECREF(new);
-                return new.is_null().then_some(new);
+                ffi::Py_DECREF(new);
+                return None; // a scalar
             }
         };
         let fits = made.type_num == target.type_num && made.shape() == target.shape();

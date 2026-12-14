@@ -37,6 +37,8 @@ def compare(f, args, bound=0.0, exact=False):
         return
     with numpy.errstate(all="ignore"):
         good = (got == want) | (numpy.isnan(got) & numpy.isnan(want)) | (abs(got - want) <= bound * numpy.finfo(want.dtype).eps)
+        if len(args) == 2 and any(numpy.isnan(a).any() and (b == 0).any() for a, b in [args, args[::-1]]):
+            good |= numpy.isnan(got)  # OpenBLAS skips factors of 0, even if the other one is NaN
     assert good.all(), f"{where}: {got} != {want}"
 
 
@@ -178,6 +180,25 @@ def test_out():
             assert isinstance(got, tuple) == isinstance(want, tuple), (want, got)
             numpy.testing.assert_equal(got, want)
             numpy.testing.assert_array_equal(mine, theirs)
+
+
+@pytest.mark.parametrize("n", [3, 8])
+@pytest.mark.parametrize("value, kind", [(1e-200, "under"), (1e200, "over")])
+def test_errors_with_out(n, value, kind):
+    a = numpy.full((n, n), value)
+    with numpy.errstate(**{kind: "raise"}):
+        for f in [
+            lambda np, a: np.matmul(a, a, out=np.zeros((n, n))), lambda np, a: np.dot(a, a, out=np.zeros((n, n))),
+            lambda np, a: np.dot(a, a, np.zeros((n, n))), lambda np, a: a.dot(a, out=np.zeros((n, n))),
+            lambda np, a: operator.imatmul(a.copy(), a), lambda np, a: a @ a, lambda np, a: np.dot(a[0], a[0]),
+        ]:
+            want, got = outcome(f, [numpy, a]), outcome(f, [rumpy, ours(a)])
+            assert want == got and want[0][0] is FloatingPointError
+
+
+def test_zero_times_nan_is_nan():
+    zero, nan = ours(numpy.zeros(1, "f")), ours(numpy.full((1, 2), numpy.nan, "f"))
+    assert numpy.isnan(rumpy.dot(zero, nan)).all() and numpy.isnan(zero @ nan).all()
 
 
 def test_symmetric():
