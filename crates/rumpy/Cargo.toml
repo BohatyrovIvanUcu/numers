@@ -4,3 +4,6 @@ description = "NumPy-style n-dimensional arrays in pure Rust"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+
+[dependencies]
+matrixmultiply = "0.3"

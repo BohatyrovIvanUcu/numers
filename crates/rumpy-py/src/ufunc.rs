@@ -17,6 +17,7 @@ use rumpy::raw::{self, RawBool, axis_order, broadcast_shape, broadcast_strides};
 use rumpy::{Bits, Element, Float, Integer, MAX_NDIM, Number};
 
 use crate::array::{Types, adopt_all, fields, plain, types};
+use crate::linalg::{Product, product};
 use crate::operand::{Kind, Operand, Weight};
 use crate::reduce::ufunc_reduce;
 use crate::select;
@@ -438,6 +439,16 @@ pub unsafe fn new_array(
     }
 }
 
+/// A NumPy scalar such as `numpy.float64`, with the value at `data`.
+pub unsafe fn new_scalar(py: Python<'_>, type_num: c_int, data: *mut u8) -> *mut PyObject {
+    unsafe {
+        let descr = PY_ARRAY_API.PyArray_DescrFromType(py, type_num);
+        let scalar = PY_ARRAY_API.PyArray_Scalar(py, data.cast(), descr, null_mut());
+        ffi::Py_DECREF(descr.cast());
+        scalar
+    }
+}
+
 /// Whether NumPy uses `pow` for these exponents. Where one exponent serves a whole row, it has
 /// special loops for some values, and `sqrt` is not the same as `pow` for -0.0 and -inf.
 unsafe fn plain_power(b: &Operand, shape: &[usize]) -> bool {
@@ -510,9 +521,10 @@ pub fn memory_order(shape: &[usize], strides: &[&[isize]]) -> Option<c_int> {
 /// `PyUFunc_GiveFloatingpointErrors`
 pub type Report = unsafe extern "C" fn(*const c_char, c_int) -> c_int;
 
-/// The functions of NumPy that this module needs: the reporter, the ported ufuncs and `clip`.
+/// The functions of NumPy that this module needs: the reporter, the ported ufuncs, `clip` and
+/// `matmul`.
 #[allow(clippy::type_complexity)] // used once
-pub fn load(py: Python<'_>) -> PyResult<(Report, Vec<(usize, Op)>, *mut PyObject)> {
+pub fn load(py: Python<'_>) -> PyResult<(Report, Vec<(usize, Op)>, [*mut PyObject; 2])> {
     const GIVE_FLOATINGPOINT_ERRORS: usize = 46; // since NumPy 2.0, missing in rust-numpy
     let module = py.import("numpy._core._multiarray_umath")?;
     // SAFETY: the capsule holds the function table that numpy/__ufunc_api.h describes.
@@ -534,7 +546,8 @@ pub fn load(py: Python<'_>) -> PyResult<(Report, Vec<(usize, Op)>, *mut PyObject
     }
     ufuncs.sort_by_key(|x| x.0);
     ufuncs.dedup_by_key(|x| x.0);
-    Ok((report, ufuncs, module.getattr("clip")?.into_ptr()))
+    let others = [module.getattr("clip")?, module.getattr("matmul")?];
+    Ok((report, ufuncs, others.map(|f| f.into_ptr())))
 }
 
 /// `__array_ufunc__(self, ufunc, method, *inputs, **kwargs)`: NumPy calls this for every ufunc
@@ -600,12 +613,15 @@ pub unsafe extern "C" fn array_ufunc(
         {
             return result;
         }
-        if ufunc == t.clip
-            && count == 0
-            && is(method, c"__call__")
-            && let Some(result) = select::clip(py, t, inputs)
-        {
-            return result;
+        if (ufunc == t.clip || ufunc == t.matmul) && count == 0 && is(method, c"__call__") {
+            let result = if ufunc == t.clip {
+                select::clip(py, t, inputs)
+            } else {
+                product(py, t, Product::Matmul, inputs)
+            };
+            if let Some(result) = result {
+                return result;
+            }
         }
         match via_numpy(py, t, args, nargs, names) {
             Ok(result) => {

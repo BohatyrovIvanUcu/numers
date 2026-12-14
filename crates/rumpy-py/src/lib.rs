@@ -2,6 +2,7 @@
 
 mod array;
 mod function;
+mod linalg;
 mod operand;
 mod ops;
 mod reduce;

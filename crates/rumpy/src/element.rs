@@ -116,10 +116,18 @@ pub trait Reduce: Element + Cast<Self::Sum> + Cast<Self::Mean> {
     const HIGHEST: Self;
     /// `sum / count`
     fn average(sum: Self::Mean, count: f64) -> Self::Mean;
+    /// Multiplies large matrices. `None` if a plain loop has to do.
+    #[doc(hidden)]
+    const GEMM: Option<Gemm<Self>> = None;
 }
 
+/// `([m, k, n], a, b, out)`, the matrices with the strides of their rows and columns.
+#[doc(hidden)]
+pub type Gemm<T> =
+    unsafe fn([usize; 3], (*const T, [isize; 2]), (*const T, [isize; 2]), (*mut T, [isize; 2]));
+
 macro_rules! reduce {
-    ($($t:ident $mask:ident: $sum:ident $mean:ident $low:expr, $high:expr;)*) => {$(
+    ($($t:ident $mask:ident: $sum:ident $mean:ident $low:expr, $high:expr $(, $gemm:ident)?;)*) => {$(
         impl Reduce for $t {
             type Sum = $sum;
             type Mean = $mean;
@@ -133,6 +141,10 @@ macro_rules! reduce {
             fn average(sum: $mean, count: f64) -> $mean {
                 (sum as f64 / count) as $mean
             }
+            $(const GEMM: Option<Gemm<$t>> = Some(|[m, k, n], (a, sa), (b, sb), (out, so)| unsafe {
+                let (rsa, csa, rsb, csb) = (sa[0], sa[1], sb[0], sb[1]);
+                matrixmultiply::$gemm(m, k, n, 1.0, a, rsa, csa, b, rsb, csb, 0.0, out, so[0], so[1])
+            });)?
         }
     )*};
 }
@@ -141,8 +153,8 @@ reduce! {
     i32 u32: i64 f64 i32::MIN, i32::MAX; i64 u64: i64 f64 i64::MIN, i64::MAX;
     u8 u8: u64 f64 0, u8::MAX; u16 u16: u64 f64 0, u16::MAX;
     u32 u32: u64 f64 0, u32::MAX; u64 u64: u64 f64 0, u64::MAX;
-    f32 u32: f32 f32 f32::NEG_INFINITY, f32::INFINITY;
-    f64 u64: f64 f64 f64::NEG_INFINITY, f64::INFINITY;
+    f32 u32: f32 f32 f32::NEG_INFINITY, f32::INFINITY, sgemm;
+    f64 u64: f64 f64 f64::NEG_INFINITY, f64::INFINITY, dgemm;
     bool u8: i64 f64 false, true; RawBool u8: i64 f64 RawBool(0), RawBool(1);
 }
 

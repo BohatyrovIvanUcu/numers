@@ -12,6 +12,7 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::PyType;
 
+use crate::linalg;
 use crate::ops;
 use crate::reduce;
 use crate::ufunc::{self, Op, Report};
@@ -31,6 +32,10 @@ pub struct Types {
     pub ufuncs: Vec<(usize, Op)>,
     /// The ufunc behind `numpy.clip`.
     pub clip: *mut PyObject,
+    /// `numpy.matmul`
+    pub matmul: *mut PyObject,
+    /// `numpy.ndarray.dot`
+    pub dot: *mut PyObject,
     /// Turns floating point errors into what `numpy.errstate` asks for.
     pub report: Report,
 }
@@ -51,8 +56,10 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
     // the method table may not, hence the leak.
     let types = TYPES.get_or_try_init(py, || unsafe {
         let ndarray = get_type_object(py, NpyTypes::PyArray_Type);
-        let (base_methods, mut methods) =
-            reduce::methods(&Bound::from_borrowed_ptr(py, ndarray.cast()))?;
+        let base_type = Bound::from_borrowed_ptr(py, ndarray.cast());
+        let (base_methods, mut methods) = reduce::methods(&base_type)?;
+        let (dot, our_dot) = reduce::replace(&base_type, c"dot", linalg::dot_method)?;
+        methods.push(our_dot);
         methods.extend([
             ffi::PyMethodDef {
                 ml_name: c"__array_wrap__".as_ptr(),
@@ -109,7 +116,7 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
         // Any other subclass in a NumPy call decides the type of the result, as it would next to
         // a plain `ndarray`.
         array.setattr("__array_priority__", -1.0)?;
-        let (report, ufuncs, clip) = ufunc::load(py)?;
+        let (report, ufuncs, [clip, matmul]) = ufunc::load(py)?;
         let scalars = std::array::from_fn(|n| {
             // A new reference that is never given back: these live forever anyway.
             (*PY_ARRAY_API.PyArray_DescrFromType(py, n as c_int))
@@ -124,6 +131,8 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
             scalars,
             ufuncs,
             clip,
+            matmul,
+            dot,
             report,
         })
     })?;

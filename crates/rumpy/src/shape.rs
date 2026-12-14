@@ -166,6 +166,21 @@ impl<'a, T> View<'a, T> {
     }
 }
 
+impl<T> View<'_, T> {
+    /// The array with a new axis of length 1.
+    pub(crate) fn with_axis(self, axis: usize) -> Result<Self> {
+        let (mut shape, mut strides) = (self.shape().to_vec(), self.layout.strides().to_vec());
+        if axis > shape.len() {
+            let ndim = shape.len() + 1;
+            return Err(Error::AxisOutOfRange { axis, ndim });
+        }
+        shape.insert(axis, 1);
+        strides.insert(axis, 0);
+        // SAFETY: an axis of length 1 adds no elements.
+        unsafe { View::from_raw_parts(self.ptr, &shape, &strides) }
+    }
+}
+
 impl<T: Copy> View<'_, T> {
     /// A copy that owns its elements.
     pub fn to_array(&self) -> Array<T> {
@@ -274,18 +289,7 @@ pub fn concatenate<T: Copy>(arrays: &[impl AsView<T>], axis: usize) -> Result<Ar
 /// # Ok::<(), rumpy::Error>(())
 /// ```
 pub fn stack<T: Copy>(arrays: &[impl AsView<T>], axis: usize) -> Result<Array<T>> {
-    let with_axis = |a: &_| {
-        let a: View<T> = AsView::as_view(a);
-        let (mut shape, mut strides) = (a.shape().to_vec(), a.layout.strides().to_vec());
-        if axis > shape.len() {
-            let ndim = shape.len() + 1;
-            return Err(Error::AxisOutOfRange { axis, ndim });
-        }
-        shape.insert(axis, 1);
-        strides.insert(axis, 0);
-        // SAFETY: an axis of length 1 adds no elements.
-        unsafe { View::from_raw_parts(a.ptr, &shape, &strides) }
-    };
-    let views: Vec<View<T>> = arrays.iter().map(with_axis).collect::<Result<_>>()?;
+    let views = arrays.iter().map(|a| a.as_view().with_axis(axis));
+    let views: Vec<_> = views.collect::<Result<_>>()?;
     concatenate(&views, axis)
 }

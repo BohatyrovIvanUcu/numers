@@ -21,6 +21,7 @@
 //! - `Array::zeros(&[2, 3])?`, `ones`, `full`, `eye`, `arange` and `linspace` make arrays.
 //! - `a.slice(s![1..3, 0])?`, `t`, `permute` and `broadcast_to` give a [`View`] without copying;
 //!   `reshape`, `assign`, [`concatenate`] and [`stack`] work on arrays.
+//! - `matmul(&a, &b)?`, `vdot`, `outer`, `cross` and `a.norm()` are the products of matrices and vectors.
 //! - The operators `+ - * / % & | ^ - !` and `+=` etc. take arrays and scalars. They panic if the
 //!   shapes do not fit. `/` is only for floats; convert integers with `a.cast::<f64>()`.
 //!   A number on the left needs its type: `1.0_f64 - &a`.
@@ -28,6 +29,7 @@
 mod array;
 mod create;
 mod element;
+mod linalg;
 mod ops;
 mod reduce;
 mod shape;
@@ -35,6 +37,7 @@ mod walk;
 
 pub use array::{Array, AsView, Error, MAX_NDIM, Result, View};
 pub use element::{Bits, Cast, Element, Float, Integer, Number, Reduce};
+pub use linalg::{cross, matmul, outer, vdot};
 pub use ops::*;
 pub use shape::{Slice, concatenate, stack};
 
@@ -42,6 +45,7 @@ pub use shape::{Slice, concatenate, stack};
 #[doc(hidden)]
 pub mod raw {
     pub use crate::element::RawBool;
+    pub use crate::linalg::{cross_raw, matmul_raw};
     pub use crate::reduce::{Extreme, any, arg, extreme, fold};
     pub use crate::walk::{axis_order, binary, broadcast_shape, broadcast_strides, ternary, unary};
 }

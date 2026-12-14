@@ -7,12 +7,14 @@ use numpy::npyffi::{PY_ARRAY_API, PY_UFUNC_API, PyArray_Descr, PyArrayObject};
 use pyo3::exceptions::PyTypeError;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 use rumpy::raw::{self, Extreme, RawBool};
 use rumpy::{Cast, Element, Float, MAX_NDIM, Number, Reduce};
 
-use crate::array::{Types, adopt, fields, plain, types};
+use crate::array::{Types, fields, types};
+use crate::linalg::via_method;
 use crate::operand::{Kind, Operand, with_type};
-use crate::ufunc::{DETACH_FROM, Op, memory_order, new_array};
+use crate::ufunc::{DETACH_FROM, Op, memory_order, new_array, new_scalar};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reduction {
@@ -27,6 +29,8 @@ pub enum Reduction {
     All,
     Argmax,
     Argmin,
+    /// `numpy.linalg.norm`, not a method.
+    Norm,
 }
 use Reduction::*;
 
@@ -245,7 +249,7 @@ pub unsafe fn reduce(
         let (left, left_strides) = (&left[..kept], &left_strides[..kept]);
 
         let n = count as i64 - if matches!(what, Var | Std) { p.ddof } else { 0 };
-        if (n <= 0 || count == 0) && !matches!(what, Sum | Prod | Any | All) {
+        if (n <= 0 || count == 0) && !matches!(what, Sum | Prod | Any | All | Norm) {
             return None; // NumPy warns or fails
         }
         let is_arg = matches!(what, Argmax | Argmin);
@@ -258,8 +262,8 @@ pub unsafe fn reduce(
         let type_num = match what {
             Sum | Prod if !a.kind.is_float() && small => a.kind.sum().type_num(),
             Sum | Prod | Max | Min => a.type_num,
-            Mean | Var | Std if a.kind.is_float() => a.type_num,
-            Mean | Var | Std => Kind::F64.type_num(),
+            Mean | Var | Std | Norm if a.kind.is_float() => a.type_num,
+            Mean | Var | Std | Norm => Kind::F64.type_num(),
             Any | All => Kind::Bool.type_num(),
             Argmax | Argmin => Kind::POSITION.type_num(),
         };
@@ -309,7 +313,7 @@ pub unsafe fn reduce(
             all: lost[..ndim].iter().all(|&x| x),
         };
 
-        let reports = a.kind.is_float() && matches!(what, Sum | Prod | Mean | Var | Std);
+        let reports = a.kind.is_float() && matches!(what, Sum | Prod | Mean | Var | Std | Norm);
         if reports {
             PY_UFUNC_API.PyUFunc_clearfperr(py);
         }
@@ -324,7 +328,7 @@ pub unsafe fn reduce(
             0
         };
         // Where each step has its own name, NumPy repeats the work, so that it can warn.
-        let repeat = errors != 0 && matches!(what, Var | Std);
+        let repeat = errors != 0 && matches!(what, Var | Std | Norm);
         let failed = errors != 0 && !repeat && (t.report)(c"reduce".as_ptr(), errors) < 0;
         if kept > 0 {
             if repeat || failed {
@@ -336,12 +340,7 @@ pub unsafe fn reduce(
         match (repeat, failed) {
             (true, _) => None,
             (_, true) => Some(null_mut()),
-            _ => {
-                let descr = PY_ARRAY_API.PyArray_DescrFromType(py, type_num);
-                let scalar = PY_ARRAY_API.PyArray_Scalar(py, data.cast(), descr, null_mut());
-                ffi::Py_DECREF(descr.cast());
-                Some(scalar)
-            }
+            _ => Some(new_scalar(py, type_num, data)),
         }
     }
 }
@@ -452,6 +451,15 @@ unsafe fn run<T: Reduce>(what: Reduction, c: &Call) {
                     if what == Std { var.sqrt() } else { var }
                 });
             }
+            Norm => {
+                let out = c.out.cast::<T::Mean>();
+                let square = |x: T| {
+                    let x: T::Mean = x.cast();
+                    x.multiply(x)
+                };
+                c.fold::<16, T, T::Mean>(out, T::Mean::default(), square, T::Mean::add, ALL);
+                c.each(out, |x| (*x).sqrt());
+            }
             Any if c.all => {
                 let any = raw::any(c.shape, a, T::truthy);
                 c.out.cast::<RawBool>().write(any.into());
@@ -547,18 +555,7 @@ unsafe extern "C" fn call<const M: usize>(
         {
             return result;
         }
-        // A plain array, so that NumPy does not come back for every step.
-        let this = plain(py, t, this);
-        if this.is_null() {
-            return this;
-        }
-        let mut all = Vec::with_capacity(len + 1);
-        all.push(this);
-        all.extend_from_slice(args);
-        let method = t.methods[M];
-        let result = ffi::PyObject_Vectorcall(method, all.as_ptr(), nargs as usize + 1, names);
-        ffi::Py_DECREF(this);
-        adopt(t, result)
+        via_method(py, t, t.methods[M], this, args.as_ptr(), nargs, names)
     }
 }
 
@@ -573,24 +570,72 @@ pub fn methods(
     let mut base = [null_mut(); METHODS.len()];
     let mut ours = Vec::new();
     for (i, m) in METHODS.iter().enumerate() {
-        let name = m.name.to_str().expect("names are ASCII");
-        let method = ndarray.getattr(name)?;
-        // CPython reads the signature from the first line.
-        let signature = method.getattr("__text_signature__")?;
-        let signature = signature.extract::<Option<String>>()?.unwrap_or_default();
-        let doc = method.getattr("__doc__")?.extract::<Option<String>>()?;
-        let doc = format!("{name}{signature}\n--\n\n{}", doc.unwrap_or_default());
-        ours.push(ffi::PyMethodDef {
-            ml_name: m.name.as_ptr(),
-            ml_meth: ffi::PyMethodDefPointer {
-                PyCFunctionFastWithKeywords: functions[i],
-            },
-            ml_flags: ffi::METH_FASTCALL | ffi::METH_KEYWORDS,
-            ml_doc: CString::new(doc)?.into_raw(), // lives as long as the type: forever
-        });
-        base[i] = method.into_ptr();
+        let (method, def) = replace(ndarray, m.name, functions[i])?;
+        base[i] = method;
+        ours.push(def);
     }
     Ok((base, ours))
+}
+
+/// A method of `numpy.ndarray`, and the definition of ours with the same signature and docstring.
+pub fn replace(
+    ndarray: &Bound<'_, PyAny>,
+    name: &'static CStr,
+    function: ffi::PyCFunctionFastWithKeywords,
+) -> PyResult<(*mut PyObject, ffi::PyMethodDef)> {
+    let text = name.to_str().expect("names are ASCII");
+    let method = ndarray.getattr(text)?;
+    // CPython reads the signature from the first line.
+    let signature = method.getattr("__text_signature__")?;
+    let signature = signature.extract::<Option<String>>()?.unwrap_or_default();
+    let doc = method.getattr("__doc__")?.extract::<Option<String>>()?;
+    let doc = format!("{text}{signature}\n--\n\n{}", doc.unwrap_or_default());
+    let def = ffi::PyMethodDef {
+        ml_name: name.as_ptr(),
+        ml_meth: ffi::PyMethodDefPointer {
+            PyCFunctionFastWithKeywords: function,
+        },
+        ml_flags: ffi::METH_FASTCALL | ffi::METH_KEYWORDS,
+        ml_doc: CString::new(doc)?.into_raw(), // lives as long as the type: forever
+    };
+    Ok((method.into_ptr(), def))
+}
+
+/// `numpy.linalg.norm(x, axis=None, keepdims=False)`. `None` means that NumPy has to do it.
+pub unsafe fn norm(
+    py: Python<'_>,
+    t: &Types,
+    args: &[*mut PyObject],
+    kwargs: Option<&Bound<'_, PyDict>>,
+) -> Option<*mut PyObject> {
+    unsafe {
+        let [x] = *args else { return None };
+        let mut p = Params {
+            axis: null_mut(),
+            dtype: null_mut(),
+            keepdims: false,
+            ddof: 0,
+        };
+        for (name, value) in kwargs.into_iter().flatten() {
+            match name.extract::<&str>().ok()? {
+                "ord" if value.is_none() => {}
+                "axis" if value.is_none() => {}
+                "axis" => p.axis = value.as_ptr(),
+                "keepdims" if value.as_ptr() == ffi::Py_True() => p.keepdims = true,
+                "keepdims" if value.as_ptr() == ffi::Py_False() => {}
+                _ => return None,
+            }
+        }
+        // A pair of axes is a matrix, more are a mistake.
+        let one_axis = !p.axis.is_null() && ffi::PyLong_CheckExact(p.axis) != 0;
+        let pair = !p.axis.is_null() && !one_axis && ffi::PyTuple_CheckExact(p.axis) != 0;
+        if !(p.axis.is_null() || one_axis || pair && ffi::PyTuple_Size(p.axis) == 2)
+            || p.keepdims && !one_axis
+        {
+            return None;
+        }
+        reduce(py, t, Norm, x, p)
+    }
 }
 
 /// For the tests: whether `a.name(**kwargs)` is computed here rather than by NumPy.

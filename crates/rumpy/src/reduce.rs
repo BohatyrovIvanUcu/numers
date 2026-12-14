@@ -79,7 +79,7 @@ unsafe fn combine<const AVX2: bool, const L: usize, R: Copy>(
 }
 
 /// `out = op(out, load(a, b))` for every element of `shape`. Strides count elements; those of `out`
-/// and `b` are 0 along the axes that disappear. `out` holds the start values.
+/// are 0 along the axes that disappear. `out` holds the start values.
 ///
 /// `L` is the number of lanes, see `pairwise`. Longer rows are summed in pieces of `chunk`.
 ///
@@ -130,6 +130,16 @@ unsafe fn fold_run<const AVX2: bool, const L: usize, A: Copy, B: Copy, R: Copy>(
 ) {
     unsafe {
         match step {
+            [0, 1, 1] => {
+                *o = op(
+                    *o,
+                    combine::<AVX2, L, R>(len, |i| load(*a.add(i), *b.add(i)), op),
+                );
+            }
+            [0, sa, sb] if sb != 0 => {
+                let get = |i| load(*a.offset(i as isize * sa), *b.offset(i as isize * sb));
+                *o = op(*o, combine::<AVX2, L, R>(len, get, op));
+            }
             [0, sa, _] => {
                 let b = *b;
                 if L == 1 {
@@ -156,6 +166,12 @@ unsafe fn fold_run<const AVX2: bool, const L: usize, A: Copy, B: Copy, R: Copy>(
                 let b = *b;
                 for i in 0..len {
                     *o.add(i) = op(*o.add(i), load(*a.add(i), b));
+                }
+            }
+            [1, 0, 1] => {
+                let a = *a;
+                for i in 0..len {
+                    *o.add(i) = op(*o.add(i), load(a, *b.add(i)));
                 }
             }
             [1, 1, 1] => {
@@ -524,6 +540,16 @@ impl<T: Reduce> View<'_, T> {
         Ok(sum)
     }
 
+    fn norms(&self, axis: Option<usize>) -> Result<Array<T::Mean>> {
+        let square = |x: T| {
+            let x: T::Mean = x.cast();
+            x.multiply(x)
+        };
+        Ok(self
+            .fold::<16, _>(axis, T::Mean::default(), square, T::Mean::add)?
+            .sqrt())
+    }
+
     fn positions(&self, axis: usize, what: Extreme) -> Result<Array<usize>> {
         self.check_axis(axis)?;
         if self.shape()[axis] == 0 {
@@ -630,6 +656,18 @@ reductions! {
     fn std_axis(self, axis: usize, ddof: usize) -> Result<Array<T::Mean>> {
         Ok(self.var_axis(axis, ddof)?.sqrt())
     }
+    /// The root of the sum of the squares, `np.linalg.norm`.
+    ///
+    /// ```
+    /// # use rumpy::Array;
+    /// let a = Array::from_vec(vec![3, 4, 5, 12], &[2, 2])?;
+    /// assert_eq!(a.norm_axis(1)?.as_slice(), &[5.0, 13.0]);
+    /// assert_eq!(a.norm(), 194.0_f64.sqrt());
+    /// # Ok::<(), rumpy::Error>(())
+    /// ```
+    fn norm(self) -> T::Mean { only(self.norms(None).expect("no axis")) }
+    /// The norms of the vectors along an axis, which disappears.
+    fn norm_axis(self, axis: usize) -> Result<Array<T::Mean>> { self.norms(Some(axis)) }
     /// Whether any element differs from zero.
     fn any(self) -> bool {
         // SAFETY: a valid view.

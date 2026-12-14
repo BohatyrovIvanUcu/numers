@@ -13,6 +13,7 @@ use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
 use crate::array::{adopt_all, fields, plain, types};
+use crate::linalg::{Product, product};
 use crate::operand::Kind;
 use crate::ufunc::{Op, call};
 
@@ -77,6 +78,7 @@ macro_rules! operators {
             $((ffi::$binary, $binary as ffi::binaryfunc as *mut c_void),
               $((ffi::$inplace, $inplace as ffi::binaryfunc as *mut c_void),)?)*
             $((ffi::$unary, $unary as ffi::unaryfunc as *mut c_void),)*
+            (ffi::Py_nb_matrix_multiply, Py_nb_matrix_multiply as ffi::binaryfunc as *mut c_void),
             (ffi::Py_nb_power, Py_nb_power as ffi::ternaryfunc as *mut c_void),
             (ffi::Py_tp_richcompare, Py_tp_richcompare as ffi::richcmpfunc as *mut c_void),
         ];
@@ -97,13 +99,23 @@ operators! {
         Py_nb_lshift => LeftShift, Py_nb_inplace_lshift;
         Py_nb_rshift => RightShift, Py_nb_inplace_rshift;
         Py_nb_divmod;
-        Py_nb_matrix_multiply;
     }
     unary {
         Py_nb_negative => Negative;
         Py_nb_positive => Positive;
         Py_nb_absolute => Absolute;
         Py_nb_invert => Invert;
+    }
+}
+
+unsafe extern "C" fn Py_nb_matrix_multiply(a: *mut PyObject, b: *mut PyObject) -> *mut PyObject {
+    // SAFETY: as above.
+    unsafe {
+        let py = Python::assume_attached();
+        if let Some(result) = product(py, types(py), Product::Matmul, &[a, b]) {
+            return result;
+        }
+        via_numpy!(py, Py_nb_matrix_multiply as binaryfunc, a, b)
     }
 }
 

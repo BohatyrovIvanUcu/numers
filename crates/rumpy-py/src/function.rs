@@ -6,6 +6,8 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
 use crate::array::{Types, adopt_all, types};
+use crate::linalg::{Product, cross, outer, product};
+use crate::reduce::norm;
 use crate::select;
 
 /// Calls a NumPy function and turns the new arrays it returns into `Array`s.
@@ -19,19 +21,58 @@ pub struct Function {
     rust: Option<Rust>,
 }
 
-type Rust = unsafe fn(Python<'_>, &Types, &[*mut PyObject]) -> Option<*mut PyObject>;
+type Rust = unsafe fn(
+    Python<'_>,
+    &Types,
+    &[*mut PyObject],
+    Option<&Bound<'_, PyDict>>,
+) -> Option<*mut PyObject>;
+
+/// Where `numpy` keeps a function, and what replaces it. `None` means that NumPy has to do it.
+const PORTED: &[(&str, &str, Rust)] = &[
+    ("numpy", "where", |py, t, args, kwargs| unsafe {
+        kwargs.is_none().then(|| select::where_(py, t, args))?
+    }),
+    ("numpy", "dot", |py, t, args, kwargs| unsafe {
+        kwargs
+            .is_none()
+            .then(|| product(py, t, Product::Dot, args))?
+    }),
+    ("numpy", "inner", |py, t, args, kwargs| unsafe {
+        kwargs
+            .is_none()
+            .then(|| product(py, t, Product::Inner, args))?
+    }),
+    ("numpy", "vdot", |py, t, args, kwargs| unsafe {
+        kwargs
+            .is_none()
+            .then(|| product(py, t, Product::Vdot, args))?
+    }),
+    ("numpy", "outer", |py, t, args, kwargs| unsafe {
+        kwargs.is_none().then(|| outer(py, t, args))?
+    }),
+    ("numpy", "cross", |py, t, args, kwargs| unsafe {
+        kwargs.is_none().then(|| cross(py, t, args))?
+    }),
+    ("numpy.linalg", "norm", norm),
+];
 
 #[pymethods]
 impl Function {
     #[new]
     #[pyo3(signature = (func, name, subok = false))]
     fn new(py: Python<'_>, func: Py<PyAny>, name: String, subok: bool) -> PyResult<Self> {
-        let is_where = name == "where" && func.is(&py.import("numpy")?.getattr("where")?);
+        let mut rust = None;
+        for &(module, ported, f) in PORTED {
+            if name == ported && func.is(&py.import(module)?.getattr(ported)?) {
+                rust = Some(f);
+            }
+        }
         Ok(Function {
             func,
             name,
             subok,
-            rust: is_where.then_some(select::where_),
+            rust,
         })
     }
 
@@ -43,16 +84,8 @@ impl Function {
     ) -> PyResult<Bound<'py, PyAny>> {
         let py = args.py();
         let t = types(py);
-        if let Some(rust) = self.rust
-            && kwargs.is_none()
-        {
-            let args: Vec<_> = args.iter_borrowed().map(|x| x.as_ptr()).collect();
-            // SAFETY: `args` holds valid objects; a non-null result is a reference we own.
-            unsafe {
-                if let Some(result) = rust(py, t, &args) {
-                    return Bound::from_owned_ptr_or_err(py, result);
-                }
-            }
+        if let Some(result) = self.run(args, kwargs) {
+            return result;
         }
         let func = self.func.bind(py);
         let result = if self.subok && args.get_item(0).is_ok_and(|a| a.get_type_ptr() == t.array) {
@@ -65,6 +98,16 @@ impl Function {
         // SAFETY: `result` is a valid object and we are attached.
         unsafe { adopt_all(t, result.as_ptr()) };
         Ok(result)
+    }
+
+    /// For the tests: whether this call is computed here rather than by NumPy.
+    #[pyo3(signature = (*args, **kwargs))]
+    fn _in_rust(
+        &self,
+        args: &Bound<'_, PyTuple>,
+        kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<bool> {
+        Ok(self.run(args, kwargs).transpose()?.is_some())
     }
 
     /// Everything else comes from the NumPy function. `inspect.signature` follows `__wrapped__`.
@@ -110,5 +153,22 @@ impl Function {
 
     fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
         Ok(self.func.bind(py).repr()?.to_string())
+    }
+}
+
+impl Function {
+    fn run<'py>(
+        &self,
+        args: &Bound<'py, PyTuple>,
+        kwargs: Option<&Bound<'py, PyDict>>,
+    ) -> Option<PyResult<Bound<'py, PyAny>>> {
+        let py = args.py();
+        let rust = self.rust?;
+        let args: Vec<_> = args.iter_borrowed().map(|x| x.as_ptr()).collect();
+        // SAFETY: `args` holds valid objects; a non-null result is a reference we own.
+        unsafe {
+            let result = rust(py, types(py), &args, kwargs)?;
+            Some(Bound::from_owned_ptr_or_err(py, result))
+        }
     }
 }
