@@ -4,6 +4,8 @@ use crate::reduce::fold;
 use crate::walk::{broadcast_shape, walk};
 use crate::{Array, AsView, Error, MAX_NDIM, Number, Reduce, Result, View};
 
+/// Up to as many multiplications, the simplest loop is the fastest.
+const TINY: usize = 5 * 5 * 5;
 /// Multiplications from which packing the matrices pays off.
 const GEMM_FROM: usize = 6 * 6 * 6;
 
@@ -48,10 +50,20 @@ unsafe fn product<T: Reduce>(
             }
             _ => {}
         }
+        // Tiny matrices: no preparations at all.
+        let tiny = m * k * n <= TINY;
         for i in 0..m as isize {
             for j in 0..n as isize {
-                out.offset(i * so[0] + j * so[1]).write(T::default());
+                let mut sum = T::default();
+                for l in 0..if tiny { k as isize } else { 0 } {
+                    let x = *a.offset(i * sa[0] + l * sa[1]);
+                    sum = sum.add(x.multiply(*b.offset(l * sb[0] + j * sb[1])));
+                }
+                out.offset(i * so[0] + j * so[1]).write(sum);
             }
+        }
+        if tiny {
+            return;
         }
         let shape = [m, k, n];
         let a = (a, &[sa[0], sa[1], 0][..]);

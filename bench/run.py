@@ -4,6 +4,7 @@
     python bench/run.py sum mean
 """
 
+import os
 import pathlib
 import platform
 import sys
@@ -40,6 +41,10 @@ def show(label, numpy_time, rumpy_time):
     print(f"{label:34}{numpy_time * scale:10.1f}{rumpy_time * scale:10.1f} {unit}{numpy_time / rumpy_time:8.2f}x{flag}")
 
 
+def lib(a):
+    return rumpy if type(a) is rumpy.Array else numpy
+
+
 def cpu():
     try:
         return next(line.split(": ")[1].strip() for line in open("/proc/cpuinfo") if line.startswith("model name"))
@@ -49,7 +54,7 @@ def cpu():
 
 def main():
     blas = numpy.show_config("dicts")["Build Dependencies"]["blas"]
-    print(f"{cpu()}, Python {platform.python_version()}, NumPy {numpy.__version__}, {blas['name']} {blas['version']}\n")
+    print(f"{cpu()}, {os.cpu_count()} threads (rumpy uses one), Python {platform.python_version()}, NumPy {numpy.__version__}, {blas['name']} {blas['version']}\n")
     print(f"{'ported: NumPy time / rumpy time':34}" + "".join(f"{size:>12,}" for size in SIZES))
     rng = numpy.random.default_rng(0)
     slow = total = 0
@@ -59,10 +64,19 @@ def main():
         cases.append((f"a.{name}(axis=0)", (lambda a, m=name: getattr(a, m)(axis=0), 2, "dfl", 0)))
         cases.append((f"a.{name}(axis=1)", (lambda a, m=name: getattr(a, m)(axis=1), 2, "dfl", 0)))
     cases.append(("np.sum(a)", (lambda a: numpy.sum(a), 1, "dfl", 0)))
-    cases.append(("np.where(c, a, b)", (lambda c, a, b: (rumpy if type(a) is rumpy.Array else numpy).where(c, a, b), 3, "dfl", 0)))
+    cases.append(("np.where(c, a, b)", (lambda c, a, b: lib(a).where(c, a, b), 3, "dfl", 0)))
     cases.append(("np.clip(a, 0.2, 0.7)", (lambda a: numpy.clip(a, 0.2, 0.7), 1, "df", 0)))
     cases.append(("np.clip(a, 2, 5)", (lambda a: numpy.clip(a, 2, 5), 1, "l", 0)))
     cases.append(("a.clip(0.2, 0.7)", (lambda a: a.clip(0.2, 0.7), 1, "df", 0)))
+    for name, f, count in [
+        ("a @ b", lambda a, b: a @ b, 2),
+        ("a @ v", lambda a, b: a @ b[0], 2),
+        ("np.dot(v, v)", lambda a: lib(a).dot(a, a), 1),
+        ("np.linalg.norm(v)", lambda a: lib(a).linalg.norm(a), 1),
+    ]:
+        cases.append((name, (f, count, "dfl" if "@" not in name else "df", 0)))
+    cases.append(("np.cross(a, b)", (lambda a, b: lib(a).cross(a, b), 2, "dfl", 0)))
+    cases.append(("stack of 4x4 @", (lambda a: a @ a, 1, "dfl", 0)))
     wanted = sys.argv[1:]
     for name, (f, count, dtypes, _) in cases:
         if wanted and not any(w in name for w in wanted):
@@ -77,9 +91,13 @@ def main():
                 # Within the domain of every function; 1 to 6 for integers.
                 values = [rng.random(size) * 0.9 + 0.05 if dtype in "df" else rng.integers(1, 7, size) for _ in range(count)]
                 args = [v.astype(dtype) for v in values]
-                if "axis" in name:  # a square matrix
+                if "axis" in name or name.startswith("a @"):  # square matrices
                     side = max(2, int(size**0.5))
-                    args = [numpy.resize(args[0], (side, side))]
+                    args = [numpy.resize(a, (side, side)) for a in args]
+                if "cross" in name:
+                    args = [numpy.resize(a, (max(1, size // 3), 3)) for a in args]
+                if "stack" in name:
+                    args = [numpy.resize(args[0], (max(1, size // 16), 4, 4))]
                 if "where" in name:
                     args[0] = args[1] > args[2]
                 if name == "arccosh":
@@ -98,7 +116,6 @@ def main():
         "np.array([1, 2, 3])": lambda np, a: np.array([1, 2, 3]),
         "a[0]": lambda np, a: a[0],
         "a[1:]": lambda np, a: a[1:],
-        "np.linalg.norm(a)": lambda np, a: np.linalg.norm(a),
         "np.concatenate((a, a))": lambda np, a: np.concatenate((a, a)),
     }
     for label, f in detour.items():
