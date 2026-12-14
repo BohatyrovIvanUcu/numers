@@ -165,9 +165,9 @@ dist(a, b, c)
 - Суми збігаються з NumPy до біта: ті самі блоки по 128 і 8 накопичувачів. `prod` веде один добуток через усі рядки, як NumPy, інакше переповнення траплялося б в іншому місці.
 - У Python `zeros empty reshape transpose a[1:]`, а також `arange linspace eye concatenate stack` досі робить NumPy. У Rust API вони свої: `ones full eye arange linspace`, `s![1..3, (.., -1)]`, `slice permute broadcast_to reshape assign concatenate stack`.
 - NumPy рахує: `out=`, `where=`, `initial=`, `dtype=`, порожні `max/mean/std`, 0-вимірні.
-- Швидкість (`python bench/run.py "a." where clip`): `a.sum()` тощо для 3 елементів у 2–7 разів швидші, `std`/`var` у понад 20; `where` у 1,5–24; `clip` нарівні.
-- **Повільніше за NumPy, оптимізуємо пізніше:** `max/min` для float на 100 тис. елементів у 2–3 рази, `argmax/argmin` у 1,2–3,3 рази.
-- Увесь бенчмарк: 518 із 1236 клітинок повільніші за NumPy більш ніж на 10%. Майже всі з етапу 1a.
+- Швидкість (`python bench/run.py "a." where clip`): `a.sum()` тощо для 3 елементів у 2–7 разів швидші (крім `argmax/argmin`), `mean` у 7–16, `std/var` у 14–33; `where` у 1,1–24; `clip` нарівні. `where` прискорює лише `rumpy.where`: чужий код із `numpy.where` лишається на NumPy.
+- **Повільніше за NumPy, оптимізуємо пізніше:** `max/min` для float на 100 тис. елементів у 2–3 рази, `argmax/argmin` до 3,3 раза, уздовж осі 1 і на малих.
+- Увесь бенчмарк: 518 із 1236 клітинок повільніші за NumPy більш ніж на 10%: 467 із 796 з етапу 1a (було 464), 51 із 440 нових.
 - Власні тести NumPy на 3.12–3.15: 29 відомих падінь, нових немає.
 - Miri для unsafe-коду ще не запускали: потрібен nightly.
 
