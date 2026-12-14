@@ -81,7 +81,7 @@ unsafe fn combine<const AVX2: bool, const L: usize, R: Copy>(
 /// `out = op(out, load(a, b))` for every element of `shape`. Strides count elements; those of `out`
 /// and `b` are 0 along the axes that disappear. `out` holds the start values.
 ///
-/// `L` is the number of lanes, see [`pairwise`]. Longer rows are summed in pieces of `chunk`.
+/// `L` is the number of lanes, see `pairwise`. Longer rows are summed in pieces of `chunk`.
 ///
 /// # Safety
 /// As for [`crate::raw::binary`], and `out` must be initialized.

@@ -19,7 +19,13 @@ pub enum Error {
     ShapeMismatch,
     /// The array has no such axis.
     AxisOutOfRange { axis: usize, ndim: usize },
-    /// An empty array has no largest or smallest element.
+    /// The axis has no such position.
+    IndexOutOfRange { index: isize, len: usize },
+    /// Not every axis is named exactly once.
+    NotAPermutation,
+    /// The step of a range is 0.
+    ZeroStep,
+    /// Extremes of an empty array, or a list without arrays.
     Empty,
     /// The data does not have as many elements as the shape needs.
     LengthMismatch { data: usize, shape: usize },
@@ -33,7 +39,12 @@ impl fmt::Display for Error {
             Error::AxisOutOfRange { axis, ndim } => {
                 write!(f, "axis {axis} of an array with {ndim} dimensions")
             }
-            Error::Empty => write!(f, "an empty array has no extremes"),
+            Error::IndexOutOfRange { index, len } => {
+                write!(f, "index {index} of an axis of length {len}")
+            }
+            Error::NotAPermutation => write!(f, "every axis must be named exactly once"),
+            Error::ZeroStep => write!(f, "the step must not be 0"),
+            Error::Empty => write!(f, "nothing is given"),
             Error::LengthMismatch { data, shape } => {
                 write!(f, "{data} elements given, the shape needs {shape}")
             }
@@ -109,7 +120,7 @@ impl Layout {
 }
 
 /// Number of elements in `shape`, or `None` if it overflows.
-fn count(shape: &[usize]) -> Option<usize> {
+pub(crate) fn count(shape: &[usize]) -> Option<usize> {
     shape.iter().try_fold(1usize, |n, &d| n.checked_mul(d))
 }
 
@@ -240,6 +251,12 @@ impl<T> AsView<T> for Array<T> {
 impl<T> AsView<T> for View<'_, T> {
     fn as_view(&self) -> View<'_, T> {
         View { ..*self }
+    }
+}
+
+impl<T, A: AsView<T>> AsView<T> for &A {
+    fn as_view(&self) -> View<'_, T> {
+        (**self).as_view()
     }
 }
 

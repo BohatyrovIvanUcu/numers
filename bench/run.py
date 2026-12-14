@@ -58,6 +58,11 @@ def main():
         cases.append((f"a.{name}()", (lambda a, m=name: getattr(a, m)(), 1, "dfl", 0)))
         cases.append((f"a.{name}(axis=0)", (lambda a, m=name: getattr(a, m)(axis=0), 2, "dfl", 0)))
         cases.append((f"a.{name}(axis=1)", (lambda a, m=name: getattr(a, m)(axis=1), 2, "dfl", 0)))
+    cases.append(("np.sum(a)", (lambda a: numpy.sum(a), 1, "dfl", 0)))
+    cases.append(("np.where(c, a, b)", (lambda c, a, b: (rumpy if type(a) is rumpy.Array else numpy).where(c, a, b), 3, "dfl", 0)))
+    cases.append(("np.clip(a, 0.2, 0.7)", (lambda a: numpy.clip(a, 0.2, 0.7), 1, "df", 0)))
+    cases.append(("np.clip(a, 2, 5)", (lambda a: numpy.clip(a, 2, 5), 1, "l", 0)))
+    cases.append(("a.clip(0.2, 0.7)", (lambda a: a.clip(0.2, 0.7), 1, "df", 0)))
     wanted = sys.argv[1:]
     for name, (f, count, dtypes, _) in cases:
         if wanted and not any(w in name for w in wanted):
@@ -75,6 +80,8 @@ def main():
                 if "axis" in name:  # a square matrix
                     side = max(2, int(size**0.5))
                     args = [numpy.resize(args[0], (side, side))]
+                if "where" in name:
+                    args[0] = args[1] > args[2]
                 if name == "arccosh":
                     args = [a + 1 for a in args]
                 with numpy.errstate(all="ignore"):
@@ -87,8 +94,6 @@ def main():
     print(f"\n{'not ported: cost of the detour':34}{'NumPy':>10}{'rumpy':>10}")
     detour = {
         "np.divmod(a, 2)": lambda np, a: np.divmod(a, 2),
-        "a.sum()": lambda np, a: a.sum(),
-        "np.sum(a)": lambda np, a: np.sum(a),
         "np.zeros(3)": lambda np, a: np.zeros(3),
         "np.array([1, 2, 3])": lambda np, a: np.array([1, 2, 3]),
         "a[0]": lambda np, a: a[0],

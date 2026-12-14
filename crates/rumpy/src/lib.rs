@@ -18,19 +18,25 @@
 //! - Functions of two arrays are free functions that return an [`Error`] if the shapes do not fit:
 //!   `maximum(&a, &b)?`, `less(&a, &b)?`, `floor_divide(&a, &b)?`.
 //! - `a.sum()`, `a.max()`, `a.mean()` etc. reduce the whole array, `a.sum_axis(0)?` one axis.
+//! - `Array::zeros(&[2, 3])?`, `ones`, `full`, `eye`, `arange` and `linspace` make arrays.
+//! - `a.slice(s![1..3, 0])?`, `t`, `permute` and `broadcast_to` give a [`View`] without copying;
+//!   `reshape`, `assign`, [`concatenate`] and [`stack`] work on arrays.
 //! - The operators `+ - * / % & | ^ - !` and `+=` etc. take arrays and scalars. They panic if the
 //!   shapes do not fit. `/` is only for floats; convert integers with `a.cast::<f64>()`.
 //!   A number on the left needs its type: `1.0_f64 - &a`.
 
 mod array;
+mod create;
 mod element;
 mod ops;
 mod reduce;
+mod shape;
 mod walk;
 
 pub use array::{Array, AsView, Error, MAX_NDIM, Result, View};
 pub use element::{Bits, Cast, Element, Float, Integer, Number, Reduce};
 pub use ops::*;
+pub use shape::{Slice, concatenate, stack};
 
 /// Support for the Python bindings. Not covered by semantic versioning.
 #[doc(hidden)]
