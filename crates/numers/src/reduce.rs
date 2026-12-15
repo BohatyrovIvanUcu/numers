@@ -2,7 +2,7 @@
 
 use crate::element::{Cast, Float, Reduce};
 use crate::walk::{Plan, simd, walk};
-use crate::{Array, Bits, Element, Error, MAX_NDIM, Number, Result, View};
+use crate::{Array, AsView, Bits, Element, Error, MAX_NDIM, Number, Result, View};
 
 /// Combines `get(from)` to `get(from + n - 1)`, for `n > 0`.
 ///
@@ -294,7 +294,7 @@ pub unsafe fn any<T: Reduce>(
 /// The larger of two elements, or the smaller one.
 ///
 /// `better` never sees NaN in a row of elements: checking for it once per piece is much faster.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Extreme {
     Largest,
     Smallest,
@@ -310,11 +310,29 @@ impl Extreme {
         }
     }
 
+    /// Non-NaN element wins; NaN only if both are NaN.
+    #[inline(always)]
+    fn f_pick<T: Reduce>(self, a: T, b: T) -> T {
+        match self {
+            Extreme::Largest => a.fmax(b),
+            Extreme::Smallest => a.fmin(b),
+        }
+    }
+
     /// The worst possible element, or infinity.
     pub fn start<T: Reduce>(self) -> T {
         match self {
             Extreme::Largest => T::LOWEST,
             Extreme::Smallest => T::HIGHEST,
+        }
+    }
+
+    /// Quiet NaN for float types, or [`Extreme::start`] for non-floats.
+    pub fn nan_start<T: Reduce>(self) -> T {
+        if T::FLOAT {
+            T::quiet_nan()
+        } else {
+            self.start()
         }
     }
 }
@@ -431,6 +449,52 @@ pub unsafe fn arg<T: Reduce>(
     out: (*mut usize, &[isize]),
     what: Extreme,
 ) {
+    unsafe {
+        arg_walk(shape, axis, a, out, |row, n, s| arg_run(row, n, s, what));
+    }
+}
+
+/// Writes the position of the first non-NaN extreme along `axis` to `out`. Returns `false` if any
+/// slice along `axis` contains only NaNs.
+///
+/// # Safety
+/// As for [`arg`].
+pub unsafe fn nan_arg<T: Reduce>(
+    shape: &[usize],
+    axis: usize,
+    a: (*const T, &[isize]),
+    out: (*mut usize, &[isize]),
+    what: Extreme,
+) -> bool {
+    if !T::FLOAT {
+        unsafe { arg(shape, axis, a, out, what) };
+        return true;
+    }
+    let mut all_valid = true;
+    unsafe {
+        arg_walk(shape, axis, a, out, |row, n, s| {
+            let (idx, valid) = if s == 1 {
+                let (_, idx, valid) = nan_extreme_of::<T>(n, |i| *row.add(i), what, true);
+                (idx, valid)
+            } else {
+                let (_, idx, valid) =
+                    nan_extreme_of::<T>(n, |i| *row.offset(i as isize * s), what, true);
+                (idx, valid)
+            };
+            all_valid &= valid;
+            idx
+        });
+    }
+    all_valid
+}
+
+unsafe fn arg_walk<T: Reduce>(
+    shape: &[usize],
+    axis: usize,
+    a: (*const T, &[isize]),
+    out: (*mut usize, &[isize]),
+    mut find: impl FnMut(*const T, usize, isize) -> usize,
+) {
     let mut outer = [1; MAX_NDIM];
     outer[..shape.len()].copy_from_slice(shape);
     outer[axis] = 1;
@@ -444,7 +508,7 @@ pub unsafe fn arg<T: Reduce>(
                 let o = out.0.offset(at[0] + i * step[0]);
                 o.write(simd(
                     #[inline(always)]
-                    || arg_run::<T>(row, n, s, what),
+                    || find(row, n, s),
                 ));
             }
         },
@@ -458,6 +522,100 @@ unsafe fn arg_run<T: Reduce>(a: *const T, n: usize, step: isize, what: Extreme) 
             extreme_of::<T>(n, |i| *a.add(i), what, true).1
         } else {
             extreme_of::<T>(n, |i| *a.offset(i as isize * step), what, true).1
+        }
+    }
+}
+
+/// The non-NaN extreme of a row of `n > 0` elements and the position of the first one.
+/// Returns `(_, 0, false)` if all elements are NaN.
+#[inline(always)]
+unsafe fn nan_extreme_of<T: Reduce>(
+    n: usize,
+    get: impl Fn(usize) -> T,
+    what: Extreme,
+    position: bool,
+) -> (T, usize, bool) {
+    if !T::FLOAT {
+        let (v, at) = unsafe { extreme_of::<T>(n, get, what, position) };
+        return (v, at, true);
+    }
+    const SIZE: usize = 1024;
+    let (mut best, mut piece) = (T::quiet_nan(), 0);
+    for from in (0..n).step_by(SIZE) {
+        let len = SIZE.min(n - from);
+        // SAFETY: `get` reads the array, which nothing writes.
+        let here = unsafe { combine::<16, T>(len, |i| get(from + i), &|a, b| what.f_pick(a, b)) };
+        if !here.is_nan()
+            && (best.is_nan()
+                || match what {
+                    Extreme::Largest => here > best,
+                    Extreme::Smallest => here < best,
+                })
+        {
+            (best, piece) = (here, from);
+        }
+    }
+    if best.is_nan() {
+        return (best, 0, false);
+    }
+    let mut at = piece;
+    while position && get(at) != best {
+        at += 1;
+    }
+    (best, at, true)
+}
+
+/// Like [`extreme`], ignoring NaNs. `out` holds [`Extreme::nan_start`].
+///
+/// # Safety
+/// As for [`extreme`].
+pub unsafe fn nan_extreme<T: Reduce>(
+    shape: &[usize],
+    a: (*const T, &[isize]),
+    out: (*mut T, &[isize]),
+    what: Extreme,
+) {
+    if !T::FLOAT {
+        return unsafe { extreme(shape, a, out, what) };
+    }
+    walk(shape, [out.1, a.1], |at, len, step| unsafe {
+        let (o, a) = (out.0.offset(at[0]), a.0.offset(at[1]));
+        simd(
+            #[inline(always)]
+            || nan_extreme_run::<T>(o, a, len, step, what),
+        )
+    });
+}
+
+#[inline(always)]
+unsafe fn nan_extreme_run<T: Reduce>(
+    o: *mut T,
+    a: *const T,
+    len: usize,
+    step: [isize; 2],
+    what: Extreme,
+) {
+    unsafe {
+        match step {
+            [0, 1] => {
+                let (x, _, _) = nan_extreme_of::<T>(len, |i| *a.add(i), what, false);
+                *o = what.f_pick(*o, x);
+            }
+            [0, s] => {
+                let (x, _, _) =
+                    nan_extreme_of::<T>(len, |i| *a.offset(i as isize * s), what, false);
+                *o = what.f_pick(*o, x);
+            }
+            [1, 1] => {
+                for i in 0..len {
+                    *o.add(i) = what.f_pick(*o.add(i), *a.add(i));
+                }
+            }
+            [so, sa] => {
+                for i in 0..len as isize {
+                    *o.offset(i * so) = what.f_pick(*o.offset(i * so), *a.offset(i * sa));
+                }
+            }
         }
     }
 }
@@ -634,6 +792,190 @@ impl<T: Reduce> View<'_, T> {
         let flat = Array::from_vec(flat, &[n]).expect("one axis");
         flat.view().positions(0, what).ok().map(only)
     }
+
+    fn nan_sums(&self, axis: Option<usize>) -> Result<Array<T::Sum>> {
+        if !T::FLOAT {
+            return self.sums(axis);
+        }
+        let zero = T::Sum::default();
+        self.fold::<8, _>(
+            axis,
+            zero,
+            |x: T| if x.is_nan() { zero } else { x.cast() },
+            T::Sum::add,
+        )
+    }
+
+    fn nan_products(&self, axis: Option<usize>) -> Result<Array<T::Sum>> {
+        if !T::FLOAT {
+            return self.products(axis);
+        }
+        self.fold::<1, _>(
+            axis,
+            T::ONE,
+            |x: T| if x.is_nan() { T::ONE } else { x.cast() },
+            T::Sum::multiply,
+        )
+    }
+
+    fn nan_extremes(&self, axis: Option<usize>, what: Extreme) -> Result<Array<T>> {
+        if !T::FLOAT {
+            return self.extremes(axis, what);
+        }
+        if self.count(axis) == 0 && axis.is_none_or(|axis| axis < self.shape().len()) {
+            return Err(Error::Empty);
+        }
+        let a = (self.ptr, self.layout.strides());
+        // SAFETY: `out` has the shape of the result, the strides of the lost axes are 0.
+        self.reduce(axis, what.nan_start(), |out, strides| unsafe {
+            nan_extreme(self.shape(), a, (out, strides), what)
+        })
+    }
+
+    fn nan_mean_parts(&self, axis: Option<usize>) -> Result<Array<(T::Mean, usize)>> {
+        self.fold::<8, _>(
+            axis,
+            (T::Mean::default(), 0usize),
+            |x: T| {
+                if T::FLOAT && x.is_nan() {
+                    (T::Mean::default(), 0)
+                } else {
+                    (x.cast(), 1)
+                }
+            },
+            |(s1, c1), (s2, c2)| (s1.add(s2), c1 + c2),
+        )
+    }
+
+    fn nan_means(&self, axis: Option<usize>) -> Result<Array<T::Mean>> {
+        if !T::FLOAT {
+            return self.means(axis);
+        }
+        let parts = self.nan_mean_parts(axis)?;
+        let data = parts
+            .as_slice()
+            .iter()
+            .map(|&(sum, count)| T::average(sum, count as f64))
+            .collect();
+        Array::from_vec(data, parts.shape())
+    }
+
+    fn nan_variances(&self, axis: Option<usize>, ddof: usize) -> Result<Array<T::Mean>> {
+        if !T::FLOAT {
+            return self.variances(axis, ddof);
+        }
+        let parts = self.nan_mean_parts(axis)?;
+        let means_data: Vec<T::Mean> = parts
+            .as_slice()
+            .iter()
+            .map(|&(sum, count)| T::average(sum, count as f64))
+            .collect();
+        let means = Array::from_vec(means_data, parts.shape())?;
+        let square = |x: T, mean: T::Mean| {
+            if x.is_nan() {
+                T::Mean::default()
+            } else {
+                let d = Cast::<T::Mean>::cast(x).subtract(mean);
+                d.multiply(d)
+            }
+        };
+        let a = (self.ptr, self.layout.strides());
+        // SAFETY: `out` and `means` have the shape of the result, the strides of the lost axes are 0.
+        let mut sum = self.reduce(axis, T::Mean::default(), |out, strides| unsafe {
+            let (mean, out) = ((means.view().ptr, strides), (out, strides));
+            fold::<8, _, _, _>(
+                self.shape(),
+                a,
+                mean,
+                out,
+                square,
+                T::Mean::add,
+                usize::MAX,
+                usize::MAX,
+            )
+        })?;
+        for (x, &(_, count)) in sum.as_mut_slice().iter_mut().zip(parts.as_slice()) {
+            *x = if count <= ddof {
+                T::Mean::from_f64(f64::NAN)
+            } else {
+                T::average(*x, (count - ddof) as f64)
+            };
+        }
+        Ok(sum)
+    }
+
+    fn nan_positions(&self, axis: usize, what: Extreme) -> Result<Array<usize>> {
+        if !T::FLOAT {
+            return self.positions(axis, what);
+        }
+        self.check_axis(axis)?;
+        if self.shape()[axis] == 0 {
+            return Err(Error::Empty);
+        }
+        let mut shape = self.shape().to_vec();
+        shape[axis] = 1;
+        let mut ok = true;
+        // SAFETY: `out` has one element along `axis`, which is not empty.
+        let out = unsafe {
+            Array::build(&shape, |out, strides| {
+                let a = (self.ptr, self.layout.strides());
+                ok = nan_arg(self.shape(), axis, a, (out, strides), what);
+            })
+        };
+        if !ok {
+            return Err(Error::Empty);
+        }
+        shape.remove(axis);
+        Array::from_vec(out.into_vec(), &shape)
+    }
+
+    fn nan_position(&self, what: Extreme) -> Option<usize> {
+        let flat = self.map(|x| x).into_vec(); // in row-major order
+        let n = flat.len();
+        let flat = Array::from_vec(flat, &[n]).expect("one axis");
+        flat.view().nan_positions(0, what).ok().map(only)
+    }
+}
+
+impl<T: Number + Reduce> View<'_, T> {
+    fn ptps(&self, axis: Option<usize>) -> Result<Array<T>> {
+        let mut max = self.extremes(axis, Extreme::Largest)?;
+        let min = self.extremes(axis, Extreme::Smallest)?;
+        for (hi, lo) in max.as_mut_slice().iter_mut().zip(min.as_slice()) {
+            *hi = hi.subtract(*lo);
+        }
+        Ok(max)
+    }
+
+    /// Peak-to-peak (`max - min`) over all elements. `None` if the array is empty.
+    ///
+    /// ```
+    /// # use numers::Array;
+    /// let a = Array::from_vec(vec![4_u8, 10, 2, 7], &[2, 2])?;
+    /// assert_eq!(a.ptp(), Some(8));
+    /// assert_eq!(a.ptp_axis(1)?.as_slice(), &[6, 5]);
+    /// # Ok::<(), numers::Error>(())
+    /// ```
+    pub fn ptp(&self) -> Option<T> {
+        self.ptps(None).ok().map(only)
+    }
+
+    /// Peak-to-peak (`max - min`) along an axis, which disappears.
+    pub fn ptp_axis(&self, axis: usize) -> Result<Array<T>> {
+        self.ptps(Some(axis))
+    }
+}
+
+impl<T: Number + Reduce> Array<T> {
+    /// Peak-to-peak (`max - min`) over all elements. `None` if the array is empty.
+    pub fn ptp(&self) -> Option<T> {
+        self.view().ptp()
+    }
+
+    /// Peak-to-peak (`max - min`) along an axis, which disappears.
+    pub fn ptp_axis(&self, axis: usize) -> Result<Array<T>> {
+        self.view().ptp_axis(axis)
+    }
 }
 
 fn only<T: Copy>(a: Array<T>) -> T {
@@ -756,4 +1098,170 @@ reductions! {
     fn argmin(self) -> Option<usize> { self.position(Extreme::Smallest) }
     /// The positions of the first smallest elements along an axis, which disappears.
     fn argmin_axis(self, axis: usize) -> Result<Array<usize>> { self.positions(axis, Extreme::Smallest) }
+    /// The sum, treating NaNs as zero.
+    ///
+    /// ```
+    /// # use numers::Array;
+    /// let a = Array::from_vec(vec![1.0, f64::NAN, 3.0], &[3])?;
+    /// assert_eq!(a.nansum(), 4.0);
+    /// assert_eq!(a.nanprod(), 3.0);
+    /// # Ok::<(), numers::Error>(())
+    /// ```
+    fn nansum(self) -> T::Sum { only(self.nan_sums(None).expect("no axis")) }
+    /// The sums along an axis, treating NaNs as zero. The axis disappears.
+    fn nansum_axis(self, axis: usize) -> Result<Array<T::Sum>> { self.nan_sums(Some(axis)) }
+    /// The product, treating NaNs as one.
+    fn nanprod(self) -> T::Sum { only(self.nan_products(None).expect("no axis")) }
+    /// The products along an axis, treating NaNs as one. The axis disappears.
+    fn nanprod_axis(self, axis: usize) -> Result<Array<T::Sum>> { self.nan_products(Some(axis)) }
+    /// The largest element, ignoring NaNs. `None` if the array is empty; NaN if all elements are NaN.
+    ///
+    /// ```
+    /// # use numers::Array;
+    /// let a = Array::from_vec(vec![f64::NAN, 7.0, 2.0, f64::NAN], &[4])?;
+    /// assert_eq!((a.nanmax(), a.nanmin(), a.nanargmax(), a.nanargmin()), (Some(7.0), Some(2.0), Some(1), Some(2)));
+    /// # Ok::<(), numers::Error>(())
+    /// ```
+    fn nanmax(self) -> Option<T> { self.nan_extremes(None, Extreme::Largest).ok().map(only) }
+    /// The largest non-NaN elements along an axis, which disappears.
+    fn nanmax_axis(self, axis: usize) -> Result<Array<T>> {
+        self.nan_extremes(Some(axis), Extreme::Largest)
+    }
+    /// The smallest element, ignoring NaNs. `None` if the array is empty; NaN if all elements are NaN.
+    fn nanmin(self) -> Option<T> { self.nan_extremes(None, Extreme::Smallest).ok().map(only) }
+    /// The smallest non-NaN elements along an axis, which disappears.
+    fn nanmin_axis(self, axis: usize) -> Result<Array<T>> {
+        self.nan_extremes(Some(axis), Extreme::Smallest)
+    }
+    /// The position of the first largest non-NaN element in row-major order. `None` if empty or all-NaN.
+    fn nanargmax(self) -> Option<usize> { self.nan_position(Extreme::Largest) }
+    /// The positions of the first largest non-NaN elements along an axis.
+    fn nanargmax_axis(self, axis: usize) -> Result<Array<usize>> {
+        self.nan_positions(axis, Extreme::Largest)
+    }
+    /// The position of the first smallest non-NaN element in row-major order. `None` if empty or all-NaN.
+    fn nanargmin(self) -> Option<usize> { self.nan_position(Extreme::Smallest) }
+    /// The positions of the first smallest non-NaN elements along an axis.
+    fn nanargmin_axis(self, axis: usize) -> Result<Array<usize>> {
+        self.nan_positions(axis, Extreme::Smallest)
+    }
+    /// The arithmetic mean, ignoring NaNs. NaN if empty or all-NaN.
+    ///
+    /// ```
+    /// # use numers::Array;
+    /// let a = Array::from_vec(vec![1.0, f64::NAN, 3.0], &[3])?;
+    /// assert_eq!((a.nanmean(), a.nanvar(0), a.nanstd(0)), (2.0, 1.0, 1.0));
+    /// # Ok::<(), numers::Error>(())
+    /// ```
+    fn nanmean(self) -> T::Mean { only(self.nan_means(None).expect("no axis")) }
+    /// The arithmetic means along an axis, ignoring NaNs.
+    fn nanmean_axis(self, axis: usize) -> Result<Array<T::Mean>> { self.nan_means(Some(axis)) }
+    /// The variance, ignoring NaNs. Divided by `valid_count - ddof`.
+    fn nanvar(self, ddof: usize) -> T::Mean { only(self.nan_variances(None, ddof).expect("no axis")) }
+    /// The variances along an axis, ignoring NaNs.
+    fn nanvar_axis(self, axis: usize, ddof: usize) -> Result<Array<T::Mean>> {
+        self.nan_variances(Some(axis), ddof)
+    }
+    /// The standard deviation, ignoring NaNs.
+    fn nanstd(self, ddof: usize) -> T::Mean { self.nanvar(ddof).sqrt() }
+    /// The standard deviations along an axis, ignoring NaNs.
+    fn nanstd_axis(self, axis: usize, ddof: usize) -> Result<Array<T::Mean>> {
+        Ok(self.nanvar_axis(axis, ddof)?.sqrt())
+    }
+    /// The arithmetic mean (unweighted average), matching [`Self::mean`].
+    fn average(self) -> T::Mean { self.mean() }
+    /// The arithmetic means along an axis (unweighted average).
+    fn average_axis(self, axis: usize) -> Result<Array<T::Mean>> { self.mean_axis(axis) }
+}
+
+/// The weighted average of `a` and the sum of the weights, over all elements or along `axis`.
+///
+/// When `weights` is `None`, every element has weight `1.0`.
+/// If `weights` is 1-D while `a` has more dimensions, `axis` must be `Some(ax)` with
+/// `weights.len() == a.shape()[ax]`.
+/// Returns [`Error::Empty`] if the array is empty or any weight sum is zero.
+///
+/// ```
+/// # use numers::{Array, average};
+/// let a = Array::from_vec(vec![1.0, 2.0, 3.0, 4.0], &[2, 2])?;
+/// let w = Array::from_vec(vec![1.0, 3.0], &[2])?;
+/// let (avg, sum) = average(&a, Some(&w), Some(1))?;
+/// assert_eq!(avg.as_slice(), &[1.75, 3.75]);
+/// assert_eq!(sum.as_slice(), &[4.0, 4.0]);
+/// # Ok::<(), numers::Error>(())
+/// ```
+pub fn average<T: Reduce, W: Reduce>(
+    a: &impl AsView<T>,
+    weights: Option<&impl AsView<W>>,
+    axis: Option<usize>,
+) -> Result<(Array<f64>, Array<f64>)> {
+    let a = a.as_view();
+    if let Some(ax) = axis {
+        a.check_axis(ax)?;
+    }
+    let count = a.count(axis);
+    if count == 0 {
+        return Err(Error::Empty);
+    }
+    let Some(w) = weights else {
+        let mean = match axis {
+            Some(ax) => a.mean_axis(ax)?,
+            None => Array::from_vec(vec![a.mean()], &[])?,
+        };
+        let avg = mean.map(|x| x.cast());
+        let sum = Array::full(avg.shape(), count as f64)?;
+        return Ok((avg, sum));
+    };
+    let w = w.as_view();
+    let ndim = a.shape().len();
+    let mut w_strides = [0isize; MAX_NDIM];
+    if w.shape() == a.shape() {
+        w_strides[..ndim].copy_from_slice(w.layout.strides());
+    } else if w.shape().len() == 1 {
+        let ax = match axis {
+            Some(ax) => ax,
+            None if ndim == 1 => 0,
+            None => return Err(Error::ShapeMismatch),
+        };
+        if w.shape()[0] != a.shape()[ax] {
+            return Err(Error::ShapeMismatch);
+        }
+        w_strides[ax] = w.layout.strides()[0];
+    } else {
+        return Err(Error::ShapeMismatch);
+    }
+    let w_strides = &w_strides[..ndim];
+    let a_strides = a.layout.strides();
+    let zeros = [0isize; MAX_NDIM];
+    let mut num = a.reduce(axis, 0.0_f64, |out, strides| unsafe {
+        fold::<8, T, W, f64>(
+            a.shape(),
+            (a.ptr, a_strides),
+            (w.ptr, w_strides),
+            (out, strides),
+            |x, y| Cast::<f64>::cast(x) * Cast::<f64>::cast(y),
+            |x, y| x + y,
+            usize::MAX,
+            NUMPY_BUFFER,
+        )
+    })?;
+    let den = a.reduce(axis, 0.0_f64, |out, strides| unsafe {
+        fold::<8, W, (), f64>(
+            a.shape(),
+            (w.ptr, w_strides),
+            (&(), &zeros[..ndim]),
+            (out, strides),
+            |y, _| Cast::<f64>::cast(y),
+            |x, y| x + y,
+            usize::MAX,
+            NUMPY_BUFFER,
+        )
+    })?;
+    if den.as_slice().contains(&0.0) {
+        return Err(Error::Empty);
+    }
+    for (n, &d) in num.as_mut_slice().iter_mut().zip(den.as_slice()) {
+        *n /= d;
+    }
+    Ok((num, den))
 }

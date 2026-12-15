@@ -102,11 +102,11 @@ const METHODS: [Method; 11] = [
 #[derive(Clone, Copy)]
 pub struct Params {
     /// Null means all axes.
-    axis: *mut PyObject,
+    pub axis: *mut PyObject,
     /// Null means the usual one.
-    dtype: *mut PyObject,
-    keepdims: bool,
-    ddof: i64,
+    pub dtype: *mut PyObject,
+    pub keepdims: bool,
+    pub ddof: i64,
 }
 
 impl Params {
@@ -196,7 +196,7 @@ pub unsafe fn integer(x: *mut PyObject) -> Option<i64> {
 }
 
 /// Which axes disappear. `None` also for mistakes, NumPy explains them best.
-unsafe fn lost_axes(axis: *mut PyObject, ndim: usize) -> Option<[bool; MAX_NDIM]> {
+pub(crate) unsafe fn lost_axes(axis: *mut PyObject, ndim: usize) -> Option<[bool; MAX_NDIM]> {
     unsafe {
         if axis.is_null() {
             return Some([true; MAX_NDIM]);

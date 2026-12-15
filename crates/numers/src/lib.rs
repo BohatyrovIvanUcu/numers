@@ -54,6 +54,7 @@ pub use element::{Bits, Cast, Element, Float, Integer, Number, Reduce};
 pub use index::bincount;
 pub use linalg::{cross, matmul, outer, vdot};
 pub use ops::*;
+pub use reduce::average;
 pub use shape::{Slice, concatenate, stack};
 pub use sort::{Side, Unique};
 
@@ -65,10 +66,11 @@ pub mod raw {
     pub use crate::index::{compress, histogram, nonzero, take};
     pub use crate::linalg::{cross_raw, matmul_raw};
     pub use crate::ops::unwrap_rows;
-    pub use crate::reduce::{Extreme, NUMPY_BUFFER, any, arg, extreme, fold};
+    pub use crate::reduce::{Extreme, NUMPY_BUFFER, any, arg, extreme, fold, nan_arg, nan_extreme};
     pub use crate::sort::{
-        accumulate, argpartition_rows, argsort_rows, distinct, distinct_all, distinct_counts, lerp,
-        partition_rows, quantile_at, quantile_rows, rows, search, sort_rows,
+        accumulate, accumulate_initial, argpartition_rows, argsort_rows, distinct, distinct_all,
+        distinct_counts, lerp, nan_accumulate, nan_quantile_rows, partition_rows, quantile_at,
+        quantile_rows, rows, search, sort_rows,
     };
     pub use crate::walk::{
         axis_order, binary, binary2, broadcast_shape, broadcast_strides, ternary, unary, unary2,

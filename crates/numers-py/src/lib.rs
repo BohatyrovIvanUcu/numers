@@ -6,6 +6,7 @@ mod function;
 mod index;
 mod linalg;
 mod math_fn;
+mod nan_fn;
 mod operand;
 mod ops;
 mod reduce;

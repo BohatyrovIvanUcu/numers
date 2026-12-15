@@ -130,6 +130,16 @@ pub trait Reduce: Element + Cast<Self::Sum> + Cast<Self::Mean> + Cast<f64> {
     fn rank(self) -> Self::Mask {
         self.key()
     }
+    /// Whether this element is NaN (always false for non-floats).
+    #[inline(always)]
+    fn is_nan(self) -> bool {
+        false
+    }
+    /// Quiet NaN for float types, `Self::default()` otherwise.
+    #[inline(always)]
+    fn quiet_nan() -> Self {
+        Self::default()
+    }
     /// No element is smaller.
     const LOWEST: Self;
     /// No element is larger.
@@ -207,6 +217,14 @@ macro_rules! reduce {
         #[inline(always)]
         fn rank(self) -> $mask {
             (if self.is_nan() { $t::NAN } else { self + 0.0 }).key()
+        }
+        #[inline(always)]
+        fn is_nan(self) -> bool {
+            <$t>::is_nan(self)
+        }
+        #[inline(always)]
+        fn quiet_nan() -> $t {
+            <$t>::NAN
         }
     };
 }

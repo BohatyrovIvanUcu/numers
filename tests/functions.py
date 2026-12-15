@@ -107,7 +107,11 @@ def status():
               *SORTING, *(f"ndarray.{n}" for n in SORTING if hasattr(numpy.ndarray, n)), "ndarray.__getitem__", "ndarray.__setitem__",
               "ldexp", "divmod", "frexp", "modf", "round", "around", "ndarray.round",
               "isposinf", "isneginf", "nan_to_num", "isclose", "allclose", "array_equal", "array_equiv",
-              "sinc", "i0", "unwrap"}
+              "sinc", "i0", "unwrap",
+              "nansum", "nanprod", "nanmin", "nanmax", "nanargmin", "nanargmax",
+              "nanmean", "nanvar", "nanstd", "nancumsum", "nancumprod",
+              "nanmedian", "nanpercentile", "nanquantile", "ptp", "average",
+              "cumulative_sum", "cumulative_prod"}
 
     def kind(name):
         if name in PORTED or name in others or ("." not in name and getattr(numpy, name) in rust):

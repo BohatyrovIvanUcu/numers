@@ -12,7 +12,7 @@ use crate::array::{Types, adopt_all, types};
 use crate::linalg::{Product, cross, outer, product, product_into, via_method};
 use crate::reduce::{norm, replace};
 use crate::select;
-use crate::{decompose, index, math_fn, sort};
+use crate::{decompose, index, math_fn, nan_fn, sort};
 
 /// Calls a NumPy function and turns the new arrays it returns into `Array`s.
 #[pyclass(frozen, dict, weakref, module = "numers")]
@@ -129,6 +129,24 @@ const PORTED: &[(&str, &str, Rust)] = &[
     ("numpy", "sinc", math_fn::sinc),
     ("numpy", "i0", math_fn::i0),
     ("numpy", "unwrap", math_fn::unwrap),
+    ("numpy", "nansum", nan_fn::nansum),
+    ("numpy", "nanprod", nan_fn::nanprod),
+    ("numpy", "nanmin", nan_fn::nanmin),
+    ("numpy", "nanmax", nan_fn::nanmax),
+    ("numpy", "nanargmin", nan_fn::nanargmin),
+    ("numpy", "nanargmax", nan_fn::nanargmax),
+    ("numpy", "nanmean", nan_fn::nanmean),
+    ("numpy", "nanvar", nan_fn::nanvar),
+    ("numpy", "nanstd", nan_fn::nanstd),
+    ("numpy", "nancumsum", nan_fn::nancumsum),
+    ("numpy", "nancumprod", nan_fn::nancumprod),
+    ("numpy", "nanmedian", nan_fn::nanmedian),
+    ("numpy", "nanpercentile", nan_fn::nanpercentile),
+    ("numpy", "nanquantile", nan_fn::nanquantile),
+    ("numpy", "ptp", nan_fn::ptp),
+    ("numpy", "average", nan_fn::average),
+    ("numpy", "cumulative_sum", nan_fn::cumulative_sum),
+    ("numpy", "cumulative_prod", nan_fn::cumulative_prod),
 ];
 
 /// Methods with the same parameters as the function, and `sort` and `partition`, which work in
