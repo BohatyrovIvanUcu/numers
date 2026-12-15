@@ -1,7 +1,7 @@
 //! Sums, extremes and averages of an array or along one of its axes.
 
 use crate::element::{Cast, Float, Reduce};
-use crate::walk::{simd, walk};
+use crate::walk::{Plan, simd, walk};
 use crate::{Array, Bits, Element, Error, MAX_NDIM, Number, Result, View};
 
 /// Combines `get(from)` to `get(from + n - 1)`, for `n > 0`.
@@ -111,8 +111,13 @@ unsafe fn combine<const L: usize, R: Copy>(
 ///
 /// `L` is the number of lanes, see `pairwise`. Longer rows are summed in pieces of `chunk`.
 ///
+/// A whole array that is not one run of elements goes into one result in pieces of `buffer`
+/// elements, in the order of the walk, as NumPy does with its buffer: 8192 for `np.sum`, all of
+/// them for a sum over a temporary array, such as the squares in `np.var`.
+///
 /// # Safety
 /// As for [`crate::raw::binary`], and `out` must be initialized.
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn fold<const L: usize, A: Copy, B: Copy, R: Copy>(
     shape: &[usize],
     a: (*const A, &[isize]),
@@ -121,7 +126,14 @@ pub unsafe fn fold<const L: usize, A: Copy, B: Copy, R: Copy>(
     load: impl Fn(A, B) -> R,
     op: impl Fn(R, R) -> R,
     chunk: usize,
+    buffer: usize,
 ) {
+    if L > 1 && out.1.iter().all(|&s| s == 0) {
+        let plan = Plan::new(shape, [a.1, b.1]);
+        if let Some(plan) = plan.filter(|p| p.inner > 0) {
+            return unsafe { buffered::<L, A, B, R>(&plan, a.0, b.0, out.0, load, op, buffer) };
+        }
+    }
     walk(shape, [out.1, a.1, b.1], |at, len, step| unsafe {
         let p = (out.0.offset(at[0]), a.0.offset(at[1]), b.0.offset(at[2]));
         simd(
@@ -129,6 +141,62 @@ pub unsafe fn fold<const L: usize, A: Copy, B: Copy, R: Copy>(
             || fold_run::<L, A, B, R>(p, len, step, &load, &op, chunk),
         )
     });
+}
+
+/// The size of NumPy's buffer, in elements: `np.getbufsize()`.
+pub const NUMPY_BUFFER: usize = 8192;
+
+/// A whole array into one result, when it is not one run of elements: as NumPy, which copies
+/// pieces of `buffer` elements to a buffer, sums each pairwise and adds them up one after another.
+/// The pieces are summed on several threads.
+///
+/// # Safety
+/// As for [`fold`].
+unsafe fn buffered<const L: usize, A: Copy, B: Copy, R: Copy>(
+    plan: &Plan<2>,
+    a: *const A,
+    b: *const B,
+    out: *mut R,
+    load: impl Fn(A, B) -> R,
+    op: impl Fn(R, R) -> R,
+    buffer: usize,
+) {
+    let n = plan.len();
+    // NumPy fills its buffer with whole rows when they fit.
+    let row = plan.dims[plan.inner];
+    let buffer = if row <= buffer {
+        buffer - buffer % row
+    } else {
+        buffer
+    };
+    let piece_len = buffer.clamp(1, n);
+    let count = n.div_ceil(piece_len);
+    let mut sums: Vec<R> = Vec::with_capacity(count);
+    let slots = sums.as_mut_ptr() as usize; // an address, so that threads may share it
+    let sum = |piece: usize| {
+        let mut buffer = Vec::with_capacity(piece_len);
+        let to = n.min((piece + 1) * piece_len);
+        plan.range(piece * piece_len, to, |at, len, step| unsafe {
+            for i in 0..len as isize {
+                buffer.push(load(
+                    *a.offset(at[0] + i * step[0]),
+                    *b.offset(at[1] + i * step[1]),
+                ));
+            }
+        });
+        // SAFETY: the buffer is this thread's own.
+        unsafe { combine::<L, R>(buffer.len(), |i| buffer[i], &op) }
+    };
+    // SAFETY: every piece writes its own slot; the array is only read.
+    unsafe {
+        crate::par::pieces(count, 8, |from, to| {
+            for piece in from..to {
+                (slots as *mut R).add(piece).write(sum(piece));
+            }
+        });
+        sums.set_len(count);
+        *out = sums.into_iter().fold(*out, &op);
+    }
 }
 
 #[inline(always)]
@@ -439,7 +507,16 @@ impl<T: Copy> View<'_, T> {
         // SAFETY: `out` has the shape of the result, the strides of the lost axes are 0.
         self.reduce(axis, start, |out, strides| unsafe {
             let out = (out, strides);
-            fold::<L, T, (), R>(self.shape(), a, b, out, |x, _| load(x), op, usize::MAX)
+            fold::<L, T, (), R>(
+                self.shape(),
+                a,
+                b,
+                out,
+                |x, _| load(x),
+                op,
+                usize::MAX,
+                NUMPY_BUFFER,
+            )
         })
     }
 
@@ -504,7 +581,17 @@ impl<T: Reduce> View<'_, T> {
         // SAFETY: `out` and `mean` have the shape of the result, the strides of the lost axes are 0.
         let mut sum = self.reduce(axis, T::Mean::default(), |out, strides| unsafe {
             let (mean, out) = ((mean.view().ptr, strides), (out, strides));
-            fold::<8, _, _, _>(self.shape(), a, mean, out, square, T::Mean::add, usize::MAX)
+            let all = usize::MAX; // NumPy sums the squares as a temporary array
+            fold::<8, _, _, _>(
+                self.shape(),
+                a,
+                mean,
+                out,
+                square,
+                T::Mean::add,
+                usize::MAX,
+                all,
+            )
         })?;
         let n = self.count(axis).saturating_sub(ddof) as f64;
         for x in sum.as_mut_slice() {

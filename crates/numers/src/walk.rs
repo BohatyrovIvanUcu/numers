@@ -120,15 +120,15 @@ pub(crate) unsafe fn walk_par<const N: usize>(
 
 /// The axes of a walk, outermost first: in the order that walks memory best, without those of
 /// length 1, and with neighbours that are contiguous in memory merged.
-struct Plan<const N: usize> {
-    dims: [usize; MAX_NDIM],
+pub(crate) struct Plan<const N: usize> {
+    pub(crate) dims: [usize; MAX_NDIM],
     steps: [[isize; N]; MAX_NDIM],
     /// The last axis, which runs are along.
-    inner: usize,
+    pub(crate) inner: usize,
 }
 
 impl<const N: usize> Plan<N> {
-    fn new(shape: &[usize], strides: [&[isize]; N]) -> Option<Self> {
+    pub(crate) fn new(shape: &[usize], strides: [&[isize]; N]) -> Option<Self> {
         if shape.contains(&0) {
             return None;
         }
@@ -161,12 +161,17 @@ impl<const N: usize> Plan<N> {
         Some(Plan { dims, steps, inner })
     }
 
-    fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.dims[..=self.inner].iter().product()
     }
 
     /// Calls `run` for the elements from number `from` to before `to`, in the order of the walk.
-    fn range(&self, from: usize, to: usize, mut run: impl FnMut([isize; N], usize, [isize; N])) {
+    pub(crate) fn range(
+        &self,
+        from: usize,
+        to: usize,
+        mut run: impl FnMut([isize; N], usize, [isize; N]),
+    ) {
         let (dims, steps, inner) = (&self.dims, &self.steps, self.inner);
         let mut index = [0usize; MAX_NDIM];
         let mut at = [0isize; N];

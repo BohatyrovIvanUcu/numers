@@ -182,6 +182,7 @@ unsafe fn count(py: Python<'_>, a: &Operand) -> usize {
                 |x, _| x.truthy() as usize,
                 |x, y| x + y,
                 usize::MAX,
+                usize::MAX,
             ))
         });
     }

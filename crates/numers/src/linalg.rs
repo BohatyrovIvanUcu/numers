@@ -70,9 +70,27 @@ unsafe fn product<T: Reduce>(
         let b = (b, &[0, sb[0], sb[1]][..]);
         let out = (out, &[so[0], 0, so[1]][..]);
         if T::FLOAT {
-            fold::<16, T, T, T>(shape.as_slice(), a, b, out, T::multiply, T::add, usize::MAX)
+            fold::<16, T, T, T>(
+                shape.as_slice(),
+                a,
+                b,
+                out,
+                T::multiply,
+                T::add,
+                usize::MAX,
+                usize::MAX,
+            )
         } else {
-            fold::<1, T, T, T>(shape.as_slice(), a, b, out, T::multiply, T::add, usize::MAX)
+            fold::<1, T, T, T>(
+                shape.as_slice(),
+                a,
+                b,
+                out,
+                T::multiply,
+                T::add,
+                usize::MAX,
+                usize::MAX,
+            )
         }
     }
 }
@@ -169,7 +187,7 @@ pub fn vdot<T: Reduce>(a: &impl AsView<T>, b: &impl AsView<T>) -> Result<T> {
     unsafe {
         let (shape, o) = (a.shape(), (&raw mut out, &zeros[..a.shape().len()]));
         let (a, b) = ((a.ptr, a.layout.strides()), (b.ptr, b.layout.strides()));
-        fold::<16, T, T, T>(shape, a, b, o, T::multiply, T::add, usize::MAX);
+        fold::<16, T, T, T>(shape, a, b, o, T::multiply, T::add, usize::MAX, usize::MAX);
     }
     Ok(out)
 }

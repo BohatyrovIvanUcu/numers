@@ -394,6 +394,7 @@ impl Call<'_> {
     ) {
         unsafe {
             self.each(out, |_| start);
+            let buffer = raw::NUMPY_BUFFER;
             let zeros = [0; MAX_NDIM];
             raw::fold::<L, T, (), R>(
                 self.shape,
@@ -403,6 +404,7 @@ impl Call<'_> {
                 |x, _| load(x),
                 op,
                 chunk,
+                buffer,
             )
         }
     }
@@ -455,6 +457,7 @@ unsafe fn run<T: Reduce>(what: Reduction, c: &Call) {
                     },
                     T::Mean::add,
                     ALL,
+                    ALL, // NumPy sums the squares as a temporary array
                 );
                 c.each(out, |x| {
                     let var = T::average(*x, c.n);

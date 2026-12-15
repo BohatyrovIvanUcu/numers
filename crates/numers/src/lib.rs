@@ -64,7 +64,7 @@ pub mod raw {
     pub use crate::element::RawBool;
     pub use crate::index::{compress, histogram, nonzero, take};
     pub use crate::linalg::{cross_raw, matmul_raw};
-    pub use crate::reduce::{Extreme, any, arg, extreme, fold};
+    pub use crate::reduce::{Extreme, NUMPY_BUFFER, any, arg, extreme, fold};
     pub use crate::sort::{
         accumulate, argpartition_rows, argsort_rows, distinct, distinct_all, distinct_counts, lerp,
         partition_rows, quantile_at, quantile_rows, rows, search, sort_rows,
