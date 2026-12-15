@@ -326,16 +326,17 @@ mod tests {
             fn fetestexcept(e: i32) -> i32;
         }
 
-        /// The floating point errors that the vector loop raises, as `FE_*` bits without inexact.
-        /// The errors `f` raises for `x`, in the vector part of the loop: short arrays only run
-        /// the scalar code after it.
+        /// The floating point errors, as `FE_*` bits without inexact, that `f` raises for `x` in
+        /// the middle of a long array and at its end: the first is in the vector part of the loop,
+        /// which even 64 elements may not reach, the second in the scalar code after it.
         fn errors<T: Copy + From<i8>>(f: impl Fn(T) -> T + Copy, x: T) -> i32 {
-            let mut a = [T::from(2); 64];
-            a[20] = x;
+            let mut a = [T::from(2); 1000];
+            a[500] = x;
+            a[999] = x;
             let mut o = a;
             unsafe {
                 feclearexcept(0x3d);
-                crate::walk::unary(&[64], (a.as_ptr(), &[1]), (o.as_mut_ptr(), &[1]), f);
+                crate::walk::unary(&[1000], (a.as_ptr(), &[1]), (o.as_mut_ptr(), &[1]), f);
                 fetestexcept(0x1d)
             }
         }

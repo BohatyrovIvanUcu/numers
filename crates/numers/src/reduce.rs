@@ -1,7 +1,7 @@
 //! Sums, extremes and averages of an array or along one of its axes.
 
 use crate::element::{Cast, Float, Reduce};
-use crate::walk::{has_avx2, walk};
+use crate::walk::{simd, walk};
 use crate::{Array, Bits, Element, Error, MAX_NDIM, Number, Result, View};
 
 /// Combines `get(from)` to `get(from + n - 1)`, for `n > 0`.
@@ -34,6 +34,11 @@ pairwise!(
     #[target_feature(enable = "avx2,fma")]
     pairwise_avx2
 );
+#[cfg(target_arch = "x86_64")]
+pairwise!(
+    #[target_feature(enable = "avx512f,avx512cd,avx512bw,avx512dq,avx512vl,avx2,fma")]
+    pairwise_avx512
+);
 
 #[inline(always)]
 fn block<const L: usize, R: Copy>(
@@ -64,16 +69,20 @@ fn block<const L: usize, R: Copy>(
     (from + even..from + n).fold(r[0], |r, i| op(r, get(i)))
 }
 
-/// `AVX2` may only be true if the processor has it.
+/// [`pairwise`] from the start, compiled for [`crate::walk::level`].
 #[inline(always)]
-unsafe fn combine<const AVX2: bool, const L: usize, R: Copy>(
+fn combine<const L: usize, R: Copy>(
     n: usize,
     get: impl Fn(usize) -> R,
     op: &impl Fn(R, R) -> R,
 ) -> R {
+    use crate::walk::{Level, level};
     #[cfg(target_arch = "x86_64")]
-    if AVX2 {
-        return unsafe { pairwise_avx2::<L, R>(0, n, &get, op) };
+    match level() {
+        // SAFETY: the processor has what the level needs.
+        Level::Avx512 => return unsafe { pairwise_avx512::<L, R>(0, n, &get, op) },
+        Level::Avx2 => return unsafe { pairwise_avx2::<L, R>(0, n, &get, op) },
+        Level::Generic => {}
     }
     pairwise::<L, R>(0, n, &get, op)
 }
@@ -94,33 +103,17 @@ pub unsafe fn fold<const L: usize, A: Copy, B: Copy, R: Copy>(
     op: impl Fn(R, R) -> R,
     chunk: usize,
 ) {
-    let avx2 = has_avx2();
     walk(shape, [out.1, a.1, b.1], |at, len, step| unsafe {
         let p = (out.0.offset(at[0]), a.0.offset(at[1]), b.0.offset(at[2]));
-        #[cfg(target_arch = "x86_64")]
-        if avx2 {
-            return fold_avx2::<L, A, B, R>(p, len, step, &load, &op, chunk);
-        }
-        let _ = avx2;
-        fold_run::<false, L, A, B, R>(p, len, step, &load, &op, chunk)
+        simd(
+            #[inline(always)]
+            || fold_run::<L, A, B, R>(p, len, step, &load, &op, chunk),
+        )
     });
 }
 
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2,fma")]
-unsafe fn fold_avx2<const L: usize, A: Copy, B: Copy, R: Copy>(
-    p: (*mut R, *const A, *const B),
-    len: usize,
-    step: [isize; 3],
-    load: &impl Fn(A, B) -> R,
-    op: &impl Fn(R, R) -> R,
-    chunk: usize,
-) {
-    unsafe { fold_run::<true, L, A, B, R>(p, len, step, load, op, chunk) }
-}
-
 #[inline(always)]
-unsafe fn fold_run<const AVX2: bool, const L: usize, A: Copy, B: Copy, R: Copy>(
+unsafe fn fold_run<const L: usize, A: Copy, B: Copy, R: Copy>(
     (o, a, b): (*mut R, *const A, *const B),
     len: usize,
     step: [isize; 3],
@@ -131,14 +124,11 @@ unsafe fn fold_run<const AVX2: bool, const L: usize, A: Copy, B: Copy, R: Copy>(
     unsafe {
         match step {
             [0, 1, 1] => {
-                *o = op(
-                    *o,
-                    combine::<AVX2, L, R>(len, |i| load(*a.add(i), *b.add(i)), op),
-                );
+                *o = op(*o, combine::<L, R>(len, |i| load(*a.add(i), *b.add(i)), op));
             }
             [0, sa, sb] if sb != 0 => {
                 let get = |i| load(*a.offset(i as isize * sa), *b.offset(i as isize * sb));
-                *o = op(*o, combine::<AVX2, L, R>(len, get, op));
+                *o = op(*o, combine::<L, R>(len, get, op));
             }
             [0, sa, _] => {
                 let b = *b;
@@ -155,9 +145,9 @@ unsafe fn fold_run<const AVX2: bool, const L: usize, A: Copy, B: Copy, R: Copy>(
                 for from in (0..len).step_by(chunk) {
                     let (a, n) = (a.offset(from as isize * sa), chunk.min(len - from));
                     let sum = if sa == 1 {
-                        combine::<AVX2, L, R>(n, |i| load(*a.add(i), b), op)
+                        combine::<L, R>(n, |i| load(*a.add(i), b), op)
                     } else {
-                        combine::<AVX2, L, R>(n, |i| load(*a.offset(i as isize * sa), b), op)
+                        combine::<L, R>(n, |i| load(*a.offset(i as isize * sa), b), op)
                     };
                     *o = op(*o, sum);
                 }
@@ -199,7 +189,6 @@ pub unsafe fn any<T: Reduce>(
     test: impl Fn(T) -> bool,
 ) -> bool {
     const PIECE: usize = 4096;
-    let avx2 = has_avx2();
     let or = T::Mask::bitwise_or;
     let mut found = false;
     walk(shape, [a.1], |at, len, [step]| unsafe {
@@ -208,12 +197,7 @@ pub unsafe fn any<T: Reduce>(
         while !found && from < len {
             let n = PIECE.min(len - from);
             let get = |i: usize| T::mask(test(*a.offset((from + i) as isize * step)));
-            let hits = if avx2 {
-                combine::<true, 1, _>(n, get, &or)
-            } else {
-                combine::<false, 1, _>(n, get, &or)
-            };
-            found = hits.truthy();
+            found = combine::<1, _>(n, get, &or).truthy();
             from += n;
         }
     });
@@ -251,7 +235,7 @@ impl Extreme {
 /// The extreme of a row of `n > 0` elements and the position of the first one. NaN wins.
 #[inline(always)]
 #[allow(clippy::eq_op)] // only NaN differs from itself
-unsafe fn extreme_of<const AVX2: bool, T: Reduce>(
+unsafe fn extreme_of<T: Reduce>(
     n: usize,
     get: impl Fn(usize) -> T,
     what: Extreme,
@@ -264,13 +248,10 @@ unsafe fn extreme_of<const AVX2: bool, T: Reduce>(
         let get = |i: usize| get(from + i);
         macro_rules! row {
             ($op:expr) => {
-                // SAFETY: the caller has checked the processor.
-                unsafe {
-                    if T::FLOAT {
-                        combine::<AVX2, 16, T>(len, get, &$op)
-                    } else {
-                        combine::<AVX2, 1, T>(len, get, &$op)
-                    }
+                if T::FLOAT {
+                    combine::<16, T>(len, get, &$op)
+                } else {
+                    combine::<1, T>(len, get, &$op)
                 }
             };
         }
@@ -280,8 +261,7 @@ unsafe fn extreme_of<const AVX2: bool, T: Reduce>(
         };
         if T::FLOAT {
             let nan = |i: usize| T::mask(get(i) != get(i));
-            // SAFETY: as above.
-            if unsafe { combine::<AVX2, 1, _>(len, nan, &T::Mask::bitwise_or) }.truthy() {
+            if combine::<1, _>(len, nan, &T::Mask::bitwise_or).truthy() {
                 let i = (0..len).position(|i| nan(i).truthy()).unwrap_or(0);
                 return (get(i), from + i);
             }
@@ -308,32 +288,17 @@ pub unsafe fn extreme<T: Reduce>(
     out: (*mut T, &[isize]),
     what: Extreme,
 ) {
-    let avx2 = has_avx2();
     walk(shape, [out.1, a.1], |at, len, step| unsafe {
         let (o, a) = (out.0.offset(at[0]), a.0.offset(at[1]));
-        #[cfg(target_arch = "x86_64")]
-        if avx2 {
-            return extreme_avx2(o, a, len, step, what);
-        }
-        let _ = avx2;
-        extreme_run::<false, T>(o, a, len, step, what)
+        simd(
+            #[inline(always)]
+            || extreme_run::<T>(o, a, len, step, what),
+        )
     });
 }
 
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2,fma")]
-unsafe fn extreme_avx2<T: Reduce>(
-    o: *mut T,
-    a: *const T,
-    len: usize,
-    step: [isize; 2],
-    what: Extreme,
-) {
-    unsafe { extreme_run::<true, T>(o, a, len, step, what) }
-}
-
 #[inline(always)]
-unsafe fn extreme_run<const AVX2: bool, T: Reduce>(
+unsafe fn extreme_run<T: Reduce>(
     o: *mut T,
     a: *const T,
     len: usize,
@@ -343,11 +308,11 @@ unsafe fn extreme_run<const AVX2: bool, T: Reduce>(
     unsafe {
         match step {
             [0, 1] => {
-                let (x, _) = extreme_of::<AVX2, T>(len, |i| *a.add(i), what, false);
+                let (x, _) = extreme_of::<T>(len, |i| *a.add(i), what, false);
                 *o = what.pick(*o, x);
             }
             [0, s] => {
-                let (x, _) = extreme_of::<AVX2, T>(len, |i| *a.offset(i as isize * s), what, false);
+                let (x, _) = extreme_of::<T>(len, |i| *a.offset(i as isize * s), what, false);
                 *o = what.pick(*o, x);
             }
             [1, 1] => {
@@ -375,7 +340,6 @@ pub unsafe fn arg<T: Reduce>(
     out: (*mut usize, &[isize]),
     what: Extreme,
 ) {
-    let avx2 = has_avx2();
     let mut outer = [1; MAX_NDIM];
     outer[..shape.len()].copy_from_slice(shape);
     outer[axis] = 1;
@@ -387,36 +351,22 @@ pub unsafe fn arg<T: Reduce>(
             for i in 0..len as isize {
                 let row = a.0.offset(at[1] + i * step[1]);
                 let o = out.0.offset(at[0] + i * step[0]);
-                #[cfg(target_arch = "x86_64")]
-                if avx2 {
-                    o.write(arg_avx2(row, n, s, what));
-                    continue;
-                }
-                let _ = avx2;
-                o.write(arg_run::<false, T>(row, n, s, what));
+                o.write(simd(
+                    #[inline(always)]
+                    || arg_run::<T>(row, n, s, what),
+                ));
             }
         },
     );
 }
 
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2,fma")]
-unsafe fn arg_avx2<T: Reduce>(a: *const T, n: usize, step: isize, what: Extreme) -> usize {
-    unsafe { arg_run::<true, T>(a, n, step, what) }
-}
-
 #[inline(always)]
-unsafe fn arg_run<const AVX2: bool, T: Reduce>(
-    a: *const T,
-    n: usize,
-    step: isize,
-    what: Extreme,
-) -> usize {
+unsafe fn arg_run<T: Reduce>(a: *const T, n: usize, step: isize, what: Extreme) -> usize {
     unsafe {
         if step == 1 {
-            extreme_of::<AVX2, T>(n, |i| *a.add(i), what, true).1
+            extreme_of::<T>(n, |i| *a.add(i), what, true).1
         } else {
-            extreme_of::<AVX2, T>(n, |i| *a.offset(i as isize * step), what, true).1
+            extreme_of::<T>(n, |i| *a.offset(i as isize * step), what, true).1
         }
     }
 }

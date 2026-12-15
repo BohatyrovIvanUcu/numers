@@ -50,7 +50,7 @@ def ulps(a, b):
 warned, worst = 0, 0
 for dt in "df":
     for x in specials:
-        for n in (1, 5, 17):
+        for n in (1, 5, 17, 1000):
             with numpy.errstate(all="ignore"):
                 a = numpy.full(n, 2.0, dt)
                 a[n // 2] = x

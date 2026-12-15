@@ -178,14 +178,76 @@ pub(crate) fn lines<const N: usize>(
     }
 }
 
-/// Whether to take the loops that are compiled for AVX2 and FMA. They give the same results, only
+/// The vector instructions the loops are compiled for. Every level gives the same results, only
 /// faster: the compiler never fuses `a * b + c` by itself, only `mul_add` does.
-pub(crate) fn has_avx2() -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Level {
+    Generic,
+    /// AVX2 and FMA, x86-64-v3.
+    Avx2,
+    /// AVX-512 F, CD, BW, DQ and VL on top, x86-64-v4.
+    Avx512,
+}
+
+/// The best level the processor has, or a lower one that `NUMERS_CPU` (`generic`, `avx2`) asks
+/// for, to test the others.
+pub(crate) fn level() -> Level {
+    static LEVEL: std::sync::OnceLock<Level> = std::sync::OnceLock::new();
+    *LEVEL.get_or_init(|| {
+        let cap = match std::env::var("NUMERS_CPU").as_deref() {
+            Ok("generic") => Level::Generic,
+            Ok("avx2") => Level::Avx2,
+            _ => Level::Avx512,
+        };
+        #[cfg(target_arch = "x86_64")]
+        {
+            use std::arch::is_x86_feature_detected as has;
+            let avx2 = has!("avx2") && has!("fma");
+            let avx512 = avx2
+                && has!("avx512f")
+                && has!("avx512cd")
+                && has!("avx512bw")
+                && has!("avx512dq")
+                && has!("avx512vl");
+            let best = match (avx512, avx2) {
+                (true, _) => Level::Avx512,
+                (_, true) => Level::Avx2,
+                _ => Level::Generic,
+            };
+            return best.min(cap);
+        }
+        #[allow(unreachable_code)]
+        {
+            let _ = cap;
+            Level::Generic
+        }
+    })
+}
+
+/// Runs `f`, compiled for [`level`]. `f` must be `#[inline(always)]`, so that it becomes part of
+/// the function with the target features.
+#[inline(always)]
+pub(crate) fn simd<R>(f: impl FnOnce() -> R) -> R {
     #[cfg(target_arch = "x86_64")]
-    return std::arch::is_x86_feature_detected!("avx2")
-        && std::arch::is_x86_feature_detected!("fma");
-    #[cfg(not(target_arch = "x86_64"))]
-    false
+    match level() {
+        // SAFETY: the processor has what the level needs.
+        Level::Avx512 => return unsafe { avx512(f) },
+        Level::Avx2 => return unsafe { avx2(f) },
+        Level::Generic => {}
+    }
+    f()
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn avx2<R>(f: impl FnOnce() -> R) -> R {
+    f()
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f,avx512cd,avx512bw,avx512dq,avx512vl,avx2,fma")]
+unsafe fn avx512<R>(f: impl FnOnce() -> R) -> R {
+    f()
 }
 
 /// Writes `f(a)` to `out` for every element. Strides count elements.
@@ -201,28 +263,13 @@ pub unsafe fn unary<A: Copy, O>(
     out: (*mut O, &[isize]),
     f: impl Fn(A) -> O,
 ) {
-    let avx2 = has_avx2();
     walk(shape, [out.1, a.1], |at, len, step| unsafe {
         let (o, a) = (out.0.offset(at[0]), a.0.offset(at[1]));
-        #[cfg(target_arch = "x86_64")]
-        if avx2 {
-            return unary_avx2(o, a, len, step, &f);
-        }
-        let _ = avx2;
-        unary_run(o, a, len, step, &f)
+        simd(
+            #[inline(always)]
+            || unary_run(o, a, len, step, &f),
+        )
     });
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2,fma")]
-unsafe fn unary_avx2<A: Copy, O>(
-    o: *mut O,
-    a: *const A,
-    len: usize,
-    step: [isize; 2],
-    f: &impl Fn(A) -> O,
-) {
-    unsafe { unary_run(o, a, len, step, f) }
 }
 
 #[inline(always)]
@@ -268,29 +315,13 @@ pub unsafe fn binary<A: Copy, B: Copy, O>(
     out: (*mut O, &[isize]),
     f: impl Fn(A, B) -> O,
 ) {
-    let avx2 = has_avx2();
     walk(shape, [out.1, a.1, b.1], |at, len, step| unsafe {
         let (o, a, b) = (out.0.offset(at[0]), a.0.offset(at[1]), b.0.offset(at[2]));
-        #[cfg(target_arch = "x86_64")]
-        if avx2 {
-            return binary_avx2(o, a, b, len, step, &f);
-        }
-        let _ = avx2;
-        binary_run(o, a, b, len, step, &f)
+        simd(
+            #[inline(always)]
+            || binary_run(o, a, b, len, step, &f),
+        )
     });
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2,fma")]
-unsafe fn binary_avx2<A: Copy, B: Copy, O>(
-    o: *mut O,
-    a: *const A,
-    b: *const B,
-    len: usize,
-    step: [isize; 3],
-    f: &impl Fn(A, B) -> O,
-) {
-    unsafe { binary_run(o, a, b, len, step, f) }
 }
 
 #[inline(always)]
@@ -357,29 +388,14 @@ pub unsafe fn ternary<A: Copy, B: Copy, C: Copy, O>(
     out: (*mut O, &[isize]),
     f: impl Fn(A, B, C) -> O,
 ) {
-    let avx2 = has_avx2();
     walk(shape, [out.1, a.1, b.1, c.1], |at, len, step| unsafe {
         let inputs = (a.0.offset(at[1]), b.0.offset(at[2]), c.0.offset(at[3]));
         let o = out.0.offset(at[0]);
-        #[cfg(target_arch = "x86_64")]
-        if avx2 {
-            return ternary_avx2(o, inputs, len, step, &f);
-        }
-        let _ = avx2;
-        ternary_run(o, inputs, len, step, &f)
+        simd(
+            #[inline(always)]
+            || ternary_run(o, inputs, len, step, &f),
+        )
     });
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2,fma")]
-unsafe fn ternary_avx2<A: Copy, B: Copy, C: Copy, O>(
-    o: *mut O,
-    inputs: (*const A, *const B, *const C),
-    len: usize,
-    step: [isize; 4],
-    f: &impl Fn(A, B, C) -> O,
-) {
-    unsafe { ternary_run(o, inputs, len, step, f) }
 }
 
 #[inline(always)]

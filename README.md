@@ -14,7 +14,7 @@
   <a href="https://github.com/partum55/numers/actions/workflows/ci.yml"><img src="https://github.com/partum55/numers/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/python-3.12%E2%80%933.15-3776ab" alt="Python 3.12 to 3.15">
   <img src="https://img.shields.io/badge/numpy-2.x-013243" alt="NumPy 2">
-  <img src="https://img.shields.io/badge/rust-1.88%2B-b7410e" alt="Rust 1.88+">
+  <img src="https://img.shields.io/badge/rust-1.89%2B-b7410e" alt="Rust 1.89+">
   <img src="https://img.shields.io/badge/status-alpha-orange" alt="Early alpha">
   <a href="https://github.com/partum55/numers/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
@@ -80,7 +80,7 @@ uv add numers
 ```
 
 Wheels are built for Linux (x86_64, aarch64), Windows (x64) and macOS (Intel, Apple silicon). Elsewhere
-pip builds from source, which needs Rust 1.88+. For Rust: `cargo add numers`.
+pip builds from source, which needs Rust 1.89+. For Rust: `cargo add numers`.
 
 ## Rust
 

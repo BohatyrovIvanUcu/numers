@@ -41,12 +41,15 @@ jobs:
         run: cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
         run: cargo test -p numers --release
+      - name: Tests of the loops for older processors
+        if: runner.os == 'Linux'
+        run: NUMERS_CPU=avx2 cargo test -p numers --release && NUMERS_CPU=generic cargo test -p numers --release
 
   msrv:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@1.88
+      - uses: dtolnay/rust-toolchain@1.89 # AVX-512 target features
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace
 
