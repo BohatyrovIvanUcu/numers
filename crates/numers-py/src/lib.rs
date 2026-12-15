@@ -3,6 +3,7 @@
 mod array;
 mod create_fn;
 mod decompose;
+mod extra_fn;
 mod function;
 mod index;
 mod linalg;

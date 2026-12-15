@@ -126,7 +126,11 @@ def status():
               "concatenate", "concat", "stack", "vstack", "hstack", "dstack", "column_stack", "block",
               "split", "array_split", "hsplit", "vsplit", "dsplit", "unstack",
               "flip", "fliplr", "flipud", "rot90", "roll", "repeat", "ndarray.repeat", "tile",
-              "ndim", "shape", "size"}
+              "ndim", "shape", "size",
+              "diff", "ediff1d", "gradient", "trapezoid", "convolve", "correlate", "interp",
+              "cov", "corrcoef", "digitize", "histogram_bin_edges", "histogram2d", "histogramdd",
+              "lexsort", "isin", "intersect1d", "union1d", "setdiff1d", "setxor1d",
+              "unique_all", "unique_counts", "unique_inverse", "unique_values"}
 
     def kind(name):
         if name in PORTED or name in others or ("." not in name and getattr(numpy, name) in rust):

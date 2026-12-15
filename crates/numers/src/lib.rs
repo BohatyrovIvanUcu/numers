@@ -35,6 +35,7 @@ mod array;
 mod create;
 mod decompose;
 mod element;
+mod extra;
 mod index;
 mod linalg;
 mod math;
@@ -56,6 +57,12 @@ pub use decompose::{
     svdvals,
 };
 pub use element::{Bits, Cast, Element, Float, Integer, Number, Reduce};
+pub use extra::{
+    ConvolveMode, GradientSpacing, HistBins, convolve, corrcoef, correlate, cov, diff, digitize,
+    ediff1d, gradient, gradient_axis, histogram_bin_edges, histogram2d, histogramdd, interp,
+    intersect1d, isin, lexsort, setdiff1d, setxor1d, trapezoid, union1d, unique_all, unique_counts,
+    unique_inverse, unique_values,
+};
 pub use index::bincount;
 pub use linalg::{cross, matmul, outer, vdot};
 pub use ops::*;
@@ -73,6 +80,12 @@ pub mod raw {
     };
     pub use crate::decompose::slogdet_checked;
     pub use crate::element::RawBool;
+    pub use crate::extra::{
+        bins_monotonicity, convolve_raw, correlate_len, correlate_raw, cov_matrix, diff_rows,
+        digitize_raw, ediff1d_raw, gradient_rows, histogram_bin_edges_checked, interp_raw,
+        intersect1d_raw, isin_raw, lexsort_rows, prepare_periodic_interp, setdiff1d_raw,
+        setxor1d_raw, trapezoid_rows, union1d_raw,
+    };
     pub use crate::index::{compress, histogram, nonzero, take};
     pub use crate::linalg::{cross_raw, matmul_raw};
     pub use crate::ops::unwrap_rows;

@@ -12,7 +12,7 @@ use crate::array::{Types, adopt_all, types};
 use crate::linalg::{Product, cross, outer, product, product_into, via_method};
 use crate::reduce::{norm, replace};
 use crate::select;
-use crate::{create_fn, decompose, index, math_fn, nan_fn, shape_fn, sort};
+use crate::{create_fn, decompose, extra_fn, index, math_fn, nan_fn, shape_fn, sort};
 
 /// Calls a NumPy function and turns the new arrays it returns into `Array`s.
 #[pyclass(frozen, dict, weakref, module = "numers")]
@@ -221,6 +221,33 @@ const PORTED: &[(&str, &str, Rust)] = &[
     ("numpy", "ndim", shape_fn::ndim),
     ("numpy", "shape", shape_fn::shape_py),
     ("numpy", "size", shape_fn::size),
+    ("numpy", "diff", extra_fn::diff),
+    ("numpy", "ediff1d", extra_fn::ediff1d),
+    ("numpy", "gradient", extra_fn::gradient),
+    ("numpy", "trapezoid", extra_fn::trapezoid),
+    ("numpy", "convolve", extra_fn::convolve),
+    ("numpy", "correlate", extra_fn::correlate),
+    ("numpy", "interp", extra_fn::interp),
+    ("numpy", "cov", extra_fn::cov),
+    ("numpy", "corrcoef", extra_fn::corrcoef),
+    ("numpy", "digitize", extra_fn::digitize),
+    (
+        "numpy",
+        "histogram_bin_edges",
+        extra_fn::histogram_bin_edges,
+    ),
+    ("numpy", "histogram2d", extra_fn::histogram2d),
+    ("numpy", "histogramdd", extra_fn::histogramdd),
+    ("numpy", "lexsort", extra_fn::lexsort),
+    ("numpy", "isin", extra_fn::isin),
+    ("numpy", "intersect1d", extra_fn::intersect1d),
+    ("numpy", "union1d", extra_fn::union1d),
+    ("numpy", "setdiff1d", extra_fn::setdiff1d),
+    ("numpy", "setxor1d", extra_fn::setxor1d),
+    ("numpy", "unique_all", extra_fn::unique_all),
+    ("numpy", "unique_counts", extra_fn::unique_counts),
+    ("numpy", "unique_inverse", extra_fn::unique_inverse),
+    ("numpy", "unique_values", extra_fn::unique_values),
 ];
 
 /// Methods with the same parameters as the function, and `sort` and `partition`, which work in
