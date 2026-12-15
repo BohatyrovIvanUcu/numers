@@ -1,9 +1,18 @@
 name: CI
 
+# Only for changes that can break something: not for the README, docs or benchmarks.
 on:
   push:
     branches: [main]
+    paths: &code
+      - "crates/**"
+      - "python/**"
+      - "tests/**"
+      - "Cargo.*"
+      - "pyproject.toml"
+      - ".github/workflows/**"
   pull_request:
+    paths: *code
   workflow_dispatch:
   workflow_call: # the release runs it first and publishes the wheels it built
 
