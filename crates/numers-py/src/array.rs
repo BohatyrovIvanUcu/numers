@@ -6,7 +6,9 @@
 use std::ffi::{c_int, c_void};
 use std::ptr::null_mut;
 
-use numpy::npyffi::{NpyTypes, PY_ARRAY_API, PyArrayObject, PyArrayObject_fields, get_type_object};
+use numpy::npyffi::{
+    NPY_TYPES, NpyTypes, PY_ARRAY_API, PyArrayObject, PyArrayObject_fields, get_type_object,
+};
 use pyo3::ffi::{self, PyObject, PyTypeObject};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -29,6 +31,8 @@ pub struct Types {
     pub methods: [*mut PyObject; 11],
     /// The scalar types such as `numpy.float64`, by type number.
     pub scalars: [*mut PyTypeObject; 13],
+    /// Complex scalar types: `complex64`, `complex128`, `clongdouble`.
+    pub complex_scalars: [*mut PyTypeObject; 3],
     /// The ported ufuncs, sorted by address.
     pub ufuncs: Vec<(usize, Op)>,
     /// The ufunc behind `numpy.clip`.
@@ -150,6 +154,12 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
                 .fields
                 .typeobj
         });
+        let complex_scalars = [
+            NPY_TYPES::NPY_CFLOAT as c_int,
+            NPY_TYPES::NPY_CDOUBLE as c_int,
+            NPY_TYPES::NPY_CLONGDOUBLE as c_int,
+        ]
+        .map(|n| (*PY_ARRAY_API.PyArray_DescrFromType(py, n)).fields.typeobj);
         Ok::<_, PyErr>(Types {
             array: array.into_ptr().cast(),
             ndarray,
@@ -157,6 +167,7 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
             methods: base_methods,
             others,
             scalars,
+            complex_scalars,
             ufuncs,
             clip,
             matmul,

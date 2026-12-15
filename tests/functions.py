@@ -145,7 +145,13 @@ def status():
               "linalg.cond", "linalg.cross", "linalg.diagonal", "linalg.eig", "linalg.eigvals",
               "linalg.matmul", "linalg.matrix_norm", "linalg.matrix_power", "linalg.matrix_transpose",
               "linalg.multi_dot", "linalg.outer", "linalg.tensordot", "linalg.tensorinv",
-              "linalg.tensorsolve", "linalg.trace", "linalg.vecdot", "linalg.vector_norm"}
+              "linalg.tensorsolve", "linalg.trace", "linalg.vecdot", "linalg.vector_norm",
+              "angle", "conj", "conjugate", "imag", "real", "real_if_close",
+              "iscomplex", "iscomplexobj", "isreal", "isrealobj", "sort_complex",
+              "ndarray.conj", "ndarray.conjugate",
+              "fft.fft", "fft.ifft", "fft.fft2", "fft.ifft2", "fft.fftn", "fft.ifftn",
+              "fft.rfft", "fft.irfft", "fft.rfft2", "fft.irfft2", "fft.rfftn", "fft.irfftn",
+              "fft.hfft", "fft.ihfft", "fft.fftfreq", "fft.rfftfreq", "fft.fftshift", "fft.ifftshift"}
 
     def kind(name):
         if name in PORTED or name in others or ("." not in name and getattr(numpy, name) in rust):

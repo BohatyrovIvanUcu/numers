@@ -169,6 +169,7 @@ ops! {
         Power = c"power" power Same, reports: T::power;
         Negative = c"negative" one Same: T::negative;
         Positive = c"positive" one Same: |x| x;
+        Conjugate = c"conjugate" one Same: |x| x;
         Absolute = c"absolute" one Same: T::absolute;
         Sign = c"sign" one Same: T::sign;
         Square = c"square" one Same, reports: |x| x.multiply(x);
@@ -1029,6 +1030,13 @@ pub unsafe extern "C" fn array_ufunc(
                 Some(out) => call(py, t, op, inputs, Some(out)),
                 None => None,
             };
+            let result = result.or_else(|| {
+                if op == Op::Conjugate && (count == 0 || out.is_some()) {
+                    crate::complex_fn::conj_ufunc(py, t, inputs, out)
+                } else {
+                    None
+                }
+            });
             if let Some(result) = result {
                 return result;
             }
@@ -1177,6 +1185,20 @@ pub fn _ran_in_rust(
     // SAFETY: all are valid objects; a non-null result is a reference we own.
     unsafe {
         let special = match name {
+            "conj" | "conjugate" => {
+                if ptrs.len() == 1
+                    && let Some(res) = crate::complex_fn::conj_ufunc(
+                        py,
+                        t,
+                        &ptrs,
+                        out.as_ref().map(|o| o.as_ptr()),
+                    )
+                {
+                    Some(Some(res))
+                } else {
+                    None
+                }
+            }
             "ldexp" => Some(ldexp_call(py, t, &ptrs, out.as_ref().map(|o| o.as_ptr()))),
             "vecdot" if ptrs.len() == 2 => Some(vecdot_impl(
                 py,
@@ -1235,9 +1257,10 @@ pub fn _ran_in_rust(
             };
         }
     }
+    let op_name = if name == "conj" { "conjugate" } else { name };
     let op = Op::ALL
         .iter()
-        .find(|op| op.name().to_bytes() == name.as_bytes());
+        .find(|op| op.name().to_bytes() == op_name.as_bytes());
     let op = *op.ok_or_else(|| PyTypeError::new_err("not ported"))?;
     if ptrs.len() != op.inputs() {
         return Err(PyTypeError::new_err("wrong number of arguments"));

@@ -1,9 +1,11 @@
 //! Python bindings: a subclass of `numpy.ndarray` whose ported operations run in Rust.
 
 mod array;
+mod complex_fn;
 mod create_fn;
 mod decompose;
 mod extra_fn;
+mod fft_fn;
 mod function;
 mod index;
 mod linalg;

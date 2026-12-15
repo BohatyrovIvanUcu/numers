@@ -32,10 +32,12 @@
 //!   A number on the left needs its type: `1.0_f64 - &a`.
 
 mod array;
+mod complex;
 mod create;
 mod decompose;
 mod element;
 mod extra;
+mod fft;
 mod index;
 mod linalg;
 mod linalg_extra;
@@ -49,6 +51,9 @@ mod sort;
 mod walk;
 
 pub use array::{Array, AsView, Error, MAX_NDIM, Result, View};
+pub use complex::{
+    Complex, ComplexFloat, angle, conj, imag, iscomplex, isreal, real, real_if_close, sort_complex,
+};
 pub use create::{
     Indexing, bartlett, blackman, diag, diag_indices, diag_indices_from, diagflat, hamming,
     hanning, indices, indices_sparse, kaiser, meshgrid, tril, tril_indices, tril_indices_from,
@@ -64,6 +69,10 @@ pub use extra::{
     ediff1d, gradient, gradient_axis, histogram_bin_edges, histogram2d, histogramdd, interp,
     intersect1d, isin, lexsort, setdiff1d, setxor1d, trapezoid, union1d, unique_all, unique_counts,
     unique_inverse, unique_values,
+};
+pub use fft::{
+    Norm, fft, fft2, fftfreq, fftn, fftshift, hfft, ifft, ifft2, ifftn, ifftshift, ihfft, irfft,
+    irfft2, irfftn, rfft, rfft2, rfftfreq, rfftn,
 };
 pub use index::bincount;
 pub use linalg::{cross, matmul, outer, vdot};
@@ -82,6 +91,10 @@ pub use sort::{Side, Unique};
 /// Support for the Python bindings. Not covered by semantic versioning.
 #[doc(hidden)]
 pub mod raw {
+    pub use crate::complex::{
+        all_imag_close_raw, angle_complex_raw, angle_real_raw, conj_raw, iscomplex_raw, isreal_raw,
+        sort_complex_rows,
+    };
     pub use crate::create::{
         diag_1d_raw, diag_flat_raw, eye_raw, geomspace_f64, indices_raw, linspace_f64,
         logspace_f64, tri_indices_count, tri_indices_fill, tri_raw, tril_raw, vander_raw,
@@ -94,6 +107,11 @@ pub mod raw {
         digitize_raw, ediff1d_raw, gradient_rows, histogram_bin_edges_checked, interp_raw,
         intersect1d_raw, isin_raw, lexsort_rows, prepare_periodic_interp, setdiff1d_raw,
         setxor1d_raw, trapezoid_rows, union1d_raw,
+    };
+    pub use crate::fft::{
+        fft_1d_c2c_raw, fft_1d_r2c_raw, fftfreq_raw, fftn_c2c_raw, fftn_r2c_raw, fftshift_raw,
+        irfft_1d_c2r_raw, irfft_1d_r2r_raw, irfftn_c2r_raw, irfftn_r2r_raw, rfft_1d_raw,
+        rfftfreq_raw, rfftn_raw,
     };
     pub use crate::index::{compress, histogram, nonzero, take};
     pub use crate::linalg::{cross_raw, matmul_raw};

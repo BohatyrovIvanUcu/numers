@@ -13,7 +13,8 @@ use crate::linalg::{Product, cross, outer, product, product_into, via_method};
 use crate::reduce::{norm, replace};
 use crate::select;
 use crate::{
-    create_fn, decompose, extra_fn, index, linalg_fn, manip_fn, math_fn, nan_fn, shape_fn, sort,
+    complex_fn, create_fn, decompose, extra_fn, fft_fn, index, linalg_fn, manip_fn, math_fn,
+    nan_fn, shape_fn, sort,
 };
 
 /// Calls a NumPy function and turns the new arrays it returns into `Array`s.
@@ -313,11 +314,38 @@ const PORTED: &[(&str, &str, Rust)] = &[
     ("numpy", "array", manip_fn::array_fn),
     ("numpy", "asarray", manip_fn::asarray_fn),
     ("numpy", "asanyarray", manip_fn::asanyarray),
+    ("numpy", "angle", complex_fn::angle),
+    ("numpy", "imag", complex_fn::imag),
+    ("numpy", "real", complex_fn::real),
+    ("numpy", "real_if_close", complex_fn::real_if_close),
+    ("numpy", "iscomplex", complex_fn::iscomplex),
+    ("numpy", "iscomplexobj", complex_fn::iscomplexobj),
+    ("numpy", "isreal", complex_fn::isreal),
+    ("numpy", "isrealobj", complex_fn::isrealobj),
+    ("numpy", "sort_complex", complex_fn::sort_complex),
+    ("numpy.fft", "fft", fft_fn::fft),
+    ("numpy.fft", "ifft", fft_fn::ifft),
+    ("numpy.fft", "fft2", fft_fn::fft2),
+    ("numpy.fft", "ifft2", fft_fn::ifft2),
+    ("numpy.fft", "fftn", fft_fn::fftn),
+    ("numpy.fft", "ifftn", fft_fn::ifftn),
+    ("numpy.fft", "rfft", fft_fn::rfft),
+    ("numpy.fft", "irfft", fft_fn::irfft),
+    ("numpy.fft", "rfft2", fft_fn::rfft2),
+    ("numpy.fft", "irfft2", fft_fn::irfft2),
+    ("numpy.fft", "rfftn", fft_fn::rfftn),
+    ("numpy.fft", "irfftn", fft_fn::irfftn),
+    ("numpy.fft", "hfft", fft_fn::hfft),
+    ("numpy.fft", "ihfft", fft_fn::ihfft),
+    ("numpy.fft", "fftfreq", fft_fn::fftfreq),
+    ("numpy.fft", "rfftfreq", fft_fn::rfftfreq),
+    ("numpy.fft", "fftshift", fft_fn::fftshift),
+    ("numpy.fft", "ifftshift", fft_fn::ifftshift),
 ];
 
 /// Methods with the same parameters as the function, and `sort` and `partition`, which work in
 /// place.
-const METHODS: [(&CStr, Rust); 25] = [
+const METHODS: [(&CStr, Rust); 27] = [
     (c"sort", sort::sort),
     (c"argsort", sort::argsort),
     (c"partition", sort::partition),
@@ -343,6 +371,8 @@ const METHODS: [(&CStr, Rust); 25] = [
     (c"choose", manip_fn::ndarray_choose),
     (c"put", manip_fn::ndarray_put),
     (c"astype", manip_fn::ndarray_astype),
+    (c"conj", complex_fn::ndarray_conj),
+    (c"conjugate", complex_fn::ndarray_conj),
 ];
 
 /// The methods of `numpy.ndarray` that `METHODS` replaces.
@@ -403,6 +433,8 @@ pub fn methods(ndarray: &Bound<'_, PyAny>) -> PyResult<(Replaced, Vec<ffi::PyMet
         method::<22>,
         method::<23>,
         method::<24>,
+        method::<25>,
+        method::<26>,
     ];
     let mut base = [null_mut(); METHODS.len()];
     let mut ours = Vec::new();
