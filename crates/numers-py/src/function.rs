@@ -12,7 +12,9 @@ use crate::array::{Types, adopt_all, types};
 use crate::linalg::{Product, cross, outer, product, product_into, via_method};
 use crate::reduce::{norm, replace};
 use crate::select;
-use crate::{create_fn, decompose, extra_fn, index, manip_fn, math_fn, nan_fn, shape_fn, sort};
+use crate::{
+    create_fn, decompose, extra_fn, index, linalg_fn, manip_fn, math_fn, nan_fn, shape_fn, sort,
+};
 
 /// Calls a NumPy function and turns the new arrays it returns into `Array`s.
 #[pyclass(frozen, dict, weakref, module = "numers")]
@@ -100,6 +102,34 @@ const PORTED: &[(&str, &str, Rust)] = &[
     ("numpy.linalg", "lstsq", decompose::lstsq),
     ("numpy.linalg", "pinv", decompose::pinv),
     ("numpy.linalg", "matrix_rank", decompose::matrix_rank),
+    ("numpy", "kron", linalg_fn::kron),
+    ("numpy", "tensordot", linalg_fn::tensordot),
+    ("numpy", "vecdot", linalg_fn::vecdot),
+    ("numpy", "matvec", linalg_fn::matvec),
+    ("numpy", "vecmat", linalg_fn::vecmat),
+    ("numpy", "einsum", linalg_fn::einsum),
+    ("numpy", "einsum_path", linalg_fn::einsum_path),
+    ("numpy.linalg", "cond", linalg_fn::cond),
+    ("numpy.linalg", "cross", linalg_fn::cross),
+    ("numpy.linalg", "diagonal", linalg_fn::diagonal),
+    ("numpy.linalg", "eig", linalg_fn::eig),
+    ("numpy.linalg", "eigvals", linalg_fn::eigvals),
+    ("numpy.linalg", "matmul", linalg_fn::matmul),
+    ("numpy.linalg", "matrix_norm", linalg_fn::matrix_norm),
+    ("numpy.linalg", "matrix_power", linalg_fn::matrix_power),
+    (
+        "numpy.linalg",
+        "matrix_transpose",
+        linalg_fn::matrix_transpose,
+    ),
+    ("numpy.linalg", "multi_dot", linalg_fn::multi_dot),
+    ("numpy.linalg", "outer", linalg_fn::outer),
+    ("numpy.linalg", "tensordot", linalg_fn::linalg_tensordot),
+    ("numpy.linalg", "tensorinv", linalg_fn::tensorinv),
+    ("numpy.linalg", "tensorsolve", linalg_fn::tensorsolve),
+    ("numpy.linalg", "trace", linalg_fn::trace),
+    ("numpy.linalg", "vecdot", linalg_fn::linalg_vecdot),
+    ("numpy.linalg", "vector_norm", linalg_fn::vector_norm),
     ("numpy", "sort", sort::sorted),
     ("numpy", "argsort", sort::argsort),
     ("numpy", "partition", sort::partitioned),

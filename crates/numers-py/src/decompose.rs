@@ -108,7 +108,11 @@ unsafe fn scalar(py: Python<'_>, x: f64, kind: Kind) -> Output {
 }
 
 /// A tuple of the items, or `numpy.linalg._linalg.<name>` of them. Steals the items.
-unsafe fn tuple(py: Python<'_>, name: Option<&str>, items: &[*mut PyObject]) -> *mut PyObject {
+pub(crate) unsafe fn tuple(
+    py: Python<'_>,
+    name: Option<&str>,
+    items: &[*mut PyObject],
+) -> *mut PyObject {
     unsafe {
         let items: Vec<_> = items
             .iter()

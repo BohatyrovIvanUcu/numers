@@ -18,6 +18,7 @@ use pyo3::types::PyTuple;
 
 use crate::array::{Types, adopt_all, fields, plain, types};
 use crate::linalg::{Product, product, product_into};
+use crate::linalg_fn::{matvec_impl, vecdot_impl, vecmat_impl};
 use crate::operand::{Kind, Operand, Weight};
 use crate::reduce::ufunc_reduce;
 use crate::select;
@@ -533,7 +534,7 @@ pub type Report = unsafe extern "C" fn(*const c_char, c_int) -> c_int;
 /// The functions of NumPy that this module needs: the reporter, the ported ufuncs, `clip`,
 /// `matmul`, `ldexp`, `divmod`, `frexp` and `modf`.
 #[allow(clippy::type_complexity)] // used once
-pub fn load(py: Python<'_>) -> PyResult<(Report, Vec<(usize, Op)>, [*mut PyObject; 6])> {
+pub fn load(py: Python<'_>) -> PyResult<(Report, Vec<(usize, Op)>, [*mut PyObject; 9])> {
     const GIVE_FLOATINGPOINT_ERRORS: usize = 46; // since NumPy 2.0, missing in rust-numpy
     let module = py.import("numpy._core._multiarray_umath")?;
     // SAFETY: the capsule holds the function table that numpy/__ufunc_api.h describes.
@@ -562,6 +563,9 @@ pub fn load(py: Python<'_>) -> PyResult<(Report, Vec<(usize, Op)>, [*mut PyObjec
         module.getattr("divmod")?,
         module.getattr("frexp")?,
         module.getattr("modf")?,
+        module.getattr("vecdot")?,
+        module.getattr("matvec")?,
+        module.getattr("vecmat")?,
     ];
     Ok((report, ufuncs, others.map(|f| f.into_ptr())))
 }
@@ -1059,6 +1063,40 @@ pub unsafe extern "C" fn array_ufunc(
                 return result;
             }
         }
+        if (ufunc == t.vecdot || ufunc == t.matvec || ufunc == t.vecmat)
+            && is(method, c"__call__")
+            && inputs.len() == 2
+        {
+            let axis =
+                if ufunc == t.vecdot && count == 1 && is(ffi::PyTuple_GetItem(names, 0), c"axis") {
+                    Some(args[nargs])
+                } else {
+                    None
+                };
+            let result = match (ufunc == t.vecdot, ufunc == t.matvec, out, axis) {
+                (true, _, None, Some(ax)) => {
+                    vecdot_impl(py, t, inputs[0], inputs[1], ax, null_mut())
+                }
+                (true, _, _, None) if count == 0 || out.is_some() => vecdot_impl(
+                    py,
+                    t,
+                    inputs[0],
+                    inputs[1],
+                    null_mut(),
+                    out.unwrap_or(null_mut()),
+                ),
+                (false, true, _, None) if count == 0 || out.is_some() => {
+                    matvec_impl(py, t, inputs[0], inputs[1], out.unwrap_or(null_mut()))
+                }
+                (false, false, _, None) if count == 0 || out.is_some() => {
+                    vecmat_impl(py, t, inputs[0], inputs[1], out.unwrap_or(null_mut()))
+                }
+                _ => None,
+            };
+            if let Some(result) = result {
+                return result;
+            }
+        }
         match via_numpy(py, t, args, nargs, names) {
             Ok(result) => {
                 adopt_all(t, result);
@@ -1140,6 +1178,28 @@ pub fn _ran_in_rust(
     unsafe {
         let special = match name {
             "ldexp" => Some(ldexp_call(py, t, &ptrs, out.as_ref().map(|o| o.as_ptr()))),
+            "vecdot" if ptrs.len() == 2 => Some(vecdot_impl(
+                py,
+                t,
+                ptrs[0],
+                ptrs[1],
+                null_mut(),
+                out.as_ref().map_or(null_mut(), |o| o.as_ptr()),
+            )),
+            "matvec" if ptrs.len() == 2 => Some(matvec_impl(
+                py,
+                t,
+                ptrs[0],
+                ptrs[1],
+                out.as_ref().map_or(null_mut(), |o| o.as_ptr()),
+            )),
+            "vecmat" if ptrs.len() == 2 => Some(vecmat_impl(
+                py,
+                t,
+                ptrs[0],
+                ptrs[1],
+                out.as_ref().map_or(null_mut(), |o| o.as_ptr()),
+            )),
             "divmod" | "frexp" | "modf" => {
                 let ufunc = match name {
                     "divmod" => t.divmod,

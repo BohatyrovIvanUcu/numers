@@ -38,6 +38,7 @@ mod element;
 mod extra;
 mod index;
 mod linalg;
+mod linalg_extra;
 mod manip;
 mod math;
 mod ops;
@@ -66,6 +67,12 @@ pub use extra::{
 };
 pub use index::bincount;
 pub use linalg::{cross, matmul, outer, vdot};
+pub use linalg_extra::{
+    Eig, EigVals, EinsumOptimize, EinsumPath, EinsumSpec, MatrixNormOrd, cond, eig, eigvals,
+    einsum, einsum_path, inv_batched, kron, matrix_norm, matrix_power, matrix_power_neg, matvec,
+    multi_dot, parse_subscripts, tensordot, tensordot_axes, tensorinv, tensorsolve, vecdot, vecmat,
+    vector_norm,
+};
 pub use manip::{BitOrder, IndexError, IndexMode, PadMode};
 pub use ops::*;
 pub use reduce::average;

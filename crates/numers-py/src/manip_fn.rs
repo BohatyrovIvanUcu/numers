@@ -85,7 +85,7 @@ enum Val {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Casting {
+pub(crate) enum Casting {
     No,
     Equiv,
     Safe,
@@ -93,7 +93,7 @@ enum Casting {
     Unsafe,
 }
 
-fn can_cast(from: Kind, to: Kind, mode: Casting) -> bool {
+pub(crate) fn can_cast(from: Kind, to: Kind, mode: Casting) -> bool {
     if from == to {
         return true;
     }
@@ -129,7 +129,7 @@ unsafe fn ascii_eq(obj: *mut PyObject, s: &CStr) -> bool {
     }
 }
 
-unsafe fn parse_casting(obj: *mut PyObject, default: Casting) -> Option<Casting> {
+pub(crate) unsafe fn parse_casting(obj: *mut PyObject, default: Casting) -> Option<Casting> {
     unsafe {
         if none_is_null(obj).is_null() {
             return Some(default);
@@ -1502,13 +1502,16 @@ pub unsafe fn ndarray_fill(
 // 2. Diagonals & Trace (4 functions/methods)
 // =========================================================================
 
-pub unsafe fn diagonal(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
+pub(crate) unsafe fn diagonal_impl(
+    py: Python<'_>,
+    t: &Types,
+    a_o: *mut PyObject,
+    off_o: *mut PyObject,
+    ax1_o: *mut PyObject,
+    ax2_o: *mut PyObject,
+    [default_ax1, default_ax2]: [i64; 2],
+) -> Output {
     unsafe {
-        let [a_o, off_o, ax1_o, ax2_o] =
-            arguments([c"a", c"offset", c"axis1", c"axis2"], 4, args, named)?;
-        if a_o.is_null() {
-            return None;
-        }
         let (base, mut data, type_num, _, _, shape, strides) = raw_info(t, a_o)?;
         let ndim = shape.len();
         let offset = if off_o.is_null() {
@@ -1516,8 +1519,22 @@ pub unsafe fn diagonal(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
         } else {
             integer(off_o)? as isize
         };
-        let ax1 = position(if ax1_o.is_null() { 0 } else { integer(ax1_o)? }, ndim)?;
-        let ax2 = position(if ax2_o.is_null() { 1 } else { integer(ax2_o)? }, ndim)?;
+        let ax1 = position(
+            if ax1_o.is_null() {
+                default_ax1
+            } else {
+                integer(ax1_o)?
+            },
+            ndim,
+        )?;
+        let ax2 = position(
+            if ax2_o.is_null() {
+                default_ax2
+            } else {
+                integer(ax2_o)?
+            },
+            ndim,
+        )?;
         let (nshape, nstrides, byte_off) = diagonal_layout(&shape, &strides, offset, ax1, ax2)?;
         data = data.offset(byte_off);
         // `numpy.diagonal` returns a read-only view over the original array.
@@ -1525,17 +1542,31 @@ pub unsafe fn diagonal(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
     }
 }
 
-pub unsafe fn trace(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
+pub unsafe fn diagonal(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
-        let [a_o, off_o, ax1_o, ax2_o, dtype_o, out_o] = arguments(
-            [c"a", c"offset", c"axis1", c"axis2", c"dtype", c"out"],
-            6,
-            args,
-            named,
-        )?;
+        let [a_o, off_o, ax1_o, ax2_o] =
+            arguments([c"a", c"offset", c"axis1", c"axis2"], 4, args, named)?;
         if a_o.is_null() {
             return None;
         }
+        diagonal_impl(py, t, a_o, off_o, ax1_o, ax2_o, [0, 1])
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn trace_impl(
+    py: Python<'_>,
+    t: &Types,
+    a_o: *mut PyObject,
+    off_o: *mut PyObject,
+    ax1_o: *mut PyObject,
+    ax2_o: *mut PyObject,
+    dtype_o: *mut PyObject,
+    out_o: *mut PyObject,
+    default_ax1: i64,
+    default_ax2: i64,
+) -> Output {
+    unsafe {
         let a = array(t, a_o)?;
         let ndim = a.ndim;
         let offset = if off_o.is_null() {
@@ -1543,8 +1574,22 @@ pub unsafe fn trace(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
         } else {
             integer(off_o)? as isize
         };
-        let ax1 = position(if ax1_o.is_null() { 0 } else { integer(ax1_o)? }, ndim)?;
-        let ax2 = position(if ax2_o.is_null() { 1 } else { integer(ax2_o)? }, ndim)?;
+        let ax1 = position(
+            if ax1_o.is_null() {
+                default_ax1
+            } else {
+                integer(ax1_o)?
+            },
+            ndim,
+        )?;
+        let ax2 = position(
+            if ax2_o.is_null() {
+                default_ax2
+            } else {
+                integer(ax2_o)?
+            },
+            ndim,
+        )?;
         let shape = a.shape();
         let (d_shape, d_byte_strides, byte_off) =
             diagonal_layout(shape, &a.strides[..ndim], offset, ax1, ax2)?;
@@ -1673,6 +1718,21 @@ pub unsafe fn trace(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
         } else {
             Some(owned_new)
         }
+    }
+}
+
+pub unsafe fn trace(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
+    unsafe {
+        let [a_o, off_o, ax1_o, ax2_o, dtype_o, out_o] = arguments(
+            [c"a", c"offset", c"axis1", c"axis2", c"dtype", c"out"],
+            6,
+            args,
+            named,
+        )?;
+        if a_o.is_null() {
+            return None;
+        }
+        trace_impl(py, t, a_o, off_o, ax1_o, ax2_o, dtype_o, out_o, 0, 1)
     }
 }
 

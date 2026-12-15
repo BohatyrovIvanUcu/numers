@@ -140,7 +140,12 @@ def status():
               "place", "put", "ndarray.put", "putmask", "put_along_axis", "take_along_axis",
               "ravel_multi_index", "unravel_index", "ix_", "packbits", "unpackbits",
               "astype", "ndarray.astype", "ascontiguousarray", "asfortranarray",
-              "asarray_chkfinite", "require", "array", "asarray", "asanyarray"}
+              "asarray_chkfinite", "require", "array", "asarray", "asanyarray",
+              "kron", "tensordot", "vecdot", "matvec", "vecmat", "einsum", "einsum_path",
+              "linalg.cond", "linalg.cross", "linalg.diagonal", "linalg.eig", "linalg.eigvals",
+              "linalg.matmul", "linalg.matrix_norm", "linalg.matrix_power", "linalg.matrix_transpose",
+              "linalg.multi_dot", "linalg.outer", "linalg.tensordot", "linalg.tensorinv",
+              "linalg.tensorsolve", "linalg.trace", "linalg.vecdot", "linalg.vector_norm"}
 
     def kind(name):
         if name in PORTED or name in others or ("." not in name and getattr(numpy, name) in rust):
