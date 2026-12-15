@@ -45,6 +45,8 @@ mod manip;
 mod math;
 mod ops;
 mod par;
+mod random;
+mod random_dist;
 mod reduce;
 mod shape;
 mod sort;
@@ -84,6 +86,8 @@ pub use linalg_extra::{
 };
 pub use manip::{BitOrder, IndexError, IndexMode, PadMode};
 pub use ops::*;
+pub use random::{Generator, Pcg64, SeedSequence};
+pub use random_dist::MvNormMethod;
 pub use reduce::average;
 pub use shape::{Slice, broadcast_shapes, concatenate, dstack, hstack, stack, vstack};
 pub use sort::{Side, Unique};
