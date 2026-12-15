@@ -45,7 +45,8 @@ def compare(f, args, bound=0.0, exact=False):
 def bound(*args):
     """Far above the error of any order of adding, far below anything that matters."""
     with numpy.errstate(all="ignore"):
-        big = [numpy.abs(numpy.where(numpy.isfinite(a), a, 0)).max(initial=1).astype("d") for a in args]
+        # In float64: abs of the smallest int32 is still negative.
+        big = [numpy.abs(numpy.where(numpy.isfinite(a), a, 0).astype("d")).max(initial=1) for a in args]
     return 4 * max(a.size for a in args) * big[0] * big[-1]
 
 
