@@ -181,6 +181,13 @@ def test_big_arrays():
         check_named(name, [a, b][: PORTED[name].inputs])
 
 
+def same_size_as_earlier(dtype):
+    """`long long` next to a 64-bit `long` (Linux), `long` next to a 32-bit `int` (Windows): NumPy
+    has rules of its own for them with Python numbers, which NumPy keeps."""
+    order = "bhilq" if dtype in "bhilq" else "BHILQ"
+    return any(numpy.dtype(c).itemsize == numpy.dtype(dtype).itemsize for c in order[: order.index(dtype)])
+
+
 @pytest.mark.parametrize("name", [n for n in PORTED if not n.startswith("ndarray")])
 def test_runs_in_rust(name):
     _, n, dtypes, _ = PORTED[name]
@@ -192,7 +199,7 @@ def test_runs_in_rust(name):
             assert _ran_in_rust(name, a, 3) and not _ran_in_rust(name, a, 0.5)  # NumPy uses sqrt
         elif n == 2:
             assert _ran_in_rust(name, a, a[0]) and _ran_in_rust(name, a[0, 0], a)
-            if dtype not in "?qQ":
+            if dtype != "?" and not same_size_as_earlier(dtype):
                 assert _ran_in_rust(name, a, 1) and _ran_in_rust(name, 1, a)
         with numpy.errstate(all="ignore"):
             result = PORTED[name].function(*[a] * n)

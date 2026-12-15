@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # every commit on main gets checked
 
 jobs:
   rust:
@@ -63,6 +63,7 @@ jobs:
           target: ${{ matrix.target }}
           args: --release --out dist
           manylinux: "2_28"
+          sccache: ${{ !startsWith(github.ref, 'refs/tags/') }}
       - uses: actions/upload-artifact@v6
         with:
           name: dist-${{ matrix.os }}
@@ -81,6 +82,19 @@ jobs:
           name: dist-sdist
           path: dist
 
+  sdist-install:
+    needs: sdist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v7
+        with:
+          name: dist-sdist
+          path: dist
+      - run: pip install dist/*.tar.gz && python -c "import numers as np; assert np.exp(np.arange(3.0)).sum() > 10"
+
   # The same wheel, tested on each Python: the interpreters differ, the wheel does not.
   python:
     needs: wheels
@@ -90,7 +104,7 @@ jobs:
         include:
           - { os: ubuntu-latest, python: "3.12" }
           - { os: ubuntu-latest, python: "3.13" }
-          - { os: ubuntu-latest, python: "3.14", numpy-suite: true }
+          - { os: ubuntu-latest, python: "3.14", numpy-suite: true, libraries: pandas scipy matplotlib scikit-learn }
           - { os: ubuntu-latest, python: "3.15" }
           - { os: ubuntu-24.04-arm, python: "3.14" }
           - { os: macos-15-intel, python: "3.14" }
@@ -112,7 +126,7 @@ jobs:
           name: dist-${{ matrix.os }}
           path: dist
       - name: Install
-        run: uv pip install --system pytest hypothesis pandas scipy matplotlib scikit-learn dist/*.whl
+        run: uv pip install --system pytest hypothesis ${{ matrix.libraries }} dist/*.whl
       - name: Tests
         run: python -m pytest -q -p no:cacheprovider tests
       - name: NumPy's own tests

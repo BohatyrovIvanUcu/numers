@@ -336,7 +336,9 @@ def test_runs_in_rust():
             assert getattr(numers, name)._in_rust(a, *args), (name, dtype)
         assert numers.searchsorted._in_rust(a[0], a) and numers.unique._in_rust(a, return_counts=True)
         if dtype != "?":
-            assert numers.percentile._in_rust(a, 30) and numers.quantile._in_rust(a, [0.5], axis=1) and numers.histogram._in_rust(a)
+            assert numers.percentile._in_rust(a, 30) and numers.quantile._in_rust(a, [0.5], axis=1)
+            # NumPy's histogram has a mistake of its own for a 32-bit `long` (Windows).
+            assert numers.histogram._in_rust(a) or numpy.dtype(dtype) == numpy.dtype("l") == numpy.dtype("i")
         if dtype in "?bhilqBHIL"[:9]:
             assert numers.bincount._in_rust(a[0])
     assert not numers.sort._in_rust(a, descending=True) and not numers.sort._in_rust(ours(numpy.ones(3)), kind="stable")

@@ -5,7 +5,7 @@ use std::ptr::null_mut;
 
 use numers::raw::{self, RawBool};
 use numers::{Cast, Element, MAX_NDIM, Reduce};
-use numpy::npyffi::NPY_ARRAY_WRITEABLE;
+use numpy::npyffi::{NPY_ARRAY_WRITEABLE, NPY_TYPES};
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
@@ -375,6 +375,9 @@ pub unsafe fn bincount(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
     }
 }
 
+/// NumPy finds the range of a 32-bit `long` (Windows) by subtracting without unsigned types.
+const LONG_IS_32: bool = size_of::<std::ffi::c_long>() == 4;
+
 /// `numpy.histogram(a, bins=10, range=None)` with a number of bins.
 pub unsafe fn histogram(
     py: Python<'_>,
@@ -390,6 +393,7 @@ pub unsafe fn histogram(
             || !none_is_null(weights).is_null()
             || a.kind == Kind::Bool
             || a.shape().contains(&0)
+            || LONG_IS_32 && a.type_num == NPY_TYPES::NPY_LONG as c_int
         {
             return None;
         }
