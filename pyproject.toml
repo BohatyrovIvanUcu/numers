@@ -6,15 +6,22 @@ build-backend = "maturin"
 name = "numers"
 version = "0.1.0"
 description = "NumPy, being ported to Rust function by function"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = ["numpy>=2"]
 classifiers = [
+    "Development Status :: 3 - Alpha",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
     "Programming Language :: Rust",
 ]
+
+[project.urls]
+Repository = "https://github.com/partum55/numers"
 
 [tool.maturin]
 manifest-path = "crates/numers-py/Cargo.toml"

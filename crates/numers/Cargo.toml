@@ -4,6 +4,11 @@ description = "NumPy-style n-dimensional arrays in pure Rust"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["numpy", "array", "ndarray", "linear-algebra", "numerics"]
+categories = ["science", "mathematics"]
 
 [dependencies]
 matrixmultiply = "0.3"
