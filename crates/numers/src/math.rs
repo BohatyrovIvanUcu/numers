@@ -61,7 +61,9 @@ pub fn exp(x: f64) -> f64 {
     let special = !finite(x);
     // Beyond these the result is 0 or infinity anyway, with the same errors.
     // Clamped after the select: max and min raise the invalid flag even for a quiet NaN.
-    let y = (if special { 0.0 } else { x }).clamp(-746.0, 710.0);
+    // e^x rounds to 1 for |x| < 2^-54; 0 there keeps r^2 from underflowing for subnormal x.
+    let tiny = x.to_bits() << 1 < 2f64.powi(-60).to_bits() << 1;
+    let y = (if special || tiny { 0.0 } else { x }).clamp(-746.0, 710.0);
     let k = (y * LOG2E + SHIFT) - SHIFT;
     let r_hi = y - k * LN2_HI; // exact
     let r_lo = -k * LN2_LO;
@@ -116,6 +118,7 @@ pub fn exp_f32(x: f32) -> f32 {
     const LN2_LO: f32 = -2.121_944_4e-4;
     let pow2 = |k: f32| f32::from_bits(((k + SHIFT).to_bits().wrapping_add(127)) << 23);
     let special = x.to_bits() & EXPONENT == EXPONENT;
+    // Unlike for f64, NumPy warns about underflow for subnormal x, as this does.
     let y = (if special { 0.0 } else { x }).clamp(-104.0, 89.0);
     let k = (y * std::f32::consts::LOG2_E + SHIFT) - SHIFT;
     let r = k.mul_add(-LN2_LO, k.mul_add(-LN2_HI, y));
@@ -276,6 +279,22 @@ mod tests {
         assert_eq!(errors(super::log, f64::NEG_INFINITY), INVALID);
         assert_eq!(errors(super::log_f32, 0.0), DIVIDE);
         assert_eq!(errors(super::log_f32, -1e-45), INVALID);
+    }
+
+    /// No errors for tiny f64 inputs, where e^x is 1.
+    #[test]
+    fn exp_errors() {
+        for x in [
+            5e-324,
+            -5e-324,
+            1e-310,
+            f64::MIN_POSITIVE,
+            1e-20,
+            0.0,
+            f64::NAN,
+        ] {
+            assert_eq!(errors(super::exp, x), 0, "{x:e}");
+        }
     }
 
     #[test]

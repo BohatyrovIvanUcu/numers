@@ -36,7 +36,18 @@ with numpy.errstate(all="ignore"):
 
 # Each special value inside arrays of a few lengths, so that it lands in vector loops and in their tails.
 specials = [0.0, -0.0, -1.0, 1.0, numpy.inf, -numpy.inf, numpy.nan, -numpy.nan, 5e-324, 1e-310, 1e-40, 3e38, 1e308, 1.7e308, 710.0, -746.0]
-differ = 0
+
+
+def ulps(a, b):
+    """How far apart in units in the last place; NaN and NaN are equal."""
+    a, b = numpy.asarray(a), numpy.asarray(b)
+    i = {"d": numpy.int64, "f": numpy.int32}[a.dtype.char]
+    key = lambda x: numpy.where(x.view(i) < 0, numpy.iinfo(i).min - x.view(i), x.view(i)).astype(numpy.int64)
+    same = (a == b) | (numpy.isnan(a) & numpy.isnan(b))
+    return numpy.where(same, 0, abs(key(a) - key(b))).max()
+
+
+warned, worst = 0, 0
 for dt in "df":
     for x in specials:
         for n in (1, 5, 17):
@@ -48,8 +59,9 @@ for dt in "df":
                 with warnings.catch_warnings(record=True) as w, numpy.errstate(all="warn"):
                     warnings.simplefilter("always")
                     r = f(a.view(numers.Array) if lib is numers else a)
-                out.append((repr(numpy.asarray(r).tolist()), sorted(str(m.message) for m in w)))
-            if out[0] != out[1]:
-                differ += 1
-                print("DIFF", dt, x, n, out)
-print("special inputs that differ:", differ)
+                out.append((numpy.asarray(r), sorted(str(m.message) for m in w)))
+            if out[0][1] != out[1][1]:
+                warned += 1
+                print("WARNINGS DIFFER", dt, x, n, "numpy", out[0][1], "numers", out[1][1])
+            worst = max(worst, ulps(out[0][0], out[1][0]))
+print("special inputs with other warnings:", warned, " largest difference:", worst, "ULP")

@@ -207,7 +207,7 @@ pub trait Cast<U> {
 }
 
 macro_rules! float_trait {
-    ($($name:ident $(= $rust:ident)?,)*) => {
+    ($($name:ident $(= $rust:ident)?,)* ; $($odd:ident $(= $odd_rust:ident)?,)*) => {
         /// `f32` and `f64`. The functions have their NumPy names.
         pub trait Float: Number {
             /// The nearest number of this type.
@@ -227,11 +227,12 @@ macro_rules! float_trait {
             fn exp(self) -> Self;
             fn log(self) -> Self;
             $(fn $name(self) -> Self;)*
+            $(fn $odd(self) -> Self;)*
         }
-        float_trait!(@impl f32 $($name $(= $rust)?,)*);
-        float_trait!(@impl f64 $($name $(= $rust)?,)*);
+        float_trait!(@impl f32 $($name $(= $rust)?,)* ; $($odd $(= $odd_rust)?,)*);
+        float_trait!(@impl f64 $($name $(= $rust)?,)* ; $($odd $(= $odd_rust)?,)*);
     };
-    (@impl $t:ident $($name:ident $(= $rust:ident)?,)*) => {
+    (@impl $t:ident $($name:ident $(= $rust:ident)?,)* ; $($odd:ident $(= $odd_rust:ident)?,)*) => {
         impl Float for $t {
             #[inline(always)] fn from_f64(x: f64) -> Self { x as $t }
             #[inline(always)] fn divide(self, other: Self) -> Self { self / other }
@@ -244,14 +245,19 @@ macro_rules! float_trait {
             #[inline(always)] fn isfinite(self) -> bool { self.is_finite() }
             #[inline(always)] fn signbit(self) -> bool { self.is_sign_negative() }
             // SAFETY: these are plain C functions without preconditions.
-            fn arcsinh(self) -> Self { unsafe { asinh(self as f64) as $t } }
+            fn arcsinh(self) -> Self { if float_trait!(@tiny $t self) { self } else { unsafe { asinh(self as f64) as $t } } }
             fn arccosh(self) -> Self { unsafe { acosh(self as f64) as $t } }
-            fn arctanh(self) -> Self { unsafe { atanh(self as f64) as $t } }
+            fn arctanh(self) -> Self { if float_trait!(@tiny $t self) { self } else { unsafe { atanh(self as f64) as $t } } }
             #[inline(always)] fn exp(self) -> Self { crate::math::Vector::exp_vector(self) }
             #[inline(always)] fn log(self) -> Self { crate::math::Vector::log_vector(self) }
             $(#[inline(always)] fn $name(self) -> Self { float_trait!(@call $t self $name $($rust)?) })*
+            $(#[inline(always)] fn $odd(self) -> Self {
+                if float_trait!(@tiny $t self) { self } else { float_trait!(@call $t self $odd $($odd_rust)?) }
+            })*
         }
     };
+    // Zero or subnormal, on the bits.
+    (@tiny $t:ident $x:ident) => { ($x.to_bits() << 1) < (<$t>::MIN_POSITIVE.to_bits() << 1) };
     (@call $t:ident $x:ident $name:ident $rust:ident) => { <$t>::$rust($x) };
     (@call $t:ident $x:ident $name:ident) => { <$t>::$name($x) };
 }
@@ -266,11 +272,15 @@ unsafe extern "C" {
 
 float_trait! {
     sqrt, cbrt,
-    exp2, expm1 = exp_m1, log2, log10, log1p = ln_1p,
-    sin, cos, tan, arcsin = asin, arccos = acos, arctan = atan,
-    sinh, cosh, tanh,
+    exp2, log2, log10,
+    sin, cos, arccos = acos,
+    cosh,
     floor, ceil, trunc, rint = round_ties_even,
     radians = to_radians, degrees = to_degrees,
+    ;
+    // f(x) = x for zero and subnormal x: these give x itself there. The C library raises the
+    // underflow error for them, NumPy does not.
+    expm1 = exp_m1, log1p = ln_1p, tan, arcsin = asin, arctan = atan, sinh, tanh,
 }
 
 macro_rules! floats {
