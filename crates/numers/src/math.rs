@@ -4,22 +4,31 @@
 //! computation and their results put back after it. Otherwise one lane's overflow or underflow
 //! would raise a floating point error for the whole vector.
 
-/// `e^x` in the type of `x`.
-pub trait Exp {
+/// The functions here in the type of `x`.
+pub trait Vector {
     fn exp_vector(self) -> Self;
+    fn log_vector(self) -> Self;
 }
 
-impl Exp for f64 {
+impl Vector for f64 {
     #[inline(always)]
     fn exp_vector(self) -> f64 {
         exp(self)
     }
+    #[inline(always)]
+    fn log_vector(self) -> f64 {
+        log(self)
+    }
 }
 
-impl Exp for f32 {
+impl Vector for f32 {
     #[inline(always)]
     fn exp_vector(self) -> f32 {
         exp_f32(self)
+    }
+    #[inline(always)]
+    fn log_vector(self) -> f32 {
+        log_f32(self)
     }
 }
 
@@ -125,25 +134,150 @@ pub fn exp_f32(x: f32) -> f32 {
     if special { edge } else { e }
 }
 
+/// `ln x`, within 1 ULP: fdlibm's method, `x = 2^k (1 + f)` and a polynomial in `f / (2 + f)`.
+/// Zero gives -inf and the divide error, negative numbers NaN and the invalid error. Subnormal
+/// and huge numbers raise errors that NumPy does not; NumPy then repeats the work itself.
+#[inline(always)]
+pub fn log(x: f64) -> f64 {
+    const LN2_HI: f64 = f64::from_bits(0x3fe6_2e42_fee0_0000);
+    const LN2_LO: f64 = f64::from_bits(0x3dea_39ef_3579_3c76);
+    const LG: [u64; 7] = [
+        0x3fe5_5555_5555_5593,
+        0x3fd9_9999_9997_fa04,
+        0x3fd2_4924_9422_9359,
+        0x3fcc_71c5_1d8e_78af,
+        0x3fc7_4664_96cb_03de,
+        0x3fc3_9a09_d078_c69f,
+        0x3fc2_f112_df3e_5244,
+    ];
+    let lg = |i: usize| f64::from_bits(LG[i]);
+    let bits = x.to_bits();
+    // Zero, negative, infinite or NaN; on the bits, since comparisons raise errors for NaN.
+    let special = bits.wrapping_sub(1) >= f64::MAX.to_bits();
+    let subnormal = bits < f64::MIN_POSITIVE.to_bits();
+    let y = if special { 1.0 } else { x };
+    let scaled = (if subnormal { y } else { 1.0 }) * f64::from_bits(0x4350_0000_0000_0000); // 2^54
+    let y = if subnormal { scaled } else { y };
+    // y = 2^k m with m in [sqrt(2)/2, sqrt(2)).
+    let hi = y.to_bits() + ((0x3ff0_0000 - 0x3fe6_a09e) << 32);
+    let m = f64::from_bits((hi & 0x000f_ffff_ffff_ffff) + (0x3fe6_a09e << 32));
+    // The exponent field as a float, without an integer conversion, which AVX2 lacks.
+    let field = f64::from_bits((hi >> 52) | 0x4330_0000_0000_0000) - 4503599627370496.0;
+    let k = field - if subnormal { 1023.0 + 54.0 } else { 1023.0 };
+    let f = m - 1.0;
+    let hfsq = 0.5 * f * f;
+    let s = f / (2.0 + f);
+    let z = s * s;
+    let w = z * z;
+    let t1 = w * lg(5).mul_add(w, lg(3)).mul_add(w, lg(1));
+    let t2 = z * lg(6).mul_add(w, lg(4)).mul_add(w, lg(2)).mul_add(w, lg(0));
+    let r = t2 + t1;
+    let v = s * (hfsq + r) + k * LN2_LO - hfsq + f + k * LN2_HI;
+    // ln(±0) = -inf with the divide error, ln of a negative NaN with the invalid error,
+    // ln(inf) = inf, ln(NaN) = NaN. Every lane computes it: the errors must come from x.
+    let edge = -1.0 / x.abs() + x.sqrt();
+    if special { edge } else { v }
+}
+
+/// [`log`] for `f32`, in `f32` arithmetic. Within 1 ULP.
+#[inline(always)]
+pub fn log_f32(x: f32) -> f32 {
+    const LN2_HI: f32 = f32::from_bits(0x3f31_7180);
+    const LN2_LO: f32 = f32::from_bits(0x3717_f7d1);
+    const LG: [f32; 4] = [
+        0xaaaaaa as f32 / (1 << 24) as f32,
+        0xccce13 as f32 / (1 << 25) as f32,
+        0x91e9ee as f32 / (1 << 25) as f32,
+        0xf89e26 as f32 / (1 << 26) as f32,
+    ];
+    let bits = x.to_bits();
+    let special = bits.wrapping_sub(1) >= f32::MAX.to_bits();
+    let subnormal = bits < f32::MIN_POSITIVE.to_bits();
+    let y = if special { 1.0 } else { x };
+    let scaled = (if subnormal { y } else { 1.0 }) * 33554432.0; // 2^25
+    let y = if subnormal { scaled } else { y };
+    let hi = y.to_bits() + (0x3f80_0000 - 0x3f35_04f3);
+    let m = f32::from_bits((hi & 0x007f_ffff) + 0x3f35_04f3);
+    let field = f32::from_bits((hi >> 23) | 0x4b00_0000) - 8388608.0;
+    let k = field - if subnormal { 127.0 + 25.0 } else { 127.0 };
+    let f = m - 1.0;
+    let s = f / (2.0 + f);
+    let z = s * s;
+    let w = z * z;
+    let t1 = w * LG[3].mul_add(w, LG[1]);
+    let t2 = z * LG[2].mul_add(w, LG[0]);
+    let r = t2 + t1;
+    let hfsq = 0.5 * f * f;
+    let v = s * (hfsq + r) + k * LN2_LO - hfsq + f + k * LN2_HI;
+    let edge = -1.0 / x.abs() + x.sqrt();
+    if special { edge } else { v }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
-    fn exp_f32_is_within_one_ulp() {
-        let ulp = |a: f32, b: f32| {
-            let key = |x: f32| {
-                let bits = x.to_bits() as i32;
-                if bits < 0 { i32::MIN - bits } else { bits }
+    fn log_is_within_one_ulp() {
+        let mut seed = 0x9E3779B97F4A7C15u64;
+        let mut worst = 0;
+        for i in 0..2_000_000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            // Positive numbers of any size, and numbers near 1.
+            let x = match i % 2 {
+                0 => f64::from_bits(seed >> 1),
+                _ => 0.5 + (seed >> 11) as f64 / (1u64 << 53) as f64,
             };
-            if a == b || (a.is_nan() && b.is_nan()) {
-                0
-            } else {
-                key(a).abs_diff(key(b))
-            }
-        };
+            worst = worst.max(ulp(super::log(x), x.ln()));
+        }
+        for x in [
+            1.0,
+            2.0,
+            0.0,
+            -0.0,
+            -1.0,
+            5e-324,
+            f64::MIN_POSITIVE,
+            f64::MAX,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+            -f64::NAN,
+        ] {
+            assert!(
+                ulp(super::log(x), x.ln()) <= 1,
+                "{x}: {} != {}",
+                super::log(x),
+                x.ln()
+            );
+        }
+        assert!(worst <= 1, "{worst} ULP");
+    }
+
+    #[test]
+    fn log_f32_is_within_one_ulp() {
+        let mut worst = 0;
+        // Every positive float, and the special ones.
+        for bits in (0..f32::INFINITY.to_bits()).chain([
+            0x8000_0000,
+            0xbf80_0000,
+            0x7f80_0000,
+            0xff80_0000,
+            0x7fc0_0000,
+            0xffc0_0000,
+        ]) {
+            let x = f32::from_bits(bits);
+            worst = worst.max(ulp32(super::log_f32(x), (x as f64).ln() as f32));
+        }
+        assert!(worst <= 1, "{worst} ULP");
+    }
+
+    #[test]
+    fn exp_f32_is_within_one_ulp() {
         // Every float from -105 to 90, and the special ones.
         let (mut x, mut worst) = (-105.0f32, 0);
         while x < 90.0 {
-            worst = worst.max(ulp(super::exp_f32(x), (x as f64).exp() as f32));
+            worst = worst.max(ulp32(super::exp_f32(x), (x as f64).exp() as f32));
             x = f32::from_bits(if x < 0.0 {
                 x.to_bits() - 1
             } else {
@@ -161,10 +295,25 @@ mod tests {
             -1e30,
             f32::MIN_POSITIVE,
         ] {
-            assert!(ulp(super::exp_f32(x), (x as f64).exp() as f32) <= 1, "{x}");
+            assert!(
+                ulp32(super::exp_f32(x), (x as f64).exp() as f32) <= 1,
+                "{x}"
+            );
         }
         assert!(worst <= 1, "{worst} ULP");
     }
+    fn ulp32(a: f32, b: f32) -> u32 {
+        let key = |x: f32| {
+            let bits = x.to_bits() as i32;
+            if bits < 0 { i32::MIN - bits } else { bits }
+        };
+        if a == b || (a.is_nan() && b.is_nan()) {
+            0
+        } else {
+            key(a).abs_diff(key(b))
+        }
+    }
+
     /// Distance in units in the last place.
     fn ulp(a: f64, b: f64) -> u64 {
         if a == b || (a.is_nan() && b.is_nan()) {

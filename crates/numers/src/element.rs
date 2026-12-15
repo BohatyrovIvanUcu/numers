@@ -225,6 +225,7 @@ macro_rules! float_trait {
             fn arccosh(self) -> Self;
             fn arctanh(self) -> Self;
             fn exp(self) -> Self;
+            fn log(self) -> Self;
             $(fn $name(self) -> Self;)*
         }
         float_trait!(@impl f32 $($name $(= $rust)?,)*);
@@ -246,7 +247,8 @@ macro_rules! float_trait {
             fn arcsinh(self) -> Self { unsafe { asinh(self as f64) as $t } }
             fn arccosh(self) -> Self { unsafe { acosh(self as f64) as $t } }
             fn arctanh(self) -> Self { unsafe { atanh(self as f64) as $t } }
-            #[inline(always)] fn exp(self) -> Self { crate::math::Exp::exp_vector(self) }
+            #[inline(always)] fn exp(self) -> Self { crate::math::Vector::exp_vector(self) }
+            #[inline(always)] fn log(self) -> Self { crate::math::Vector::log_vector(self) }
             $(#[inline(always)] fn $name(self) -> Self { float_trait!(@call $t self $name $($rust)?) })*
         }
     };
@@ -264,7 +266,7 @@ unsafe extern "C" {
 
 float_trait! {
     sqrt, cbrt,
-    exp2, expm1 = exp_m1, log = ln, log2, log10, log1p = ln_1p,
+    exp2, expm1 = exp_m1, log2, log10, log1p = ln_1p,
     sin, cos, tan, arcsin = asin, arccos = acos, arctan = atan,
     sinh, cosh, tanh,
     floor, ceil, trunc, rint = round_ties_even,
