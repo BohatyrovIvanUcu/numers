@@ -115,17 +115,22 @@ fn lu(a: &Mat<f64>) -> Result<faer::linalg::solvers::PartialPivLu<f64>> {
 /// # Ok::<(), numers::Error>(())
 /// ```
 pub fn solve(a: &impl AsView<f64>, b: &impl AsView<f64>) -> Result<Array<f64>> {
-    let (a, b) = (square(a.as_view())?, b.as_view());
-    let one = b.shape().len() == 1;
-    let b = load(b)?;
-    if b.nrows() != a.nrows() {
-        return Err(Error::ShapeMismatch);
+    // SAFETY: the inputs are only read.
+    unsafe {
+        crate::par::faer(|| {
+            let (a, b) = (square(a.as_view())?, b.as_view());
+            let one = b.shape().len() == 1;
+            let b = load(b)?;
+            if b.nrows() != a.nrows() {
+                return Err(Error::ShapeMismatch);
+            }
+            let x = store(faer::linalg::solvers::Solve::solve(&lu(&a)?, &b).as_ref());
+            if one {
+                return Ok(vector(x.into_vec()));
+            }
+            Ok(x)
+        })
     }
-    let x = store(faer::linalg::solvers::Solve::solve(&lu(&a)?, &b).as_ref());
-    if one {
-        return Ok(vector(x.into_vec()));
-    }
-    Ok(x)
 }
 
 /// The inverse matrix, or `Error::Singular` as in [`solve`].
@@ -137,7 +142,8 @@ pub fn solve(a: &impl AsView<f64>, b: &impl AsView<f64>) -> Result<Array<f64>> {
 /// # Ok::<(), numers::Error>(())
 /// ```
 pub fn inv(a: &impl AsView<f64>) -> Result<Array<f64>> {
-    Ok(store(lu(&square(a.as_view())?)?.inverse().as_ref()))
+    // SAFETY: the inputs are only read.
+    unsafe { crate::par::faer(|| Ok(store(lu(&square(a.as_view())?)?.inverse().as_ref()))) }
 }
 
 /// The sign of the determinant (0 for a singular matrix) and the logarithm of its absolute value.
@@ -149,57 +155,73 @@ pub fn inv(a: &impl AsView<f64>) -> Result<Array<f64>> {
 /// # Ok::<(), numers::Error>(())
 /// ```
 pub fn slogdet(a: &impl AsView<f64>) -> Result<(f64, f64)> {
-    slogdet_checked(a).map(|(sign, log, _)| (sign, log))
+    // SAFETY: the inputs are only read.
+    unsafe { crate::par::faer(|| slogdet_checked(a).map(|(sign, log, _)| (sign, log))) }
 }
 
 /// [`slogdet`], and whether the matrix is singular to working precision.
 pub fn slogdet_checked(a: &impl AsView<f64>) -> Result<(f64, f64, bool)> {
-    let a = square(a.as_view())?;
-    let lu = a.partial_piv_lu();
-    let near = near_singular(&lu);
-    let (forward, _) = lu.P().arrays();
-    // Each cycle of the permutation of length k is k - 1 swaps.
-    let mut seen = vec![false; forward.len()];
-    let mut sign = 1.0;
-    for start in 0..forward.len() {
-        let mut i = start;
-        while !seen[i] {
-            seen[i] = true;
-            i = forward[i];
-            if i != start && !seen[i] {
-                sign = -sign;
+    // SAFETY: the inputs are only read.
+    unsafe {
+        crate::par::faer(|| {
+            let a = square(a.as_view())?;
+            let lu = a.partial_piv_lu();
+            let near = near_singular(&lu);
+            let (forward, _) = lu.P().arrays();
+            // Each cycle of the permutation of length k is k - 1 swaps.
+            let mut seen = vec![false; forward.len()];
+            let mut sign = 1.0;
+            for start in 0..forward.len() {
+                let mut i = start;
+                while !seen[i] {
+                    seen[i] = true;
+                    i = forward[i];
+                    if i != start && !seen[i] {
+                        sign = -sign;
+                    }
+                }
             }
-        }
+            let mut log = 0.0;
+            // As NumPy: in order along the diagonal.
+            for i in 0..a.nrows() {
+                let x = *lu.U().get(i, i);
+                if x == 0.0 {
+                    return Ok((0.0, f64::NEG_INFINITY, near));
+                }
+                if x < 0.0 {
+                    sign = -sign;
+                }
+                log += x.abs().ln();
+            }
+            Ok((sign, log, near))
+        })
     }
-    let mut log = 0.0;
-    // As NumPy: in order along the diagonal.
-    for i in 0..a.nrows() {
-        let x = *lu.U().get(i, i);
-        if x == 0.0 {
-            return Ok((0.0, f64::NEG_INFINITY, near));
-        }
-        if x < 0.0 {
-            sign = -sign;
-        }
-        log += x.abs().ln();
-    }
-    Ok((sign, log, near))
 }
 
 /// The determinant. Computed as NumPy does, from [`slogdet`]: `sign * exp(log)`.
 pub fn det(a: &impl AsView<f64>) -> Result<f64> {
-    let (sign, log) = slogdet(a)?;
-    Ok(sign * log.exp())
+    // SAFETY: the inputs are only read.
+    unsafe {
+        crate::par::faer(|| {
+            let (sign, log) = slogdet(a)?;
+            Ok(sign * log.exp())
+        })
+    }
 }
 
 /// `L` with `a == L @ L.T`, from the lower triangle of `a`; the upper one is ignored. With
 /// `upper`, `U` with `a == U.T @ U` from the upper triangle.
 pub fn cholesky(a: &impl AsView<f64>, upper: bool) -> Result<Array<f64>> {
-    let a = square(a.as_view())?;
-    let side = if upper { Side::Upper } else { Side::Lower };
-    let l = a.llt(side).map_err(|_| Error::NotPositiveDefinite)?;
-    let l = l.L();
-    Ok(store(if upper { l.transpose() } else { l }))
+    // SAFETY: the inputs are only read.
+    unsafe {
+        crate::par::faer(|| {
+            let a = square(a.as_view())?;
+            let side = if upper { Side::Upper } else { Side::Lower };
+            let l = a.llt(side).map_err(|_| Error::NotPositiveDefinite)?;
+            let l = l.L();
+            Ok(store(if upper { l.transpose() } else { l }))
+        })
+    }
 }
 
 /// The eigenvalues in ascending order and the eigenvectors (columns) of a symmetric matrix, from its
@@ -214,32 +236,42 @@ pub fn cholesky(a: &impl AsView<f64>, upper: bool) -> Result<Array<f64>> {
 /// # Ok::<(), numers::Error>(())
 /// ```
 pub fn eigh(a: &impl AsView<f64>, upper: bool) -> Result<(Array<f64>, Array<f64>)> {
-    let a = square(a.as_view())?;
-    let side = if upper { Side::Upper } else { Side::Lower };
-    let (a, scale) = balanced(a);
-    let e = a
-        .self_adjoint_eigen(side)
-        .map_err(|_| Error::NoConvergence)?;
-    let w = e
-        .S()
-        .column_vector()
-        .iter()
-        .map(|&w| times_pow2(w, scale))
-        .collect();
-    Ok((vector(w), store(e.U())))
+    // SAFETY: the inputs are only read.
+    unsafe {
+        crate::par::faer(|| {
+            let a = square(a.as_view())?;
+            let side = if upper { Side::Upper } else { Side::Lower };
+            let (a, scale) = balanced(a);
+            let e = a
+                .self_adjoint_eigen(side)
+                .map_err(|_| Error::NoConvergence)?;
+            let w = e
+                .S()
+                .column_vector()
+                .iter()
+                .map(|&w| times_pow2(w, scale))
+                .collect();
+            Ok((vector(w), store(e.U())))
+        })
+    }
 }
 
 /// The eigenvalues of a symmetric matrix in ascending order, see [`eigh`].
 pub fn eigvalsh(a: &impl AsView<f64>, upper: bool) -> Result<Array<f64>> {
-    let a = square(a.as_view())?;
-    let side = if upper { Side::Upper } else { Side::Lower };
-    let (a, scale) = balanced(a);
-    let w = a
-        .self_adjoint_eigenvalues(side)
-        .map_err(|_| Error::NoConvergence)?;
-    Ok(vector(
-        w.into_iter().map(|w| times_pow2(w, scale)).collect(),
-    ))
+    // SAFETY: the inputs are only read.
+    unsafe {
+        crate::par::faer(|| {
+            let a = square(a.as_view())?;
+            let side = if upper { Side::Upper } else { Side::Lower };
+            let (a, scale) = balanced(a);
+            let w = a
+                .self_adjoint_eigenvalues(side)
+                .map_err(|_| Error::NoConvergence)?;
+            Ok(vector(
+                w.into_iter().map(|w| times_pow2(w, scale)).collect(),
+            ))
+        })
+    }
 }
 
 /// `(u, s, vh)` with `a == u @ diag(s) @ vh` and `s` in descending order. With `full`, `u` and
@@ -253,17 +285,27 @@ pub fn eigvalsh(a: &impl AsView<f64>, upper: bool) -> Result<Array<f64>> {
 /// # Ok::<(), numers::Error>(())
 /// ```
 pub fn svd(a: &impl AsView<f64>, full: bool) -> Result<(Array<f64>, Array<f64>, Array<f64>)> {
-    let (u, s, v) = decompose_svd(load(a.as_view())?, full)?;
-    Ok((store(u.as_ref()), vector(s), store(v.transpose())))
+    // SAFETY: the inputs are only read.
+    unsafe {
+        crate::par::faer(|| {
+            let (u, s, v) = decompose_svd(load(a.as_view())?, full)?;
+            Ok((store(u.as_ref()), vector(s), store(v.transpose())))
+        })
+    }
 }
 
 /// The singular values in descending order, see [`svd`].
 pub fn svdvals(a: &impl AsView<f64>) -> Result<Array<f64>> {
-    let (a, scale) = balanced(load(a.as_view())?);
-    let s = a.singular_values().map_err(|_| Error::NoConvergence)?;
-    Ok(vector(
-        s.into_iter().map(|s| times_pow2(s, scale)).collect(),
-    ))
+    // SAFETY: the inputs are only read.
+    unsafe {
+        crate::par::faer(|| {
+            let (a, scale) = balanced(load(a.as_view())?);
+            let s = a.singular_values().map_err(|_| Error::NoConvergence)?;
+            Ok(vector(
+                s.into_iter().map(|s| times_pow2(s, scale)).collect(),
+            ))
+        })
+    }
 }
 
 /// `(q, r)` with `a == q @ r`, orthonormal columns in `q` and `r` upper triangular. With
@@ -278,21 +320,26 @@ pub fn svdvals(a: &impl AsView<f64>) -> Result<Array<f64>> {
 /// # Ok::<(), numers::Error>(())
 /// ```
 pub fn qr(a: &impl AsView<f64>, complete: bool) -> Result<(Array<f64>, Array<f64>)> {
-    let (a, e) = balanced(load(a.as_view())?);
-    let (m, n) = a.shape();
-    let qr = a.qr();
-    let r = if complete { qr.R() } else { qr.thin_R() };
-    let rows = if complete { m } else { r.nrows() };
-    let r = Mat::from_fn(rows, n, |i, j| match i < r.nrows() {
-        true => times_pow2(*r.get(i, j), e),
-        false => 0.0,
-    });
-    let q = if complete {
-        qr.compute_Q()
-    } else {
-        qr.compute_thin_Q()
-    };
-    Ok((store(q.as_ref()), store(r.as_ref())))
+    // SAFETY: the inputs are only read.
+    unsafe {
+        crate::par::faer(|| {
+            let (a, e) = balanced(load(a.as_view())?);
+            let (m, n) = a.shape();
+            let qr = a.qr();
+            let r = if complete { qr.R() } else { qr.thin_R() };
+            let rows = if complete { m } else { r.nrows() };
+            let r = Mat::from_fn(rows, n, |i, j| match i < r.nrows() {
+                true => times_pow2(*r.get(i, j), e),
+                false => 0.0,
+            });
+            let q = if complete {
+                qr.compute_Q()
+            } else {
+                qr.compute_thin_Q()
+            };
+            Ok((store(q.as_ref()), store(r.as_ref())))
+        })
+    }
 }
 
 /// The least-squares solution of `a @ x == b`, from [`lstsq`].
@@ -321,52 +368,62 @@ pub struct Lstsq {
 /// # Ok::<(), numers::Error>(())
 /// ```
 pub fn lstsq(a: &impl AsView<f64>, b: &impl AsView<f64>, rcond: Option<f64>) -> Result<Lstsq> {
-    let (a, b) = (load(a.as_view())?, b.as_view());
-    let one = b.shape().len() == 1;
-    let b = load(b)?;
-    let (m, n) = a.shape();
-    if b.nrows() != m {
-        return Err(Error::ShapeMismatch);
+    // SAFETY: the inputs are only read.
+    unsafe {
+        crate::par::faer(|| {
+            let (a, b) = (load(a.as_view())?, b.as_view());
+            let one = b.shape().len() == 1;
+            let b = load(b)?;
+            let (m, n) = a.shape();
+            if b.nrows() != m {
+                return Err(Error::ShapeMismatch);
+            }
+            let (u, s, v) = decompose_svd(a.clone(), false)?;
+            let cutoff =
+                rcond.unwrap_or(f64::EPSILON * m.max(n) as f64) * s.first().copied().unwrap_or(0.0);
+            let rank = s.iter().filter(|&&s| s > cutoff).count();
+            // x = V diag(1/s) U^T b, without the small singular values.
+            let mut c = u.transpose() * &b;
+            for (i, &s) in s.iter().enumerate() {
+                let scale = if s > cutoff { 1.0 / s } else { 0.0 };
+                (0..c.ncols()).for_each(|j| *c.get_mut(i, j) *= scale);
+            }
+            let x = &v * &c;
+            let residuals = match rank == n && m > n {
+                true => {
+                    let r = &b - &a * &x;
+                    (0..r.ncols())
+                        .map(|j| (0..m).map(|i| r.get(i, j).powi(2)).sum())
+                        .collect()
+                }
+                false => Vec::new(),
+            };
+            let x = store(x.as_ref());
+            Ok(Lstsq {
+                x: if one { vector(x.into_vec()) } else { x },
+                residuals: vector(residuals),
+                rank,
+                s: vector(s),
+            })
+        })
     }
-    let (u, s, v) = decompose_svd(a.clone(), false)?;
-    let cutoff =
-        rcond.unwrap_or(f64::EPSILON * m.max(n) as f64) * s.first().copied().unwrap_or(0.0);
-    let rank = s.iter().filter(|&&s| s > cutoff).count();
-    // x = V diag(1/s) U^T b, without the small singular values.
-    let mut c = u.transpose() * &b;
-    for (i, &s) in s.iter().enumerate() {
-        let scale = if s > cutoff { 1.0 / s } else { 0.0 };
-        (0..c.ncols()).for_each(|j| *c.get_mut(i, j) *= scale);
-    }
-    let x = &v * &c;
-    let residuals = match rank == n && m > n {
-        true => {
-            let r = &b - &a * &x;
-            (0..r.ncols())
-                .map(|j| (0..m).map(|i| r.get(i, j).powi(2)).sum())
-                .collect()
-        }
-        false => Vec::new(),
-    };
-    let x = store(x.as_ref());
-    Ok(Lstsq {
-        x: if one { vector(x.into_vec()) } else { x },
-        residuals: vector(residuals),
-        rank,
-        s: vector(s),
-    })
 }
 
 /// The pseudo-inverse. Singular values up to `rcond` times the largest count as zero; NumPy's
 /// default is `1e-15`.
 pub fn pinv(a: &impl AsView<f64>, rcond: f64) -> Result<Array<f64>> {
-    let (u, s, mut v) = decompose_svd(load(a.as_view())?, false)?;
-    let cutoff = rcond * s.iter().copied().fold(0.0, f64::max);
-    for (j, &s) in s.iter().enumerate() {
-        let scale = if s > cutoff { 1.0 / s } else { 0.0 };
-        (0..v.nrows()).for_each(|i| *v.get_mut(i, j) *= scale);
+    // SAFETY: the inputs are only read.
+    unsafe {
+        crate::par::faer(|| {
+            let (u, s, mut v) = decompose_svd(load(a.as_view())?, false)?;
+            let cutoff = rcond * s.iter().copied().fold(0.0, f64::max);
+            for (j, &s) in s.iter().enumerate() {
+                let scale = if s > cutoff { 1.0 / s } else { 0.0 };
+                (0..v.nrows()).for_each(|i| *v.get_mut(i, j) *= scale);
+            }
+            Ok(store((&v * u.transpose()).as_ref()))
+        })
     }
-    Ok(store((&v * u.transpose()).as_ref()))
 }
 
 /// How many singular values exceed the largest times machine precision times the longer side.
@@ -378,8 +435,13 @@ pub fn pinv(a: &impl AsView<f64>, rcond: f64) -> Result<Array<f64>> {
 /// # Ok::<(), numers::Error>(())
 /// ```
 pub fn matrix_rank(a: &impl AsView<f64>) -> Result<usize> {
-    let side = a.as_view().shape().iter().copied().max().unwrap_or(0);
-    let s = svdvals(a)?;
-    let tol = s.as_slice().iter().copied().fold(0.0, f64::max) * side as f64 * f64::EPSILON;
-    Ok(s.as_slice().iter().filter(|&&s| s > tol).count())
+    // SAFETY: the inputs are only read.
+    unsafe {
+        crate::par::faer(|| {
+            let side = a.as_view().shape().iter().copied().max().unwrap_or(0);
+            let s = svdvals(a)?;
+            let tol = s.as_slice().iter().copied().fold(0.0, f64::max) * side as f64 * f64::EPSILON;
+            Ok(s.as_slice().iter().filter(|&&s| s > tol).count())
+        })
+    }
 }

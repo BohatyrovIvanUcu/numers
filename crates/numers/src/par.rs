@@ -81,7 +81,7 @@ fn raise(errors: u32) {
 }
 
 /// Lets a value cross threads that the compiler cannot see are safe to cross.
-struct Shared<T>(T);
+pub(crate) struct Shared<T>(pub(crate) T);
 // SAFETY: see the callers.
 unsafe impl<T> Send for Shared<T> {}
 unsafe impl<T> Sync for Shared<T> {}
@@ -90,7 +90,7 @@ impl<T> Shared<T> {
     fn get(&self) -> &T {
         &self.0
     }
-    fn into_inner(self) -> T {
+    pub(crate) fn into_inner(self) -> T {
         self.0
     }
 }
@@ -149,6 +149,40 @@ pub(crate) unsafe fn join<A, B>(a: impl FnOnce() -> A, b: impl FnOnce() -> B) ->
     let ((a, ea), (b, eb)) = (a.into_inner(), b.into_inner());
     raise(mine | ea | eb);
     (a, b)
+}
+
+/// Multiplications in a matrix product from which threads pay off: about 128 x 128 x 128.
+pub(crate) const GEMM_THREADS: usize = 1 << 21;
+
+/// `f()` on the pool, with faer's parallelism set to it, or to one thread where there is none.
+/// Errors raised on any thread of the pool meanwhile are raised here.
+///
+/// # Safety
+/// `f` runs on another thread.
+pub(crate) unsafe fn faer<R>(f: impl FnOnce() -> R) -> R {
+    let Some(pool) = pool() else {
+        // Not faer's own default: that would start rayon's global pool.
+        faer::set_global_parallelism(faer::Par::Seq);
+        return f();
+    };
+    if pool.current_thread_index().is_some() {
+        return f(); // inside an outer call, which collects the errors
+    }
+    faer::set_global_parallelism(faer::Par::rayon(pool.current_num_threads()));
+    let mine = take_errors();
+    let f = Shared(f);
+    let r = pool.install(move || {
+        take_errors();
+        let r = black_box(f.into_inner()());
+        Shared((r, take_errors()))
+    });
+    let others = pool
+        .broadcast(|_| take_errors())
+        .into_iter()
+        .fold(0, |a, b| a | b);
+    let (r, errors) = r.into_inner();
+    raise(mine | errors | others);
+    r
 }
 
 #[cfg(test)]

@@ -103,7 +103,7 @@ assert_eq!(c.as_slice(), &[12.0, 24.0, 36.0, 18.0, 30.0, 42.0]);
 ## Status
 
 Early alpha. Next up is speed where numers is still behind: faster `power`, `sin` and the
-other transcendental functions, threads for matrix products and more reductions, and a radix sort.
+other transcendental functions, threads for more reductions, and a radix sort.
 
 ## License
 

@@ -151,8 +151,20 @@ macro_rules! reduce {
                 (sum as f64 / count) as $mean
             }
             $(const GEMM: Option<Gemm<$t>> = Some(|[m, k, n], (a, sa), (b, sb), (out, so)| unsafe {
-                let (rsa, csa, rsb, csb) = (sa[0], sa[1], sb[0], sb[1]);
-                matrixmultiply::$gemm(m, k, n, 1.0, a, rsa, csa, b, rsb, csb, 0.0, out, so[0], so[1])
+                let _ = stringify!($gemm); // only marks the types that have it
+                let a = faer::MatRef::from_raw_parts(a, m, k, sa[0], sa[1]);
+                let b = faer::MatRef::from_raw_parts(b, k, n, sb[0], sb[1]);
+                let out = faer::MatMut::from_raw_parts_mut(out, m, n, so[0], so[1]);
+                let product = || {
+                    let par = faer::get_global_parallelism();
+                    faer::linalg::matmul::matmul(out, faer::Accum::Replace, a, b, 1.0, par)
+                };
+                if m * k * n >= crate::par::GEMM_THREADS {
+                    crate::par::faer(product)
+                } else {
+                    faer::set_global_parallelism(faer::Par::Seq);
+                    product()
+                }
             });)?
         }
     )*};
