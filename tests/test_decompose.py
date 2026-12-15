@@ -136,11 +136,12 @@ def test_runs_in_rust():
 def test_big_and_threads():
     rng = numpy.random.default_rng(0)
     a = rng.standard_normal((300, 300))
-    threads = len(os.listdir("/proc/self/task"))
+    tasks = "/proc/self/task"  # Linux only
+    threads = len(os.listdir(tasks)) if os.path.exists(tasks) else None
     close(*both(lambda np, a: np.linalg.solve(a, a[0]), a), scale=1e3)
     close(*both(lambda np, a: np.linalg.svd(a, compute_uv=False), a), scale=1e3)
     close(*both(lambda np, a: np.linalg.eigvalsh(a + a.T), a), scale=1e3)
-    assert len(os.listdir("/proc/self/task")) == threads
+    assert threads is None or len(os.listdir(tasks)) == threads
 
 
 def test_nothing_leaks():

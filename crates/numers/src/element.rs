@@ -319,8 +319,12 @@ macro_rules! floats {
             fn remainder(self, other: Self) -> Self {
                 let modulo = self % other;
                 if other == 0.0 {
-                    modulo
-                } else if modulo == 0.0 {
+                    return modulo;
+                }
+                // NumPy finds the quotient too and warns when it overflows; the C library's fmod
+                // raises the same errors on Linux only.
+                std::hint::black_box(self.floor_divide(other));
+                if modulo == 0.0 {
                     (0.0 as $t).copysign(other)
                 } else if (other < 0.0) != (modulo < 0.0) {
                     modulo + other

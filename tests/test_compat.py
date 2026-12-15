@@ -2,6 +2,7 @@
 
 import copy
 import inspect
+import multiprocessing as mp
 import pickle
 import subprocess
 import sys
@@ -262,11 +263,11 @@ def test_matplotlib():
 def test_works_after_fork_and_spawn():
     code = ("import numers as np, multiprocessing as mp\n"
             "if __name__ == '__main__':\n"
-            "  for how in ('fork', 'spawn'):\n"
+            "  for how in {'fork', 'spawn'} & set(mp.get_all_start_methods()):\n"
             "    with mp.get_context(how).Pool(2) as p: print(p.map(np.sum, [np.arange(3), np.arange(4)]))")
     import pathlib, tempfile
     with tempfile.TemporaryDirectory() as d:
         path = pathlib.Path(d, "main.py")
         path.write_text(code)
         out = subprocess.run([sys.executable, str(path)], capture_output=True, text=True, timeout=60)
-    assert out.stdout.count("[np.int64(3), np.int64(6)]") == 2, out.stderr
+    assert out.stdout.count("[np.int64(3), np.int64(6)]") == len({"fork", "spawn"} & set(mp.get_all_start_methods())), out.stderr

@@ -68,8 +68,8 @@ impl Kind {
         KINDS.get(usize::try_from(n).ok()?).copied()
     }
 
-    /// The type NumPy uses by default. C's `long` is the same as `int` or as `long long`, and
-    /// NumPy prefers it over both.
+    /// The type NumPy's promotion gives: the first of C's types with that size, so `int` before
+    /// `long` (both 32 bits on Windows) and `long` before `long long` (both 64 bits on Linux).
     pub fn type_num(self) -> c_int {
         let t = match self {
             Bool => NPY_TYPES::NPY_BOOL,
@@ -77,12 +77,12 @@ impl Kind {
             U8 => NPY_TYPES::NPY_UBYTE,
             I16 => NPY_TYPES::NPY_SHORT,
             U16 => NPY_TYPES::NPY_USHORT,
-            I32 if LONG_IS_64 => NPY_TYPES::NPY_INT,
-            U32 if LONG_IS_64 => NPY_TYPES::NPY_UINT,
-            I64 if !LONG_IS_64 => NPY_TYPES::NPY_LONGLONG,
-            U64 if !LONG_IS_64 => NPY_TYPES::NPY_ULONGLONG,
-            I32 | I64 => NPY_TYPES::NPY_LONG,
-            U32 | U64 => NPY_TYPES::NPY_ULONG,
+            I32 => NPY_TYPES::NPY_INT,
+            U32 => NPY_TYPES::NPY_UINT,
+            I64 if LONG_IS_64 => NPY_TYPES::NPY_LONG,
+            U64 if LONG_IS_64 => NPY_TYPES::NPY_ULONG,
+            I64 => NPY_TYPES::NPY_LONGLONG,
+            U64 => NPY_TYPES::NPY_ULONGLONG,
             F32 => NPY_TYPES::NPY_FLOAT,
             F64 => NPY_TYPES::NPY_DOUBLE,
         };

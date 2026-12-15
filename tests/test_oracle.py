@@ -1,6 +1,8 @@
 """Ported functions must behave exactly like NumPy."""
 
 import operator
+import platform
+import sys
 import warnings
 
 import numpy
@@ -126,6 +128,8 @@ SPECIAL = [0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 2.0, -2.0, 3.0, 1e-310, -1e-310, 1e3
 @pytest.mark.parametrize("name", PORTED)
 @pytest.mark.parametrize("dtype", "fd")
 def test_special_values(name, dtype):
+    if (name, dtype) == ("tan", "d") and sys.platform == "darwin" and platform.machine() == "arm64":
+        pytest.xfail("NumPy's tan on macOS arm64 has warnings of its own")
     with numpy.errstate(all="ignore"):
         values = numpy.array(SPECIAL, dtype)
     if PORTED[name].inputs == 1:

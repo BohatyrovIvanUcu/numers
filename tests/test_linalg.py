@@ -1,6 +1,8 @@
 """Products of vectors and matrices. Sums of floats may differ from OpenBLAS in the last bits."""
 
 import operator
+import platform
+import sys
 import types
 
 import numpy
@@ -11,6 +13,10 @@ from hypothesis.extra import numpy as hnp
 import numers
 from functions import FLOATS, INTS, NUMBERS
 from test_oracle import ours, outcome
+
+# NumPy's matrix products on macOS arm64 use Accelerate, which warns about underflow and overflow by
+# rules of its own.
+ACCELERATE = pytest.mark.xfail(sys.platform == "darwin" and platform.machine() == "arm64", reason="Accelerate's warnings")
 
 PRODUCTS = ["matmul", "dot", "inner", "vdot", "outer", "cross"]
 VALUES = [0.0, 1.0, -2.0, 0.5, 3.25, 1e-3, -7.125]
@@ -126,6 +132,7 @@ def test_large(dtype, m, k, n):
             compare(lambda np, a, b: b @ a, [a.T, b[:, 0]], 100 * 100 * 4 * k)
 
 
+@ACCELERATE
 def test_warnings():
     big, inf = numpy.full((3, 3), 1e200), numpy.array([[float("inf"), 0, 0], [0, 1, 0], [0, 0, 1]])
     tiny = numpy.full((3, 3), 1e-200)
@@ -183,6 +190,7 @@ def test_out():
             numpy.testing.assert_array_equal(mine, theirs)
 
 
+@ACCELERATE
 @pytest.mark.parametrize("n", [3, 8])
 @pytest.mark.parametrize("value, kind", [(1e-200, "under"), (1e200, "over")])
 def test_errors_with_out(n, value, kind):
@@ -194,6 +202,7 @@ def test_errors_with_out(n, value, kind):
             lambda np, a: operator.imatmul(a.copy(), a), lambda np, a: a @ a, lambda np, a: np.dot(a[0], a[0]),
         ]:
             want, got = outcome(f, [numpy, a]), outcome(f, [numers, ours(a)])
+            assert isinstance(want[0], tuple) and isinstance(got[0], tuple), (want, got)
             assert want == got and want[0][0] is FloatingPointError
 
 
