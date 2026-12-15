@@ -23,6 +23,9 @@ def same(got, want, flags=True, zero_signs=False):
         return
     if not isinstance(want, numpy.ndarray):
         assert type(got) is type(want), (got, want)
+        if not isinstance(want, numpy.generic):  # from an object array: maybe range(10**10)
+            assert got is want or repr(got) == repr(want), (got, want)
+            return
         numpy.testing.assert_equal(got, want)
         return
     assert type(got) is (numers.Array if want.ndim else numpy.ndarray)
