@@ -74,6 +74,7 @@ LEGACY = {
     "poly", "polyadd", "polyder", "polydiv", "polyfit", "polyint", "polymul", "polysub", "polyval", "roots",
     "test", "info", "show_config", "show_runtime", "get_include",
     "array2string", "array_repr", "array_str", "format_float_positional", "format_float_scientific",
+    "base_repr", "binary_repr",
     "printoptions", "get_printoptions", "set_printoptions",
     "save", "savez", "savez_compressed", "load", "loadtxt", "savetxt", "genfromtxt", "fromregex",
     "frompyfunc", "apply_along_axis", "apply_over_axes", "fromiter", "fromfunction",
@@ -130,7 +131,16 @@ def status():
               "diff", "ediff1d", "gradient", "trapezoid", "convolve", "correlate", "interp",
               "cov", "corrcoef", "digitize", "histogram_bin_edges", "histogram2d", "histogramdd",
               "lexsort", "isin", "intersect1d", "union1d", "setdiff1d", "setxor1d",
-              "unique_all", "unique_counts", "unique_inverse", "unique_values"}
+              "unique_all", "unique_counts", "unique_inverse", "unique_values",
+              "pad", "append", "insert", "delete", "resize", "trim_zeros",
+              "copy", "ndarray.copy", "copyto", "fill_diagonal", "ndarray.fill",
+              "diagonal", "ndarray.diagonal", "trace", "ndarray.trace",
+              "argwhere", "extract", "compress", "ndarray.compress",
+              "choose", "ndarray.choose", "select", "piecewise",
+              "place", "put", "ndarray.put", "putmask", "put_along_axis", "take_along_axis",
+              "ravel_multi_index", "unravel_index", "ix_", "packbits", "unpackbits",
+              "astype", "ndarray.astype", "ascontiguousarray", "asfortranarray",
+              "asarray_chkfinite", "require", "array", "asarray", "asanyarray"}
 
     def kind(name):
         if name in PORTED or name in others or ("." not in name and getattr(numpy, name) in rust):

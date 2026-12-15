@@ -12,7 +12,7 @@ use crate::array::{Types, adopt_all, types};
 use crate::linalg::{Product, cross, outer, product, product_into, via_method};
 use crate::reduce::{norm, replace};
 use crate::select;
-use crate::{create_fn, decompose, extra_fn, index, math_fn, nan_fn, shape_fn, sort};
+use crate::{create_fn, decompose, extra_fn, index, manip_fn, math_fn, nan_fn, shape_fn, sort};
 
 /// Calls a NumPy function and turns the new arrays it returns into `Array`s.
 #[pyclass(frozen, dict, weakref, module = "numers")]
@@ -248,11 +248,46 @@ const PORTED: &[(&str, &str, Rust)] = &[
     ("numpy", "unique_counts", extra_fn::unique_counts),
     ("numpy", "unique_inverse", extra_fn::unique_inverse),
     ("numpy", "unique_values", extra_fn::unique_values),
+    ("numpy", "pad", manip_fn::pad),
+    ("numpy", "append", manip_fn::append),
+    ("numpy", "insert", manip_fn::insert),
+    ("numpy", "delete", manip_fn::delete),
+    ("numpy", "resize", manip_fn::resize),
+    ("numpy", "trim_zeros", manip_fn::trim_zeros),
+    ("numpy", "copy", manip_fn::copy),
+    ("numpy", "copyto", manip_fn::copyto),
+    ("numpy", "fill_diagonal", manip_fn::fill_diagonal),
+    ("numpy", "diagonal", manip_fn::diagonal),
+    ("numpy", "trace", manip_fn::trace),
+    ("numpy", "argwhere", manip_fn::argwhere),
+    ("numpy", "extract", manip_fn::extract),
+    ("numpy", "compress", manip_fn::compress),
+    ("numpy", "choose", manip_fn::choose),
+    ("numpy", "select", manip_fn::select),
+    ("numpy", "piecewise", manip_fn::piecewise),
+    ("numpy", "place", manip_fn::place),
+    ("numpy", "put", manip_fn::put),
+    ("numpy", "putmask", manip_fn::putmask),
+    ("numpy", "put_along_axis", manip_fn::put_along_axis),
+    ("numpy", "take_along_axis", manip_fn::take_along_axis),
+    ("numpy", "ravel_multi_index", manip_fn::ravel_multi_index),
+    ("numpy", "unravel_index", manip_fn::unravel_index),
+    ("numpy", "ix_", manip_fn::ix_),
+    ("numpy", "packbits", manip_fn::packbits),
+    ("numpy", "unpackbits", manip_fn::unpackbits),
+    ("numpy", "astype", manip_fn::astype),
+    ("numpy", "ascontiguousarray", manip_fn::ascontiguousarray),
+    ("numpy", "asfortranarray", manip_fn::asfortranarray),
+    ("numpy", "asarray_chkfinite", manip_fn::asarray_chkfinite),
+    ("numpy", "require", manip_fn::require),
+    ("numpy", "array", manip_fn::array_fn),
+    ("numpy", "asarray", manip_fn::asarray_fn),
+    ("numpy", "asanyarray", manip_fn::asanyarray),
 ];
 
 /// Methods with the same parameters as the function, and `sort` and `partition`, which work in
 /// place.
-const METHODS: [(&CStr, Rust); 17] = [
+const METHODS: [(&CStr, Rust); 25] = [
     (c"sort", sort::sort),
     (c"argsort", sort::argsort),
     (c"partition", sort::partition),
@@ -270,6 +305,14 @@ const METHODS: [(&CStr, Rust); 17] = [
     (c"swapaxes", shape_fn::swapaxes),
     (c"squeeze", shape_fn::squeeze),
     (c"repeat", shape_fn::repeat),
+    (c"copy", manip_fn::ndarray_copy),
+    (c"fill", manip_fn::ndarray_fill),
+    (c"diagonal", manip_fn::diagonal),
+    (c"trace", manip_fn::trace),
+    (c"compress", manip_fn::ndarray_compress),
+    (c"choose", manip_fn::ndarray_choose),
+    (c"put", manip_fn::ndarray_put),
+    (c"astype", manip_fn::ndarray_astype),
 ];
 
 /// The methods of `numpy.ndarray` that `METHODS` replaces.
@@ -322,6 +365,14 @@ pub fn methods(ndarray: &Bound<'_, PyAny>) -> PyResult<(Replaced, Vec<ffi::PyMet
         method::<14>,
         method::<15>,
         method::<16>,
+        method::<17>,
+        method::<18>,
+        method::<19>,
+        method::<20>,
+        method::<21>,
+        method::<22>,
+        method::<23>,
+        method::<24>,
     ];
     let mut base = [null_mut(); METHODS.len()];
     let mut ours = Vec::new();

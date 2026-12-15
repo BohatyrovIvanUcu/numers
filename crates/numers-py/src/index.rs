@@ -21,7 +21,11 @@ type Output = Option<*mut PyObject>;
 
 /// Positions on an axis of length `len`, and the shape they come in. `None` if one is too large,
 /// NumPy explains that best.
-unsafe fn places(t: &Types, x: *mut PyObject, len: usize) -> Option<(Vec<usize>, Vec<usize>)> {
+pub(crate) unsafe fn places(
+    t: &Types,
+    x: *mut PyObject,
+    len: usize,
+) -> Option<(Vec<usize>, Vec<usize>)> {
     unsafe {
         if fields(t, x).is_none() {
             let many = ffi::PyList_CheckExact(x) != 0 || ffi::PyTuple_CheckExact(x) != 0;
@@ -167,7 +171,7 @@ unsafe fn picked(
     }
 }
 
-unsafe fn count(py: Python<'_>, a: &Operand) -> usize {
+pub(crate) unsafe fn count(py: Python<'_>, a: &Operand) -> usize {
     let mut found = 0;
     unsafe {
         let shape = a.shape();
@@ -189,7 +193,7 @@ unsafe fn count(py: Python<'_>, a: &Operand) -> usize {
     found
 }
 
-unsafe fn select(py: Python<'_>, t: &Types, a: &Operand, mask: &Operand) -> Output {
+pub(crate) unsafe fn select(py: Python<'_>, t: &Types, a: &Operand, mask: &Operand) -> Output {
     unsafe {
         let shape = a.shape();
         let strides = a.elements(shape);
@@ -291,7 +295,7 @@ pub unsafe fn flatnonzero(
 }
 
 /// One array for each axis. One of them is null if there is not enough memory.
-unsafe fn columns(py: Python<'_>, t: &Types, a: &Operand) -> Vec<*mut PyObject> {
+pub(crate) unsafe fn columns(py: Python<'_>, t: &Types, a: &Operand) -> Vec<*mut PyObject> {
     unsafe {
         let (count, shape) = (count(py, a), a.shape());
         let new = || new_array(py, t, Kind::POSITION.type_num(), &[count], 0);

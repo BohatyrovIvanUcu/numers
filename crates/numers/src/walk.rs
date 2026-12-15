@@ -233,7 +233,7 @@ impl<const N: usize> Plan<N> {
 
 /// Calls `run(index, offsets)` for the start of every row along the last axis, in row-major order.
 /// `index` is the position on all axes but the last.
-pub(crate) fn lines<const N: usize>(
+pub fn lines<const N: usize>(
     shape: &[usize],
     strides: [&[isize]; N],
     mut run: impl FnMut(&[usize], [isize; N]),

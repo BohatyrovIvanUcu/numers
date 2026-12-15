@@ -38,6 +38,7 @@ mod element;
 mod extra;
 mod index;
 mod linalg;
+mod manip;
 mod math;
 mod ops;
 mod par;
@@ -65,6 +66,7 @@ pub use extra::{
 };
 pub use index::bincount;
 pub use linalg::{cross, matmul, outer, vdot};
+pub use manip::{BitOrder, IndexError, IndexMode, PadMode};
 pub use ops::*;
 pub use reduce::average;
 pub use shape::{Slice, broadcast_shapes, concatenate, dstack, hstack, stack, vstack};
@@ -88,6 +90,11 @@ pub mod raw {
     };
     pub use crate::index::{compress, histogram, nonzero, take};
     pub use crate::linalg::{cross_raw, matmul_raw};
+    pub use crate::manip::{
+        diagonal_layout, fill_diagonal_raw, fill_repeat, packbits_raw, pad_coord, pad_raw,
+        put_along_axis_raw, ravel_multi_index_raw, resize_raw, resolve_index, take_along_axis_raw,
+        trim_bounds, unpackbits_raw, unravel_index_raw,
+    };
     pub use crate::ops::unwrap_rows;
     pub use crate::reduce::{Extreme, NUMPY_BUFFER, any, arg, extreme, fold, nan_arg, nan_extreme};
     pub use crate::shape::{
@@ -99,6 +106,7 @@ pub mod raw {
         quantile_rows, rows, search, sort_rows,
     };
     pub use crate::walk::{
-        axis_order, binary, binary2, broadcast_shape, broadcast_strides, ternary, unary, unary2,
+        axis_order, binary, binary2, broadcast_shape, broadcast_strides, lines, ternary, unary,
+        unary2,
     };
 }

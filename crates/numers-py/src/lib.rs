@@ -7,6 +7,7 @@ mod extra_fn;
 mod function;
 mod index;
 mod linalg;
+mod manip_fn;
 mod math_fn;
 mod nan_fn;
 mod operand;

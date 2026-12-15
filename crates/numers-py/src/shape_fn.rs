@@ -28,7 +28,7 @@ use crate::ufunc::new_array;
 
 type Output = Option<*mut PyObject>;
 
-type RawInfo = (
+pub(crate) type RawInfo = (
     *mut PyObject,
     *mut u8,
     c_int,
@@ -40,7 +40,7 @@ type RawInfo = (
 
 /// Creates a zero-copy view `Array` (or `ndarray` if 0-D) sharing memory with `base`.
 #[allow(clippy::too_many_arguments)]
-unsafe fn view_from(
+pub(crate) unsafe fn view_from(
     py: Python<'_>,
     t: &Types,
     base: *mut PyObject,
@@ -87,7 +87,7 @@ unsafe fn view_from(
 }
 
 /// Returns `(base_ptr, data_ptr, type_num, elem_size, writeable, shape, strides_bytes)` for `obj`.
-unsafe fn raw_info(t: &Types, obj: *mut PyObject) -> Option<RawInfo> {
+pub(crate) unsafe fn raw_info(t: &Types, obj: *mut PyObject) -> Option<RawInfo> {
     unsafe {
         let f = fields(t, obj)?;
         let op = Operand::from_array(f)?;
@@ -106,7 +106,7 @@ unsafe fn raw_info(t: &Types, obj: *mut PyObject) -> Option<RawInfo> {
     }
 }
 
-unsafe fn parse_order_cf(obj: *mut PyObject) -> Option<bool> {
+pub(crate) unsafe fn parse_order_cf(obj: *mut PyObject) -> Option<bool> {
     unsafe {
         if obj.is_null() {
             return Some(false);
@@ -1554,7 +1554,7 @@ unsafe fn split_core(
 }
 
 /// Takes ownership of every item reference and builds a Python list, or decrefs all on null.
-unsafe fn list(items: Vec<*mut PyObject>) -> *mut PyObject {
+pub(crate) unsafe fn list(items: Vec<*mut PyObject>) -> *mut PyObject {
     unsafe {
         let result = match items.iter().any(|x| x.is_null()) {
             true => null_mut(),

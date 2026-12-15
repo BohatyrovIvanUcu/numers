@@ -26,7 +26,7 @@ use crate::ufunc::{Op, common, memory_order, new_array, new_scalar};
 
 type Output = Option<*mut PyObject>;
 
-unsafe fn float_arg(x: *mut PyObject) -> Option<f64> {
+pub(crate) unsafe fn float_arg(x: *mut PyObject) -> Option<f64> {
     unsafe {
         if ffi::PyFloat_CheckExact(x) != 0 {
             return Some(ffi::PyFloat_AsDouble(x));
@@ -40,7 +40,7 @@ unsafe fn float_arg(x: *mut PyObject) -> Option<f64> {
     }
 }
 
-unsafe fn parse_dtype(
+pub(crate) unsafe fn parse_dtype(
     py: Python<'_>,
     dtype: *mut PyObject,
     default: (Kind, c_int),
