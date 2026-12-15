@@ -1,6 +1,23 @@
-# numers
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/partum55/numers/main/docs/assets/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/partum55/numers/main/docs/assets/logo-light.svg" alt="numers" width="420">
+  </picture>
+</p>
 
-NumPy, being ported to Rust function by function. Early alpha.
+<p align="center">
+  <b>NumPy, being ported to Rust function by function.</b><br>
+  Write <code>import numers as np</code>: what is ported runs in Rust, everything else still runs in NumPy.
+</p>
+
+<p align="center">
+  <a href="https://github.com/partum55/numers/actions/workflows/ci.yml"><img src="https://github.com/partum55/numers/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.12%E2%80%933.15-3776ab" alt="Python 3.12 to 3.15">
+  <img src="https://img.shields.io/badge/numpy-2.x-013243" alt="NumPy 2">
+  <img src="https://img.shields.io/badge/rust-1.88%2B-b7410e" alt="Rust 1.88+">
+  <img src="https://img.shields.io/badge/status-alpha-orange" alt="Early alpha">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 
 ```python
 import numers as np
@@ -17,12 +34,51 @@ np.fft.fft(a)           # not ported yet: runs in NumPy
   matplotlib take them. `isinstance(a, np.ndarray)` is true, `type(a) is np.ndarray` is not.
 - **Ported so far:** elementwise math and comparisons, reductions, shapes and indexing, `matmul` and
   `dot`, sorting and searching, `unique`, `median`, `percentile`, `histogram`, and `numpy.linalg`
-  (`solve`, `inv`, `det`, `svd`, `eigh`, `qr`, `lstsq`, ...). Some are still slower than NumPy, sorting
-  among them; making them fast is the current work.
+  (`solve`, `inv`, `det`, `svd`, `eigh`, `qr`, `lstsq`, ...).
 - Python 3.12 to 3.15 and NumPy 2, one wheel for all of them.
 
+## Benchmarks
+
+Measured, not estimated: every bar is NumPy's median time divided by numers' on the same array,
+with each result checked against NumPy before it is timed.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/partum55/numers/main/docs/assets/bench-ops-dark.svg">
+  <img src="https://raw.githubusercontent.com/partum55/numers/main/docs/assets/bench-ops-light.svg" alt="Speedup of numers over NumPy for 20 operations on 1,000,000 float64 elements: up to 5.6 times faster for boolean masking, 0.11 times for tanh">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/partum55/numers/main/docs/assets/bench-sizes-dark.svg">
+  <img src="https://raw.githubusercontent.com/partum55/numers/main/docs/assets/bench-sizes-light.svg" alt="Speedup of numers over NumPy from 100 to 10 million elements for std, cumsum, add and sort">
+</picture>
+
+- **Faster:** boolean masks, `where`, `cumsum`, `median`, `std` and `histogram`, and reductions on
+  small arrays, where numers spends less time per call before the loop starts.
+- **Slower, and the current work:** `exp`, `log` and `tanh` (NumPy has AVX-512 loops for them and
+  this CPU has AVX-512, numers stops at AVX2), and `sort` and `unique` (a radix sort is planned). numers runs on one
+  thread for now, while NumPy's `a @ b` uses every core through OpenBLAS: at 512×512 that is
+  0.32×, and 0.89× with NumPy on one thread too.
+
+All numbers, including the matrix functions, are in [`bench/results.md`](bench/results.md).
+They come from a 4-thread Intel Xeon at 2.1 GHz in a cloud VM, so yours will differ. To measure
+on your machine and redraw the charts:
+
+```bash
+uv venv && source .venv/bin/activate
+uv pip install maturin numpy
+maturin develop --release
+python bench/readme.py          # writes bench/results.json, add --one-thread to pin NumPy's BLAS
+python bench/charts.py          # redraws docs/assets/bench-*.svg and bench/results.md
 ```
-pip install numers
+
+## Install
+
+numers is not on PyPI yet. Until the first release, build it from GitHub (this needs Rust 1.88+):
+
+```bash
+uv add git+https://github.com/partum55/numers
+# or
+pip install git+https://github.com/partum55/numers
 ```
 
 ## Rust
@@ -37,6 +93,11 @@ let b = Array::from_vec(vec![10.0, 20.0, 30.0], &[3])?;
 let c = &a * 2.0 + &b; // shapes broadcast like in NumPy
 assert_eq!(c.as_slice(), &[12.0, 24.0, 36.0, 18.0, 30.0, 42.0]);
 ```
+
+## Status
+
+Early alpha. Next up is speed where numers is still behind: faster `tanh`, `power`, `sin` and the
+other transcendental functions, threads above a size threshold, and a radix sort.
 
 ## License
 
