@@ -35,6 +35,8 @@ pub enum Error {
     NotPositiveDefinite,
     /// The iterations of an eigenvalue or singular value decomposition did not converge.
     NoConvergence,
+    /// An argument value is outside the valid domain.
+    InvalidValue,
 }
 
 impl fmt::Display for Error {
@@ -57,6 +59,7 @@ impl fmt::Display for Error {
             Error::Singular => write!(f, "singular matrix"),
             Error::NotPositiveDefinite => write!(f, "the matrix is not positive definite"),
             Error::NoConvergence => write!(f, "the decomposition did not converge"),
+            Error::InvalidValue => write!(f, "invalid value"),
         }
     }
 }

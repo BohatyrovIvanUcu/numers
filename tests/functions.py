@@ -111,7 +111,13 @@ def status():
               "nansum", "nanprod", "nanmin", "nanmax", "nanargmin", "nanargmax",
               "nanmean", "nanvar", "nanstd", "nancumsum", "nancumprod",
               "nanmedian", "nanpercentile", "nanquantile", "ptp", "average",
-              "cumulative_sum", "cumulative_prod"}
+              "cumulative_sum", "cumulative_prod",
+              "zeros", "zeros_like", "ones", "ones_like", "empty", "empty_like", "full", "full_like",
+              "arange", "linspace", "logspace", "geomspace", "eye", "identity",
+              "tri", "tril", "triu", "diag", "diagflat", "vander", "meshgrid", "indices",
+              "tril_indices", "tril_indices_from", "triu_indices", "triu_indices_from",
+              "diag_indices", "diag_indices_from", "mask_indices",
+              "bartlett", "blackman", "hamming", "hanning", "kaiser"}
 
     def kind(name):
         if name in PORTED or name in others or ("." not in name and getattr(numpy, name) in rust):

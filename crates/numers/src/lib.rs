@@ -46,6 +46,11 @@ mod sort;
 mod walk;
 
 pub use array::{Array, AsView, Error, MAX_NDIM, Result, View};
+pub use create::{
+    Indexing, bartlett, blackman, diag, diag_indices, diag_indices_from, diagflat, hamming,
+    hanning, indices, indices_sparse, kaiser, meshgrid, tril, tril_indices, tril_indices_from,
+    triu, triu_indices, triu_indices_from, vander,
+};
 pub use decompose::{
     Lstsq, cholesky, det, eigh, eigvalsh, inv, lstsq, matrix_rank, pinv, qr, slogdet, solve, svd,
     svdvals,
@@ -61,6 +66,11 @@ pub use sort::{Side, Unique};
 /// Support for the Python bindings. Not covered by semantic versioning.
 #[doc(hidden)]
 pub mod raw {
+    pub use crate::create::{
+        diag_1d_raw, diag_flat_raw, eye_raw, geomspace_f64, indices_raw, linspace_f64,
+        logspace_f64, tri_indices_count, tri_indices_fill, tri_raw, tril_raw, vander_raw,
+        window_bartlett, window_blackman, window_hamming, window_hanning, window_kaiser,
+    };
     pub use crate::decompose::slogdet_checked;
     pub use crate::element::RawBool;
     pub use crate::index::{compress, histogram, nonzero, take};

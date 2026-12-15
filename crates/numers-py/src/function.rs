@@ -12,7 +12,7 @@ use crate::array::{Types, adopt_all, types};
 use crate::linalg::{Product, cross, outer, product, product_into, via_method};
 use crate::reduce::{norm, replace};
 use crate::select;
-use crate::{decompose, index, math_fn, nan_fn, sort};
+use crate::{create_fn, decompose, index, math_fn, nan_fn, sort};
 
 /// Calls a NumPy function and turns the new arrays it returns into `Array`s.
 #[pyclass(frozen, dict, weakref, module = "numers")]
@@ -147,6 +147,40 @@ const PORTED: &[(&str, &str, Rust)] = &[
     ("numpy", "average", nan_fn::average),
     ("numpy", "cumulative_sum", nan_fn::cumulative_sum),
     ("numpy", "cumulative_prod", nan_fn::cumulative_prod),
+    ("numpy", "zeros", create_fn::zeros),
+    ("numpy", "zeros_like", create_fn::zeros_like),
+    ("numpy", "ones", create_fn::ones),
+    ("numpy", "ones_like", create_fn::ones_like),
+    ("numpy", "empty", create_fn::empty),
+    ("numpy", "empty_like", create_fn::empty_like),
+    ("numpy", "full", create_fn::full),
+    ("numpy", "full_like", create_fn::full_like),
+    ("numpy", "arange", create_fn::arange),
+    ("numpy", "linspace", create_fn::linspace),
+    ("numpy", "logspace", create_fn::logspace),
+    ("numpy", "geomspace", create_fn::geomspace),
+    ("numpy", "eye", create_fn::eye),
+    ("numpy", "identity", create_fn::identity),
+    ("numpy", "tri", create_fn::tri),
+    ("numpy", "tril", create_fn::tril),
+    ("numpy", "triu", create_fn::triu),
+    ("numpy", "diag", create_fn::diag),
+    ("numpy", "diagflat", create_fn::diagflat),
+    ("numpy", "vander", create_fn::vander),
+    ("numpy", "meshgrid", create_fn::meshgrid),
+    ("numpy", "indices", create_fn::indices),
+    ("numpy", "tril_indices", create_fn::tril_indices),
+    ("numpy", "tril_indices_from", create_fn::tril_indices_from),
+    ("numpy", "triu_indices", create_fn::triu_indices),
+    ("numpy", "triu_indices_from", create_fn::triu_indices_from),
+    ("numpy", "diag_indices", create_fn::diag_indices),
+    ("numpy", "diag_indices_from", create_fn::diag_indices_from),
+    ("numpy", "mask_indices", create_fn::mask_indices),
+    ("numpy", "bartlett", create_fn::bartlett),
+    ("numpy", "blackman", create_fn::blackman),
+    ("numpy", "hamming", create_fn::hamming),
+    ("numpy", "hanning", create_fn::hanning),
+    ("numpy", "kaiser", create_fn::kaiser),
 ];
 
 /// Methods with the same parameters as the function, and `sort` and `partition`, which work in
