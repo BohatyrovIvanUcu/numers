@@ -12,11 +12,20 @@
 
 <p align="center">
   <a href="https://github.com/partum55/numers/actions/workflows/ci.yml"><img src="https://github.com/partum55/numers/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://pypi.org/project/numers/"><img src="https://img.shields.io/pypi/v/numers" alt="PyPI"></a>
+  <a href="https://crates.io/crates/numers"><img src="https://img.shields.io/crates/v/numers" alt="crates.io"></a>
   <img src="https://img.shields.io/badge/python-3.12%E2%80%933.15-3776ab" alt="Python 3.12 to 3.15">
   <img src="https://img.shields.io/badge/numpy-2.x-013243" alt="NumPy 2">
   <img src="https://img.shields.io/badge/rust-1.89%2B-b7410e" alt="Rust 1.89+">
   <img src="https://img.shields.io/badge/status-alpha-orange" alt="Early alpha">
   <a href="https://github.com/partum55/numers/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <b>Docs</b>: <a href="https://docs.rs/numers">Rust</a> · <a href="https://numpy.org/doc/stable/reference/">Python (NumPy's API)</a>
+  &nbsp;|&nbsp; <a href="https://github.com/partum55/numers/blob/main/bench/results.md">Benchmarks</a>
+  &nbsp;|&nbsp; <a href="https://github.com/partum55/numers/blob/main/CHANGELOG.md">Changelog</a>
+  &nbsp;|&nbsp; <a href="https://github.com/partum55/numers/releases/latest">Releases</a>
 </p>
 
 ```python
@@ -36,6 +45,29 @@ np.fft.fft(a)           # not ported yet: runs in NumPy
   `dot`, sorting and searching, `unique`, `median`, `percentile`, `histogram`, and `numpy.linalg`
   (`solve`, `inv`, `det`, `svd`, `eigh`, `qr`, `lstsq`, ...).
 - Python 3.12 to 3.15 and NumPy 2, one wheel for all of them.
+
+## Install
+
+**Python**
+
+```bash
+pip install numers
+```
+
+**Python** (uv)
+
+```bash
+uv add numers
+```
+
+**Rust**
+
+```bash
+cargo add numers
+```
+
+Wheels are built for Linux (x86_64, aarch64), Windows (x64) and macOS (Intel, Apple silicon). Elsewhere
+pip builds from source, which needs Rust 1.89+.
 
 ## Benchmarks
 
@@ -64,33 +96,15 @@ with each result checked against NumPy before it is timed.
 
 All numbers, including the matrix functions, are in [`bench/results.md`](https://github.com/partum55/numers/blob/main/bench/results.md).
 They come from a 4-thread Intel Xeon at 2.3 GHz with AVX-512 in a cloud VM, so yours will differ. To measure
-on your machine and redraw the charts:
+on your machine and redraw the charts, see [Development](#development).
 
-```bash
-uv venv && source .venv/bin/activate
-uv pip install maturin numpy
-maturin develop --release
-python bench/readme.py          # writes bench/results.json, add --one-thread to pin NumPy's BLAS
-python bench/charts.py          # redraws docs/assets/bench-*.svg and bench/results.md
-```
+## Usage
 
-## Install
+### Python
 
-```bash
-pip install numers
-# or
-uv add numers
-```
+numers has NumPy's API: import it where you imported NumPy, as in the example at the top.
 
-Wheels are built for Linux (x86_64, aarch64), Windows (x64) and macOS (Intel, Apple silicon). Elsewhere
-pip builds from source, which needs Rust 1.89+. For Rust: `cargo add numers`.
-
-One build runs on every processor of its platform: the loops are compiled for AVX-512, AVX2 and
-plain x86-64, and the best one is picked when numers starts. Arrays from 128K elements are split
-between threads, one per logical processor; `NUMERS_NUM_THREADS=1` turns that off. Either way
-the results are the same, to the bit.
-
-## Rust
+### Rust
 
 The crate `numers` is the same library without Python or NumPy:
 
@@ -103,6 +117,99 @@ let c = &a * 2.0 + &b; // shapes broadcast like in NumPy
 assert_eq!(c.as_slice(), &[12.0, 24.0, 36.0, 18.0, 30.0, 42.0]);
 ```
 
+## Platforms
+
+| Platform | Python |
+|---|---|
+| Linux x86_64, aarch64 | wheel |
+| macOS Intel, Apple silicon | wheel |
+| Windows x64 | wheel |
+| Anything else | builds from source, needs Rust 1.89+ |
+
+## How it works
+
+<details>
+<summary><b>Fallback to NumPy</b>: what is not ported yet still works</summary>
+
+Everything NumPy has works: a function that is ported runs in Rust, any other call goes to NumPy, so code
+written for NumPy runs as it is.
+</details>
+
+<details>
+<summary><b>One build, every processor</b>: AVX-512, AVX2 and plain x86-64</summary>
+
+The loops are compiled for AVX-512, AVX2 and plain x86-64, and the best one is picked when numers starts.
+</details>
+
+<details>
+<summary><b>Threads</b>: from 128K elements, one per logical processor</summary>
+
+Arrays from 128K elements are split between threads, one per logical processor; `NUMERS_NUM_THREADS=1` turns that
+off. Either way the results are the same, to the bit.
+</details>
+
+## Development
+
+**Environment**
+
+```bash
+uv venv
+```
+
+**Activate it**
+
+```bash
+source .venv/bin/activate
+```
+
+**Build tools**
+
+```bash
+uv pip install maturin numpy pytest hypothesis
+```
+
+**Build numers into the environment**
+
+```bash
+maturin develop --release
+```
+
+**Rust format**
+
+```bash
+cargo fmt --check
+```
+
+**Rust lints**
+
+```bash
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+**Rust tests**
+
+```bash
+cargo test -p numers --release
+```
+
+**Python tests**
+
+```bash
+python -m pytest -q tests
+```
+
+**Benchmarks** (writes `bench/results.json`; add `--one-thread` to pin NumPy's BLAS)
+
+```bash
+python bench/readme.py
+```
+
+**Charts** (redraws `docs/assets/bench-*.svg` and `bench/results.md`)
+
+```bash
+python bench/charts.py
+```
+
 ## Status
 
 Early alpha. Next up is speed where numers is still behind: faster `power`, `sin` and the
@@ -110,4 +217,4 @@ other transcendental functions, threads for more reductions, and a radix sort.
 
 ## License
 
-MIT
+[MIT](LICENSE)
