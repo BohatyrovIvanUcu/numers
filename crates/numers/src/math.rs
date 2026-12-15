@@ -225,75 +225,79 @@ pub fn log_f32(x: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    unsafe extern "C" {
-        fn feclearexcept(e: i32) -> i32;
-        fn fetestexcept(e: i32) -> i32;
-    }
-
-    /// The floating point errors that the vector loop raises, as `FE_*` bits without inexact.
-    fn errors<T: Copy + From<i8>>(f: impl Fn(T) -> T + Copy, x: T) -> i32 {
-        let mut a = [T::from(2); 9];
-        a[4] = x;
-        let mut o = a;
-        unsafe {
-            feclearexcept(0x3d);
-            crate::walk::unary(&[9], (a.as_ptr(), &[1]), (o.as_mut_ptr(), &[1]), f);
-            fetestexcept(0x1d)
+    /// The floating point error flags, read with glibc's x86 values.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    mod flags {
+        unsafe extern "C" {
+            fn feclearexcept(e: i32) -> i32;
+            fn fetestexcept(e: i32) -> i32;
         }
-    }
 
-    /// Only zero (divide) and negative numbers (invalid) raise errors, as in the C library.
-    #[test]
-    fn log_errors() {
-        const INVALID: i32 = 1;
-        const DIVIDE: i32 = 4;
-        for x in [
-            1e308,
-            1.7e308,
-            f64::MAX,
-            5e-324,
-            1e-310,
-            f64::MIN_POSITIVE,
-            3.0,
-            f64::INFINITY,
-            f64::NAN,
-            -f64::NAN,
-        ] {
-            assert_eq!(errors(super::log, x), 0, "{x:e}");
+        /// The floating point errors that the vector loop raises, as `FE_*` bits without inexact.
+        fn errors<T: Copy + From<i8>>(f: impl Fn(T) -> T + Copy, x: T) -> i32 {
+            let mut a = [T::from(2); 9];
+            a[4] = x;
+            let mut o = a;
+            unsafe {
+                feclearexcept(0x3d);
+                crate::walk::unary(&[9], (a.as_ptr(), &[1]), (o.as_mut_ptr(), &[1]), f);
+                fetestexcept(0x1d)
+            }
         }
-        for x in [
-            3e38,
-            f32::MAX,
-            1e-45,
-            1e-40,
-            f32::MIN_POSITIVE,
-            3.0,
-            f32::INFINITY,
-            f32::NAN,
-        ] {
-            assert_eq!(errors(super::log_f32, x), 0, "{x:e}");
-        }
-        assert_eq!(errors(super::log, 0.0), DIVIDE);
-        assert_eq!(errors(super::log, -0.0), DIVIDE);
-        assert_eq!(errors(super::log, -1.0), INVALID);
-        assert_eq!(errors(super::log, f64::NEG_INFINITY), INVALID);
-        assert_eq!(errors(super::log_f32, 0.0), DIVIDE);
-        assert_eq!(errors(super::log_f32, -1e-45), INVALID);
-    }
 
-    /// No errors for tiny f64 inputs, where e^x is 1.
-    #[test]
-    fn exp_errors() {
-        for x in [
-            5e-324,
-            -5e-324,
-            1e-310,
-            f64::MIN_POSITIVE,
-            1e-20,
-            0.0,
-            f64::NAN,
-        ] {
-            assert_eq!(errors(super::exp, x), 0, "{x:e}");
+        /// Only zero (divide) and negative numbers (invalid) raise errors, as in the C library.
+        #[test]
+        fn log_errors() {
+            const INVALID: i32 = 1;
+            const DIVIDE: i32 = 4;
+            for x in [
+                1e308,
+                1.7e308,
+                f64::MAX,
+                5e-324,
+                1e-310,
+                f64::MIN_POSITIVE,
+                3.0,
+                f64::INFINITY,
+                f64::NAN,
+                -f64::NAN,
+            ] {
+                assert_eq!(errors(crate::math::log, x), 0, "{x:e}");
+            }
+            for x in [
+                3e38,
+                f32::MAX,
+                1e-45,
+                1e-40,
+                f32::MIN_POSITIVE,
+                3.0,
+                f32::INFINITY,
+                f32::NAN,
+            ] {
+                assert_eq!(errors(crate::math::log_f32, x), 0, "{x:e}");
+            }
+            assert_eq!(errors(crate::math::log, 0.0), DIVIDE);
+            assert_eq!(errors(crate::math::log, -0.0), DIVIDE);
+            assert_eq!(errors(crate::math::log, -1.0), INVALID);
+            assert_eq!(errors(crate::math::log, f64::NEG_INFINITY), INVALID);
+            assert_eq!(errors(crate::math::log_f32, 0.0), DIVIDE);
+            assert_eq!(errors(crate::math::log_f32, -1e-45), INVALID);
+        }
+
+        /// No errors for tiny f64 inputs, where e^x is 1.
+        #[test]
+        fn exp_errors() {
+            for x in [
+                5e-324,
+                -5e-324,
+                1e-310,
+                f64::MIN_POSITIVE,
+                1e-20,
+                0.0,
+                f64::NAN,
+            ] {
+                assert_eq!(errors(crate::math::exp, x), 0, "{x:e}");
+            }
         }
     }
 
