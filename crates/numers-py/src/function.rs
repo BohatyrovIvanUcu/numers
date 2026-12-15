@@ -12,7 +12,7 @@ use crate::array::{Types, adopt_all, types};
 use crate::linalg::{Product, cross, outer, product, product_into, via_method};
 use crate::reduce::{norm, replace};
 use crate::select;
-use crate::{create_fn, decompose, index, math_fn, nan_fn, sort};
+use crate::{create_fn, decompose, index, math_fn, nan_fn, shape_fn, sort};
 
 /// Calls a NumPy function and turns the new arrays it returns into `Array`s.
 #[pyclass(frozen, dict, weakref, module = "numers")]
@@ -181,11 +181,51 @@ const PORTED: &[(&str, &str, Rust)] = &[
     ("numpy", "hamming", create_fn::hamming),
     ("numpy", "hanning", create_fn::hanning),
     ("numpy", "kaiser", create_fn::kaiser),
+    ("numpy", "reshape", shape_fn::reshape),
+    ("numpy", "ravel", shape_fn::ravel),
+    ("numpy", "transpose", shape_fn::transpose),
+    ("numpy", "permute_dims", shape_fn::permute_dims),
+    ("numpy", "matrix_transpose", shape_fn::matrix_transpose),
+    ("numpy", "swapaxes", shape_fn::swapaxes),
+    ("numpy", "moveaxis", shape_fn::moveaxis),
+    ("numpy", "rollaxis", shape_fn::rollaxis),
+    ("numpy", "squeeze", shape_fn::squeeze),
+    ("numpy", "expand_dims", shape_fn::expand_dims),
+    ("numpy", "atleast_1d", shape_fn::atleast_1d),
+    ("numpy", "atleast_2d", shape_fn::atleast_2d),
+    ("numpy", "atleast_3d", shape_fn::atleast_3d),
+    ("numpy", "broadcast_to", shape_fn::broadcast_to),
+    ("numpy", "broadcast_arrays", shape_fn::broadcast_arrays),
+    ("numpy", "broadcast_shapes", shape_fn::broadcast_shapes_py),
+    ("numpy", "concatenate", shape_fn::concatenate),
+    ("numpy", "concat", shape_fn::concat),
+    ("numpy", "stack", shape_fn::stack_py),
+    ("numpy", "vstack", shape_fn::vstack),
+    ("numpy", "hstack", shape_fn::hstack),
+    ("numpy", "dstack", shape_fn::dstack),
+    ("numpy", "column_stack", shape_fn::column_stack),
+    ("numpy", "block", shape_fn::block),
+    ("numpy", "split", shape_fn::split),
+    ("numpy", "array_split", shape_fn::array_split),
+    ("numpy", "hsplit", shape_fn::hsplit),
+    ("numpy", "vsplit", shape_fn::vsplit),
+    ("numpy", "dsplit", shape_fn::dsplit),
+    ("numpy", "unstack", shape_fn::unstack),
+    ("numpy", "flip", shape_fn::flip),
+    ("numpy", "fliplr", shape_fn::fliplr),
+    ("numpy", "flipud", shape_fn::flipud),
+    ("numpy", "rot90", shape_fn::rot90),
+    ("numpy", "roll", shape_fn::roll),
+    ("numpy", "repeat", shape_fn::repeat),
+    ("numpy", "tile", shape_fn::tile),
+    ("numpy", "ndim", shape_fn::ndim),
+    ("numpy", "shape", shape_fn::shape_py),
+    ("numpy", "size", shape_fn::size),
 ];
 
 /// Methods with the same parameters as the function, and `sort` and `partition`, which work in
 /// place.
-const METHODS: [(&CStr, Rust); 10] = [
+const METHODS: [(&CStr, Rust); 17] = [
     (c"sort", sort::sort),
     (c"argsort", sort::argsort),
     (c"partition", sort::partition),
@@ -196,6 +236,13 @@ const METHODS: [(&CStr, Rust); 10] = [
     (c"take", index::take),
     (c"nonzero", index::nonzero),
     (c"round", math_fn::round),
+    (c"reshape", shape_fn::reshape_method),
+    (c"ravel", shape_fn::ravel),
+    (c"flatten", shape_fn::flatten),
+    (c"transpose", shape_fn::transpose_method),
+    (c"swapaxes", shape_fn::swapaxes),
+    (c"squeeze", shape_fn::squeeze),
+    (c"repeat", shape_fn::repeat),
 ];
 
 /// The methods of `numpy.ndarray` that `METHODS` replaces.
@@ -241,6 +288,13 @@ pub fn methods(ndarray: &Bound<'_, PyAny>) -> PyResult<(Replaced, Vec<ffi::PyMet
         method::<7>,
         method::<8>,
         method::<9>,
+        method::<10>,
+        method::<11>,
+        method::<12>,
+        method::<13>,
+        method::<14>,
+        method::<15>,
+        method::<16>,
     ];
     let mut base = [null_mut(); METHODS.len()];
     let mut ours = Vec::new();

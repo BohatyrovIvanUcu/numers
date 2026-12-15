@@ -117,7 +117,16 @@ def status():
               "tri", "tril", "triu", "diag", "diagflat", "vander", "meshgrid", "indices",
               "tril_indices", "tril_indices_from", "triu_indices", "triu_indices_from",
               "diag_indices", "diag_indices_from", "mask_indices",
-              "bartlett", "blackman", "hamming", "hanning", "kaiser"}
+              "bartlett", "blackman", "hamming", "hanning", "kaiser",
+              "reshape", "ndarray.reshape", "ravel", "ndarray.ravel", "ndarray.flatten",
+              "transpose", "ndarray.transpose", "permute_dims", "matrix_transpose",
+              "swapaxes", "ndarray.swapaxes", "moveaxis", "rollaxis", "squeeze", "ndarray.squeeze",
+              "expand_dims", "atleast_1d", "atleast_2d", "atleast_3d",
+              "broadcast_to", "broadcast_arrays", "broadcast_shapes",
+              "concatenate", "concat", "stack", "vstack", "hstack", "dstack", "column_stack", "block",
+              "split", "array_split", "hsplit", "vsplit", "dsplit", "unstack",
+              "flip", "fliplr", "flipud", "rot90", "roll", "repeat", "ndarray.repeat", "tile",
+              "ndim", "shape", "size"}
 
     def kind(name):
         if name in PORTED or name in others or ("." not in name and getattr(numpy, name) in rust):

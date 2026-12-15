@@ -60,7 +60,7 @@ pub use index::bincount;
 pub use linalg::{cross, matmul, outer, vdot};
 pub use ops::*;
 pub use reduce::average;
-pub use shape::{Slice, concatenate, stack};
+pub use shape::{Slice, broadcast_shapes, concatenate, dstack, hstack, stack, vstack};
 pub use sort::{Side, Unique};
 
 /// Support for the Python bindings. Not covered by semantic versioning.
@@ -77,6 +77,9 @@ pub mod raw {
     pub use crate::linalg::{cross_raw, matmul_raw};
     pub use crate::ops::unwrap_rows;
     pub use crate::reduce::{Extreme, NUMPY_BUFFER, any, arg, extreme, fold, nan_arg, nan_extreme};
+    pub use crate::shape::{
+        copy_strided_c, copy_strided_f, copy_strided_to, repeat_raw, roll_raw, tile_raw,
+    };
     pub use crate::sort::{
         accumulate, accumulate_initial, argpartition_rows, argsort_rows, distinct, distinct_all,
         distinct_counts, lerp, nan_accumulate, nan_quantile_rows, partition_rows, quantile_at,

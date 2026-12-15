@@ -12,6 +12,7 @@ mod operand;
 mod ops;
 mod reduce;
 mod select;
+mod shape_fn;
 mod sort;
 mod ufunc;
 
