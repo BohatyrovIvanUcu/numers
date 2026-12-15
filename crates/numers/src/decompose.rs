@@ -9,7 +9,7 @@ use faer::{Mat, MatRef, Side};
 use crate::{Array, AsView, Error, Result, View};
 
 /// A matrix, or a vector as a column.
-fn load(a: View<'_, f64>) -> Result<Mat<f64>> {
+pub(crate) fn load(a: View<'_, f64>) -> Result<Mat<f64>> {
     let s = a.layout.strides();
     let (m, n, rs, cs) = match *a.shape() {
         [m, n] => (m, n, s[0], s[1]),
@@ -44,7 +44,7 @@ fn vector(data: Vec<f64>) -> Array<f64> {
 }
 
 /// `x * 2^e`, exact unless the result is subnormal.
-fn times_pow2(x: f64, mut e: i32) -> f64 {
+pub(crate) fn times_pow2(x: f64, mut e: i32) -> f64 {
     let mut x = x;
     while e.abs() > 1000 {
         let step = 1000 * e.signum();
@@ -56,7 +56,7 @@ fn times_pow2(x: f64, mut e: i32) -> f64 {
 
 /// `a` scaled by a power of two `2^-e` if its elements are tiny or huge, and `e`. faer squares
 /// elements on the way and loses them to underflow; LAPACK scales too.
-fn balanced(a: Mat<f64>) -> (Mat<f64>, i32) {
+pub(crate) fn balanced(a: Mat<f64>) -> (Mat<f64>, i32) {
     let big = (0..a.ncols())
         .flat_map(|j| (0..a.nrows()).map(move |i| (i, j)))
         .fold(0.0, |m: f64, (i, j)| m.max(a.get(i, j).abs()));
@@ -115,7 +115,7 @@ fn lu(a: &Mat<f64>) -> Result<faer::linalg::solvers::PartialPivLu<f64>> {
 /// # Ok::<(), numers::Error>(())
 /// ```
 /// From 1024 x 1024, threads pay off, as for `crate::par::GEMM_THREADS`.
-fn big(a: &impl AsView<f64>) -> bool {
+pub(crate) fn big(a: &impl AsView<f64>) -> bool {
     a.as_view().shape().iter().product::<usize>() >= 1 << 20
 }
 

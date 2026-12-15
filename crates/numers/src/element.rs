@@ -75,12 +75,18 @@ pub trait Number: Element {
     fn floor_divide(self, other: Self) -> Self;
     /// Has the sign of the divisor, unlike `%` in Rust. Integers modulo zero give 0.
     fn remainder(self, other: Self) -> Self;
+    /// C-style remainder (`%`), keeping the sign of the dividend. Integers modulo zero give 0.
+    fn fmod(self, other: Self) -> Self;
+    /// `fmod` that cannot be represented: integer modulo zero.
+    fn fmod_fails(self, other: Self) -> bool;
     /// Integers wrap around; a negative exponent rounds the result towards zero.
     fn power(self, exponent: Self) -> Self;
     /// An integer division that has no correct result: by zero, or the smallest integer by -1.
     fn division_fails(self, other: Self) -> bool;
     /// An integer power that has no integer result.
     fn power_fails(exponent: Self) -> bool;
+    /// Rounds to `decimals` decimal places using ties-to-even; `factor` is `10^|decimals|`.
+    fn round_decimals(self, decimals: i32, factor: f64) -> Self;
 }
 
 /// `bool` and integers.
@@ -97,6 +103,12 @@ pub trait Integer: Number + Bits {
     fn left_shift(self, other: Self) -> Self;
     /// Shifting by the width of the type or more gives 0, or -1 for negative numbers.
     fn right_shift(self, other: Self) -> Self;
+    /// Greatest common divisor.
+    fn gcd(self, other: Self) -> Self;
+    /// Least common multiple.
+    fn lcm(self, other: Self) -> Self;
+    /// Number of 1-bits in the magnitude (`unsigned_abs`), matching NumPy.
+    fn bitwise_count(self) -> u8;
 }
 
 /// How elements are summed, averaged and sorted.
@@ -117,6 +129,16 @@ pub trait Reduce: Element + Cast<Self::Sum> + Cast<Self::Mean> + Cast<f64> {
     #[inline(always)]
     fn rank(self) -> Self::Mask {
         self.key()
+    }
+    /// Whether this element is NaN (always false for non-floats).
+    #[inline(always)]
+    fn is_nan(self) -> bool {
+        false
+    }
+    /// Quiet NaN for float types, `Self::default()` otherwise.
+    #[inline(always)]
+    fn quiet_nan() -> Self {
+        Self::default()
     }
     /// No element is smaller.
     const LOWEST: Self;
@@ -196,6 +218,14 @@ macro_rules! reduce {
         fn rank(self) -> $mask {
             (if self.is_nan() { $t::NAN } else { self + 0.0 }).key()
         }
+        #[inline(always)]
+        fn is_nan(self) -> bool {
+            <$t>::is_nan(self)
+        }
+        #[inline(always)]
+        fn quiet_nan() -> $t {
+            <$t>::NAN
+        }
     };
 }
 reduce! {
@@ -217,6 +247,8 @@ macro_rules! float_trait {
     ($($name:ident $(= $rust:ident)?,)* ; $($odd:ident $(= $odd_rust:ident)?,)*) => {
         /// `f32` and `f64`. The functions have their NumPy names.
         pub trait Float: Number {
+            const MAX_FINITE: Self;
+            const MIN_FINITE: Self;
             /// The nearest number of this type.
             fn from_f64(x: f64) -> Self;
             fn divide(self, other: Self) -> Self;
@@ -224,8 +256,20 @@ macro_rules! float_trait {
             fn hypot(self, other: Self) -> Self;
             fn copysign(self, sign: Self) -> Self;
             fn reciprocal(self) -> Self;
+            fn heaviside(self, h0: Self) -> Self;
+            fn logaddexp(self, other: Self) -> Self;
+            fn logaddexp2(self, other: Self) -> Self;
+            fn nextafter(self, other: Self) -> Self;
+            fn spacing(self) -> Self;
+            fn ldexp(self, exp: i32) -> Self;
+            fn frexp(self) -> (Self, i32);
+            fn modf(self) -> (Self, Self);
+            fn sinc(self) -> Self;
+            fn i0(self) -> Self;
             fn isnan(self) -> bool;
             fn isinf(self) -> bool;
+            fn isposinf(self) -> bool;
+            fn isneginf(self) -> bool;
             fn isfinite(self) -> bool;
             fn signbit(self) -> bool;
             fn arcsinh(self) -> Self;
@@ -242,14 +286,131 @@ macro_rules! float_trait {
     };
     (@impl $t:ident $($name:ident $(= $rust:ident)?,)* ; $($odd:ident $(= $odd_rust:ident)?,)*) => {
         impl Float for $t {
+            const MAX_FINITE: Self = <$t>::MAX;
+            const MIN_FINITE: Self = <$t>::MIN;
             #[inline(always)] fn from_f64(x: f64) -> Self { x as $t }
             #[inline(always)] fn divide(self, other: Self) -> Self { self / other }
             #[inline(always)] fn arctan2(self, x: Self) -> Self { self.atan2(x) }
             #[inline(always)] fn hypot(self, other: Self) -> Self { <$t>::hypot(self, other) }
             #[inline(always)] fn copysign(self, sign: Self) -> Self { <$t>::copysign(self, sign) }
             #[inline(always)] fn reciprocal(self) -> Self { 1.0 / self }
+            #[inline(always)]
+            fn heaviside(self, h0: Self) -> Self {
+                if self.is_nan() {
+                    self
+                } else if self == 0.0 {
+                    h0
+                } else if self < 0.0 {
+                    0.0
+                } else {
+                    1.0
+                }
+            }
+            #[inline]
+            fn logaddexp(self, other: Self) -> Self {
+                if self.is_nan() || other.is_nan() {
+                    let inf = std::hint::black_box(<$t>::INFINITY);
+                    std::hint::black_box(inf - inf);
+                    return self + other;
+                }
+                if self == other {
+                    self + <$t>::from_f64(std::f64::consts::LN_2)
+                } else {
+                    let tmp = self - other;
+                    if tmp > 0.0 {
+                        self + (-tmp).exp().ln_1p()
+                    } else {
+                        other + tmp.exp().ln_1p()
+                    }
+                }
+            }
+            #[inline]
+            fn logaddexp2(self, other: Self) -> Self {
+                if self.is_nan() || other.is_nan() {
+                    let inf = std::hint::black_box(<$t>::INFINITY);
+                    std::hint::black_box(inf - inf);
+                    return self + other;
+                }
+                if self == other {
+                    self + 1.0
+                } else {
+                    let tmp = self - other;
+                    let log2e = <$t>::from_f64(std::f64::consts::LOG2_E);
+                    if tmp > 0.0 {
+                        self + (-tmp).exp2().ln_1p() * log2e
+                    } else {
+                        other + tmp.exp2().ln_1p() * log2e
+                    }
+                }
+            }
+            #[inline(always)]
+            fn nextafter(self, other: Self) -> Self {
+                float_trait!(@nextafter $t self other)
+            }
+            #[inline]
+            fn spacing(self) -> Self {
+                if !self.is_finite() {
+                    return <$t>::NAN;
+                }
+                if self == 0.0 {
+                    return <$t>::from_bits(1);
+                }
+                let a = self.abs();
+                let next = a.next_up();
+                if next.is_infinite() {
+                    let mx = std::hint::black_box(<$t>::MAX);
+                    std::hint::black_box(mx * mx);
+                    <$t>::INFINITY.copysign(self)
+                } else {
+                    (next - a).copysign(self)
+                }
+            }
+            #[inline(always)]
+            fn ldexp(self, exp: i32) -> Self {
+                float_trait!(@ldexp $t self exp)
+            }
+            #[inline]
+            fn frexp(self) -> (Self, i32) {
+                if !self.is_finite() || self == 0.0 {
+                    (self, 0)
+                } else {
+                    float_trait!(@frexp $t self)
+                }
+            }
+            #[inline]
+            fn modf(self) -> (Self, Self) {
+                if self.is_nan() {
+                    (self, self)
+                } else if self.is_infinite() {
+                    ((0.0 as $t).copysign(self), self)
+                } else {
+                    let i = self.trunc();
+                    let f = self - i;
+                    (if f == 0.0 { (0.0 as $t).copysign(self) } else { f }, i)
+                }
+            }
+            #[inline]
+            fn sinc(self) -> Self {
+                if self == 0.0 {
+                    1.0
+                } else {
+                    let y = <$t>::from_f64(std::f64::consts::PI) * self;
+                    y.sin() / y
+                }
+            }
+            #[inline]
+            fn i0(self) -> Self {
+                let x = self.abs();
+                if x <= 8.0 {
+                    x.exp() * chbevl(x / 2.0 - 2.0, &I0_A)
+                } else {
+                    x.exp() * chbevl(32.0 / x - 2.0, &I0_B) / x.sqrt()
+                }
+            }
             #[inline(always)] fn isnan(self) -> bool { self.is_nan() }
             #[inline(always)] fn isinf(self) -> bool { self.is_infinite() }
+            #[inline(always)] fn isposinf(self) -> bool { self == <$t>::INFINITY }
+            #[inline(always)] fn isneginf(self) -> bool { self == <$t>::NEG_INFINITY }
             #[inline(always)] fn isfinite(self) -> bool { self.is_finite() }
             #[inline(always)] fn signbit(self) -> bool { self.is_sign_negative() }
             // SAFETY: these are plain C functions without preconditions.
@@ -269,6 +430,20 @@ macro_rules! float_trait {
     (@tiny $t:ident $x:ident) => { ($x.to_bits() << 1) < (<$t>::MIN_POSITIVE.to_bits() << 1) };
     (@call $t:ident $x:ident $name:ident $rust:ident) => { <$t>::$rust($x) };
     (@call $t:ident $x:ident $name:ident) => { <$t>::$name($x) };
+    (@nextafter f32 $x:ident $y:ident) => { unsafe { nextafterf($x, $y) } };
+    (@nextafter f64 $x:ident $y:ident) => { unsafe { nextafter($x, $y) } };
+    (@ldexp f32 $x:ident $e:ident) => { unsafe { ldexpf($x, $e) } };
+    (@ldexp f64 $x:ident $e:ident) => { unsafe { ldexp($x, $e) } };
+    (@frexp f32 $x:ident) => {{
+        let mut e = 0;
+        let m = unsafe { frexpf($x, &mut e) };
+        (m, e)
+    }};
+    (@frexp f64 $x:ident) => {{
+        let mut e = 0;
+        let m = unsafe { frexp($x, &mut e) };
+        (m, e)
+    }};
 }
 
 // From the C library, like everything else here that is not exact. Rust has its own formulas for
@@ -277,7 +452,88 @@ unsafe extern "C" {
     fn asinh(x: f64) -> f64;
     fn acosh(x: f64) -> f64;
     fn atanh(x: f64) -> f64;
+    fn nextafter(x: f64, y: f64) -> f64;
+    fn nextafterf(x: f32, y: f32) -> f32;
+    fn ldexp(x: f64, exp: std::ffi::c_int) -> f64;
+    fn ldexpf(x: f32, exp: std::ffi::c_int) -> f32;
+    fn frexp(x: f64, exp: *mut std::ffi::c_int) -> f64;
+    fn frexpf(x: f32, exp: *mut std::ffi::c_int) -> f32;
 }
+
+/// Chebyshev evaluation, matching NumPy's `i0` (`_chbevl`) for Cephes Bessel I0.
+#[inline]
+fn chbevl<T: Float>(x: T, vals: &[f64]) -> T {
+    let mut b0 = T::from_f64(vals[0]);
+    let mut b1 = T::from_f64(0.0);
+    let mut b2 = b1;
+    for &v in &vals[1..] {
+        b2 = b1;
+        b1 = b0;
+        b0 = x.multiply(b1).subtract(b2).add(T::from_f64(v));
+    }
+    T::from_f64(0.5).multiply(b0.subtract(b2))
+}
+
+const I0_A: [f64; 30] = [
+    -4.4153416464793395e-18,
+    3.3307945188222384e-17,
+    -2.431279846547955e-16,
+    1.715391285555133e-15,
+    -1.1685332877993451e-14,
+    7.676185498604936e-14,
+    -4.856446783111929e-13,
+    2.95505266312964e-12,
+    -1.726826291441556e-11,
+    9.675809035373237e-11,
+    -5.189795601635263e-10,
+    2.6598237246823866e-09,
+    -1.300025009986248e-08,
+    6.046995022541919e-08,
+    -2.670793853940612e-07,
+    1.1173875391201037e-06,
+    -4.4167383584587505e-06,
+    1.6448448070728896e-05,
+    -5.754195010082104e-05,
+    0.00018850288509584165,
+    -0.0005763755745385824,
+    0.0016394756169413357,
+    -0.004324309995050576,
+    0.010546460394594998,
+    -0.02373741480589947,
+    0.04930528423967071,
+    -0.09490109704804764,
+    0.17162090152220877,
+    -0.3046826723431984,
+    0.6767952744094761,
+];
+
+const I0_B: [f64; 25] = [
+    -7.233180487874754e-18,
+    -4.830504485944182e-18,
+    4.46562142029676e-17,
+    3.461222867697461e-17,
+    -2.8276239805165836e-16,
+    -3.425485619677219e-16,
+    1.7725601330565263e-15,
+    3.8116806693526224e-15,
+    -9.554846698828307e-15,
+    -4.150569347287222e-14,
+    1.54008621752141e-14,
+    3.8527783827421426e-13,
+    7.180124451383666e-13,
+    -1.7941785315068062e-12,
+    -1.3215811840447713e-11,
+    -3.1499165279632416e-11,
+    1.1889147107846439e-11,
+    4.94060238822497e-10,
+    3.3962320257083865e-09,
+    2.266668990498178e-08,
+    2.0489185894690638e-07,
+    2.8913705208347567e-06,
+    6.889758346916825e-05,
+    0.0033691164782556943,
+    0.8044904110141088,
+];
 
 float_trait! {
     sqrt, cbrt,
@@ -341,9 +597,23 @@ macro_rules! floats {
                     modulo
                 }
             }
+            #[inline(always)] fn fmod(self, other: Self) -> Self { self % other }
+            #[inline(always)] fn fmod_fails(self, _: Self) -> bool { false }
             #[inline(always)] fn power(self, exponent: Self) -> Self { self.powf(exponent) }
             #[inline(always)] fn division_fails(self, _: Self) -> bool { false }
             #[inline(always)] fn power_fails(_: Self) -> bool { false }
+            #[inline]
+            fn round_decimals(self, decimals: i32, factor: f64) -> Self {
+                if decimals == 0 {
+                    self.round_ties_even()
+                } else if decimals > 0 {
+                    let s = factor as $t;
+                    (self * s).round_ties_even() / s
+                } else {
+                    let s = factor as $t;
+                    (self / s).round_ties_even() * s
+                }
+            }
         }
     )*};
 }
@@ -383,6 +653,14 @@ macro_rules! integers {
                 let wrong = modulo != 0 && integers!(@negative $signed modulo) != integers!(@negative $signed other);
                 if wrong { modulo + other } else { modulo }
             }
+            #[inline(always)]
+            fn fmod(self, other: Self) -> Self {
+                if other == 0 { 0 } else { self.wrapping_rem(other) }
+            }
+            #[inline(always)]
+            fn fmod_fails(self, other: Self) -> bool {
+                other == 0
+            }
             fn power(self, exponent: Self) -> Self {
                 if Self::power_fails(exponent) {
                     return match self {
@@ -407,6 +685,14 @@ macro_rules! integers {
                 other == 0 || self.checked_div(other).is_none()
             }
             #[inline(always)] fn power_fails(exponent: Self) -> bool { integers!(@negative $signed exponent) }
+            #[inline]
+            fn round_decimals(self, decimals: i32, factor: f64) -> Self {
+                if decimals >= 0 {
+                    self
+                } else {
+                    ((self as f64 / factor).round_ties_even() * factor) as i128 as $t
+                }
+            }
         }
         impl Bits for $t {
             #[inline(always)] fn bitwise_and(self, other: Self) -> Self { self & other }
@@ -424,10 +710,32 @@ macro_rules! integers {
                 let last = <$t>::BITS - 1;
                 if (other as u64) <= last as u64 { self >> other } else { self >> last >> 1u32.min(last) }
             }
+            #[inline]
+            fn gcd(self, other: Self) -> Self {
+                let ua = integers!(@uabs $signed self);
+                let ub = integers!(@uabs $signed other);
+                gcd_u64(ua, ub) as $t
+            }
+            #[inline]
+            fn lcm(self, other: Self) -> Self {
+                let ua = integers!(@uabs $signed self);
+                let ub = integers!(@uabs $signed other);
+                if ua == 0 || ub == 0 {
+                    0
+                } else {
+                    (ua / gcd_u64(ua, ub)).wrapping_mul(ub) as $t
+                }
+            }
+            #[inline(always)]
+            fn bitwise_count(self) -> u8 {
+                integers!(@uabs $signed self).count_ones() as u8
+            }
         }
     )*};
     (@abs signed $x:ident) => { $x.wrapping_abs() };
     (@abs unsigned $x:ident) => { $x };
+    (@uabs signed $x:ident) => { $x.unsigned_abs() as u64 };
+    (@uabs unsigned $x:ident) => { $x as u64 };
     (@negative signed $x:ident) => { ($x < 0) };
     (@negative unsigned $x:ident) => {{
         let _ = $x;
@@ -437,6 +745,16 @@ macro_rules! integers {
 integers! {
     i8 signed, i16 signed, i32 signed, i64 signed,
     u8 unsigned, u16 unsigned, u32 unsigned, u64 unsigned,
+}
+
+#[inline]
+fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    a
 }
 
 /// A NumPy `bool`. Unlike in Rust, any non-zero byte means true.

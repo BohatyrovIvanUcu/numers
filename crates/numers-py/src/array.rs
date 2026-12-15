@@ -6,7 +6,9 @@
 use std::ffi::{c_int, c_void};
 use std::ptr::null_mut;
 
-use numpy::npyffi::{NpyTypes, PY_ARRAY_API, PyArrayObject, PyArrayObject_fields, get_type_object};
+use numpy::npyffi::{
+    NPY_TYPES, NpyTypes, PY_ARRAY_API, PyArrayObject, PyArrayObject_fields, get_type_object,
+};
 use pyo3::ffi::{self, PyObject, PyTypeObject};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -29,12 +31,22 @@ pub struct Types {
     pub methods: [*mut PyObject; 11],
     /// The scalar types such as `numpy.float64`, by type number.
     pub scalars: [*mut PyTypeObject; 13],
+    /// Complex scalar types: `complex64`, `complex128`, `clongdouble`.
+    pub complex_scalars: [*mut PyTypeObject; 3],
     /// The ported ufuncs, sorted by address.
     pub ufuncs: Vec<(usize, Op)>,
     /// The ufunc behind `numpy.clip`.
     pub clip: *mut PyObject,
     /// `numpy.matmul`
     pub matmul: *mut PyObject,
+    /// Multi-output and mixed-input ported ufuncs.
+    pub ldexp: *mut PyObject,
+    pub divmod: *mut PyObject,
+    pub frexp: *mut PyObject,
+    pub modf: *mut PyObject,
+    pub vecdot: *mut PyObject,
+    pub matvec: *mut PyObject,
+    pub vecmat: *mut PyObject,
     /// Those that `crate::function` overrides.
     pub others: function::Replaced,
     /// `numpy.ndarray.dot`
@@ -121,13 +133,33 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
         // Any other subclass in a NumPy call decides the type of the result, as it would next to
         // a plain `ndarray`.
         array.setattr("__array_priority__", -1.0)?;
-        let (report, ufuncs, [clip, matmul]) = ufunc::load(py)?;
+        let (
+            report,
+            ufuncs,
+            [
+                clip,
+                matmul,
+                ldexp,
+                divmod,
+                frexp,
+                modf,
+                vecdot,
+                matvec,
+                vecmat,
+            ],
+        ) = ufunc::load(py)?;
         let scalars = std::array::from_fn(|n| {
             // A new reference that is never given back: these live forever anyway.
             (*PY_ARRAY_API.PyArray_DescrFromType(py, n as c_int))
                 .fields
                 .typeobj
         });
+        let complex_scalars = [
+            NPY_TYPES::NPY_CFLOAT as c_int,
+            NPY_TYPES::NPY_CDOUBLE as c_int,
+            NPY_TYPES::NPY_CLONGDOUBLE as c_int,
+        ]
+        .map(|n| (*PY_ARRAY_API.PyArray_DescrFromType(py, n)).fields.typeobj);
         Ok::<_, PyErr>(Types {
             array: array.into_ptr().cast(),
             ndarray,
@@ -135,9 +167,17 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
             methods: base_methods,
             others,
             scalars,
+            complex_scalars,
             ufuncs,
             clip,
             matmul,
+            ldexp,
+            divmod,
+            frexp,
+            modf,
+            vecdot,
+            matvec,
+            vecmat,
             dot,
             report,
         })

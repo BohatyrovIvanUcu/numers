@@ -1,7 +1,8 @@
 use std::ops;
 
-use crate::walk::{self, broadcast_shape, broadcast_strides};
-use crate::{Array, AsView, Bits, Element, Float, Integer, Number, Result, View};
+use crate::sort::rows;
+use crate::walk::{self, broadcast_shape, broadcast_strides, walk};
+use crate::{Array, AsView, Bits, Cast, Element, Error, Float, Integer, Number, Result, View};
 
 fn zip<T: Copy, U>(a: View<T>, b: View<T>, f: impl Fn(T, T) -> U + Sync) -> Result<Array<U>> {
     let (shape, ndim) = broadcast_shape(a.shape(), b.shape())?;
@@ -108,6 +109,7 @@ macro_rules! functions {
     )*};
     (@out same) => { T };
     (@out bool) => { bool };
+    (@out u8) => { u8 };
 }
 
 functions! {
@@ -140,8 +142,22 @@ functions! {
     floor_divide: Number -> same, T::floor_divide;
     /// What [`floor_divide`] leaves. It has the sign of `b`, unlike `%` on numbers in Rust.
     remainder: Number -> same, T::remainder;
+    /// C-style remainder (`%`), keeping the sign of `a`.
+    fmod: Number -> same, T::fmod;
     /// `a` to the power of `b`. Integers wrap around.
     power: Number -> same, T::power;
+    /// Greatest common divisor.
+    gcd: Integer -> same, T::gcd;
+    /// Least common multiple.
+    lcm: Integer -> same, T::lcm;
+    /// Step function: `0` where `a < 0`, `b` where `a == 0`, `1` where `a > 0`.
+    heaviside: Float -> same, T::heaviside;
+    /// `ln(exp(a) + exp(b))`, computed without overflow.
+    logaddexp: Float -> same, T::logaddexp;
+    /// `log2(2^a + 2^b)`, computed without overflow.
+    logaddexp2: Float -> same, T::logaddexp2;
+    /// Next representable float after `a` towards `b`.
+    nextafter: Float -> same, T::nextafter;
     /// The larger elements. NaN if either is NaN, see [`fmax`].
     maximum: Element -> same, T::maximum;
     /// The smaller elements. NaN if either is NaN, see [`fmin`].
@@ -222,6 +238,10 @@ methods! {
         /// `x * x`
         square -> same, |x: T| x.multiply(x);
     }
+    Integer {
+        /// Number of 1-bits in the magnitude of each element.
+        bitwise_count -> u8, T::bitwise_count;
+    }
     Float {
         /// The square root; NaN for negative numbers.
         sqrt -> same, T::sqrt;
@@ -287,7 +307,460 @@ methods! {
         isfinite -> bool, T::isfinite;
         /// Whether the sign bit is set, as it is for -0.0.
         signbit -> bool, T::signbit;
+        /// Distance between `x` and the nearest adjacent float.
+        spacing -> same, T::spacing;
+        /// Whether each element is `+inf`.
+        isposinf -> bool, T::isposinf;
+        /// Whether each element is `-inf`.
+        isneginf -> bool, T::isneginf;
+        /// Normalized sinc: `sin(pi * x) / (pi * x)`, `1` at `0`.
+        sinc -> same, T::sinc;
+        /// Modified Bessel function of the first kind, order 0.
+        i0 -> same, T::i0;
     }
+}
+
+fn zip2<A: Copy, B: Copy, O1, O2>(
+    a: View<A>,
+    b: View<B>,
+    f: impl Fn(A, B) -> (O1, O2) + Sync,
+) -> Result<(Array<O1>, Array<O2>)> {
+    let (shape, ndim) = broadcast_shape(a.shape(), b.shape())?;
+    let shape = &shape[..ndim];
+    let sa = broadcast_strides(a.shape(), a.layout.strides(), shape)?;
+    let sb = broadcast_strides(b.shape(), b.layout.strides(), shape)?;
+    // SAFETY: valid views broadcasting to `shape`; outputs are fresh arrays.
+    Ok(unsafe {
+        Array::build2(shape, |o1, s1, o2, s2| {
+            walk::binary2(
+                shape,
+                (a.ptr, &sa[..ndim]),
+                (b.ptr, &sb[..ndim]),
+                (o1, s1),
+                (o2, s2),
+                f,
+            )
+        })
+    })
+}
+
+/// `a` to the power of `b`, always computed and returned as `f64`.
+///
+/// ```
+/// # use numers::{Array, float_power};
+/// let a = Array::from_vec(vec![2i32, 3], &[2])?;
+/// let b = Array::from_vec(vec![3i32, -1], &[2])?;
+/// assert_eq!(float_power(&a, &b)?.as_slice(), &[8.0, 1.0 / 3.0]);
+/// # Ok::<(), numers::Error>(())
+/// ```
+pub fn float_power<T: Cast<f64> + Copy>(
+    a: &impl AsView<T>,
+    b: &impl AsView<T>,
+) -> Result<Array<f64>> {
+    let (a, b) = (a.as_view(), b.as_view());
+    let (shape, ndim) = broadcast_shape(a.shape(), b.shape())?;
+    let shape = &shape[..ndim];
+    let sa = broadcast_strides(a.shape(), a.layout.strides(), shape)?;
+    let sb = broadcast_strides(b.shape(), b.layout.strides(), shape)?;
+    // SAFETY: valid views broadcasting to `shape`; output is fresh memory.
+    Ok(unsafe {
+        Array::build(shape, |out, s| {
+            walk::binary(
+                shape,
+                (a.ptr, &sa[..ndim]),
+                (b.ptr, &sb[..ndim]),
+                (out, s),
+                |x: T, y: T| x.cast().powf(y.cast()),
+            )
+        })
+    })
+}
+
+/// `a * 2^exp`, elementwise.
+///
+/// ```
+/// # use numers::{Array, ldexp};
+/// let a = Array::from_vec(vec![1.5f64, -0.5], &[2])?;
+/// let e = Array::from_vec(vec![2i32, 3], &[2])?;
+/// assert_eq!(ldexp(&a, &e)?.as_slice(), &[6.0, -4.0]);
+/// # Ok::<(), numers::Error>(())
+/// ```
+pub fn ldexp<T: Float>(a: &impl AsView<T>, exp: &impl AsView<i32>) -> Result<Array<T>> {
+    let (a, exp) = (a.as_view(), exp.as_view());
+    let (shape, ndim) = broadcast_shape(a.shape(), exp.shape())?;
+    let shape = &shape[..ndim];
+    let sa = broadcast_strides(a.shape(), a.layout.strides(), shape)?;
+    let sb = broadcast_strides(exp.shape(), exp.layout.strides(), shape)?;
+    // SAFETY: valid views broadcasting to `shape`; output is fresh memory.
+    Ok(unsafe {
+        Array::build(shape, |out, s| {
+            walk::binary(
+                shape,
+                (a.ptr, &sa[..ndim]),
+                (exp.ptr, &sb[..ndim]),
+                (out, s),
+                T::ldexp,
+            )
+        })
+    })
+}
+
+/// Elementwise quotient and remainder `(floor_divide(a, b), remainder(a, b))`.
+///
+/// ```
+/// # use numers::{Array, divmod};
+/// let a = Array::from_vec(vec![7, -7], &[2])?;
+/// let b = Array::from_vec(vec![3], &[1])?;
+/// let (q, r) = divmod(&a, &b)?;
+/// assert_eq!(q.as_slice(), &[2, -3]);
+/// assert_eq!(r.as_slice(), &[1, 2]);
+/// # Ok::<(), numers::Error>(())
+/// ```
+pub fn divmod<T: Number>(a: &impl AsView<T>, b: &impl AsView<T>) -> Result<(Array<T>, Array<T>)> {
+    zip2(a.as_view(), b.as_view(), |x: T, y: T| {
+        (x.floor_divide(y), x.remainder(y))
+    })
+}
+
+/// Decomposes each element into mantissa and binary exponent `(m, e)` with `x = m * 2^e`.
+pub fn frexp<T: Float>(a: &impl AsView<T>) -> (Array<T>, Array<i32>) {
+    a.as_view().frexp()
+}
+
+/// Decomposes each element into fractional and integer parts `(frac, int)`.
+pub fn modf<T: Float>(a: &impl AsView<T>) -> (Array<T>, Array<T>) {
+    a.as_view().modf()
+}
+
+impl<T: Float> View<'_, T> {
+    /// Decomposes each element into mantissa and binary exponent `(m, e)`.
+    pub fn frexp(&self) -> (Array<T>, Array<i32>) {
+        // SAFETY: `self` is a valid view; outputs are fresh arrays.
+        unsafe {
+            Array::build2(self.shape(), |o1, s1, o2, s2| {
+                walk::unary2(
+                    self.shape(),
+                    (self.ptr, self.layout.strides()),
+                    (o1, s1),
+                    (o2, s2),
+                    T::frexp,
+                )
+            })
+        }
+    }
+
+    /// Decomposes each element into fractional and integer parts `(frac, int)`.
+    pub fn modf(&self) -> (Array<T>, Array<T>) {
+        // SAFETY: `self` is a valid view; outputs are fresh arrays.
+        unsafe {
+            Array::build2(self.shape(), |o1, s1, o2, s2| {
+                walk::unary2(
+                    self.shape(),
+                    (self.ptr, self.layout.strides()),
+                    (o1, s1),
+                    (o2, s2),
+                    T::modf,
+                )
+            })
+        }
+    }
+
+    /// Replaces NaN and infinities with the given finite values.
+    pub fn nan_to_num(&self, nan: T, posinf: T, neginf: T) -> Array<T> {
+        self.map(|x| {
+            if x.isnan() {
+                nan
+            } else if x.isposinf() {
+                posinf
+            } else if x.isneginf() {
+                neginf
+            } else {
+                x
+            }
+        })
+    }
+
+    /// Unwraps phase values along the last axis.
+    pub fn unwrap(&self, discont: Option<f64>, period: f64) -> Array<T> {
+        let axis = self.shape().len().saturating_sub(1);
+        unwrap_axis(self, discont, axis, period).expect("valid axis")
+    }
+}
+
+impl<T: Float> Array<T> {
+    /// Decomposes each element into mantissa and binary exponent `(m, e)`.
+    pub fn frexp(&self) -> (Array<T>, Array<i32>) {
+        self.view().frexp()
+    }
+
+    /// Decomposes each element into fractional and integer parts `(frac, int)`.
+    pub fn modf(&self) -> (Array<T>, Array<T>) {
+        self.view().modf()
+    }
+
+    /// Replaces NaN and infinities with the given finite values.
+    pub fn nan_to_num(&self, nan: T, posinf: T, neginf: T) -> Array<T> {
+        self.view().nan_to_num(nan, posinf, neginf)
+    }
+
+    /// Unwraps phase values along the last axis.
+    pub fn unwrap(&self, discont: Option<f64>, period: f64) -> Array<T> {
+        self.view().unwrap(discont, period)
+    }
+}
+
+impl<T: Number> View<'_, T> {
+    /// Rounds each element to `decimals` decimal places using ties-to-even.
+    pub fn round(&self, decimals: i32) -> Array<T> {
+        let factor = 10f64.powi(decimals.abs());
+        self.map(|x| x.round_decimals(decimals, factor))
+    }
+}
+
+impl<T: Number> Array<T> {
+    /// Rounds each element to `decimals` decimal places using ties-to-even.
+    ///
+    /// ```
+    /// # use numers::Array;
+    /// let a = Array::from_vec(vec![1.234f64, 2.5, 3.5], &[3])?;
+    /// assert_eq!(a.round(0).as_slice(), &[1.0, 2.0, 4.0]);
+    /// # Ok::<(), numers::Error>(())
+    /// ```
+    pub fn round(&self, decimals: i32) -> Array<T> {
+        self.view().round(decimals)
+    }
+}
+
+#[inline]
+fn close_elem<T: Float>(x: T, y: T, rtol: T, atol: T, equal_nan: bool) -> bool {
+    if x.isnan() || y.isnan() {
+        equal_nan && x.isnan() && y.isnan()
+    } else if x == y {
+        true
+    } else if y.isfinite() {
+        (x.subtract(y)).absolute() <= atol.add(rtol.multiply(y.absolute()))
+    } else {
+        false
+    }
+}
+
+/// Elementwise approximate equality `|a - b| <= atol + rtol * |b|`.
+///
+/// ```
+/// # use numers::{Array, isclose};
+/// let a = Array::from_vec(vec![1.0, f64::NAN], &[2])?;
+/// let b = Array::from_vec(vec![1.0 + 1e-9, f64::NAN], &[2])?;
+/// assert_eq!(isclose(&a, &b, 1e-5, 1e-8, true)?.as_slice(), &[true, true]);
+/// # Ok::<(), numers::Error>(())
+/// ```
+pub fn isclose<T: Float>(
+    a: &impl AsView<T>,
+    b: &impl AsView<T>,
+    rtol: f64,
+    atol: f64,
+    equal_nan: bool,
+) -> Result<Array<bool>> {
+    let (rtol, atol) = (T::from_f64(rtol), T::from_f64(atol));
+    zip(a.as_view(), b.as_view(), |x, y| {
+        close_elem(x, y, rtol, atol, equal_nan)
+    })
+}
+
+/// Whether all elements of `a` and `b` match within `atol + rtol * |b|`.
+pub fn allclose<T: Float>(
+    a: &impl AsView<T>,
+    b: &impl AsView<T>,
+    rtol: f64,
+    atol: f64,
+    equal_nan: bool,
+) -> Result<bool> {
+    let (a, b) = (a.as_view(), b.as_view());
+    let (shape, ndim) = broadcast_shape(a.shape(), b.shape())?;
+    let shape = &shape[..ndim];
+    let sa = broadcast_strides(a.shape(), a.layout.strides(), shape)?;
+    let sb = broadcast_strides(b.shape(), b.layout.strides(), shape)?;
+    let (rtol, atol) = (T::from_f64(rtol), T::from_f64(atol));
+    let mut ok = true;
+    walk(shape, [&sa[..ndim], &sb[..ndim]], |at, len, step| {
+        if !ok {
+            return;
+        }
+        // SAFETY: valid views broadcasting to `shape`.
+        unsafe {
+            let (pa, pb) = (a.ptr.offset(at[0]), b.ptr.offset(at[1]));
+            for i in 0..len as isize {
+                if !close_elem(
+                    *pa.offset(i * step[0]),
+                    *pb.offset(i * step[1]),
+                    rtol,
+                    atol,
+                    equal_nan,
+                ) {
+                    ok = false;
+                    return;
+                }
+            }
+        }
+    });
+    Ok(ok)
+}
+
+/// Whether `a` and `b` have the same shape and equal elements.
+///
+/// ```
+/// # use numers::{Array, array_equal};
+/// let a = Array::from_vec(vec![1.0, f64::NAN], &[2])?;
+/// assert!(!array_equal(&a, &a, false));
+/// assert!(array_equal(&a, &a, true));
+/// # Ok::<(), numers::Error>(())
+/// ```
+pub fn array_equal<T: Element>(a: &impl AsView<T>, b: &impl AsView<T>, equal_nan: bool) -> bool {
+    let (a, b) = (a.as_view(), b.as_view());
+    if a.shape() != b.shape() {
+        return false;
+    }
+    let mut ok = true;
+    walk(
+        a.shape(),
+        [a.layout.strides(), b.layout.strides()],
+        |at, len, step| {
+            if !ok {
+                return;
+            }
+            // SAFETY: valid views of the same shape.
+            unsafe {
+                let (pa, pb) = (a.ptr.offset(at[0]), b.ptr.offset(at[1]));
+                for i in 0..len as isize {
+                    let (x, y) = (*pa.offset(i * step[0]), *pb.offset(i * step[1]));
+                    #[allow(clippy::eq_op)]
+                    let eq = (x == y) || (equal_nan && x != x && y != y);
+                    if !eq {
+                        ok = false;
+                        return;
+                    }
+                }
+            }
+        },
+    );
+    ok
+}
+
+/// Whether `a` and `b` broadcast to a common shape and all elements are equal.
+pub fn array_equiv<T: Element>(a: &impl AsView<T>, b: &impl AsView<T>) -> bool {
+    let (a, b) = (a.as_view(), b.as_view());
+    let Ok((shape, ndim)) = broadcast_shape(a.shape(), b.shape()) else {
+        return false;
+    };
+    let shape = &shape[..ndim];
+    let Ok(sa) = broadcast_strides(a.shape(), a.layout.strides(), shape) else {
+        return false;
+    };
+    let Ok(sb) = broadcast_strides(b.shape(), b.layout.strides(), shape) else {
+        return false;
+    };
+    let mut ok = true;
+    walk(shape, [&sa[..ndim], &sb[..ndim]], |at, len, step| {
+        if !ok {
+            return;
+        }
+        // SAFETY: valid views broadcasting to `shape`.
+        unsafe {
+            let (pa, pb) = (a.ptr.offset(at[0]), b.ptr.offset(at[1]));
+            for i in 0..len as isize {
+                if *pa.offset(i * step[0]) != *pb.offset(i * step[1]) {
+                    ok = false;
+                    return;
+                }
+            }
+        }
+    });
+    ok
+}
+
+/// Unwraps every row of `a` along `axis`. `a` and `out` may not overlap unless identical.
+///
+/// # Safety
+/// As for [`crate::raw::unary`].
+pub unsafe fn unwrap_rows<T: Float>(
+    shape: &[usize],
+    axis: usize,
+    a: (*const T, &[isize]),
+    out: (*mut T, &[isize]),
+    discont: f64,
+    period: f64,
+) {
+    let n = shape[axis] as isize;
+    if n == 0 {
+        return;
+    }
+    let (sa, so) = (a.1[axis], out.1[axis]);
+    let zero = T::from_f64(0.0);
+    let period = T::from_f64(period);
+    let half = period.divide(T::from_f64(2.0));
+    let low = zero.subtract(half);
+    let discont = T::from_f64(discont).maximum(half);
+    // SAFETY: promised by caller.
+    unsafe {
+        rows(shape, axis, a, out, |pa, po| {
+            let mut prev = *pa;
+            po.write(prev);
+            let mut acc = zero;
+            for i in 1..n {
+                let cur = *pa.offset(i * sa);
+                let dd = cur.subtract(prev);
+                let mut ddmod = (dd.subtract(low)).remainder(period).add(low);
+                if ddmod == low && dd > zero {
+                    ddmod = half;
+                }
+                let corr = if dd.absolute() < discont {
+                    zero
+                } else {
+                    ddmod.subtract(dd)
+                };
+                acc = acc.add(corr);
+                po.offset(i * so).write(cur.add(acc));
+                prev = cur;
+            }
+        });
+    }
+}
+
+/// Unwraps phase jumps along `axis` that exceed `max(discont, period / 2)`.
+///
+/// ```
+/// # use numers::{Array, unwrap_axis};
+/// let p = Array::from_vec(vec![0.0, 1.0, 2.0, -1.0, 0.0], &[5])?;
+/// assert_eq!(unwrap_axis(&p, None, 0, 4.0)?.as_slice(), &[0.0, 1.0, 2.0, 3.0, 4.0]);
+/// # Ok::<(), numers::Error>(())
+/// ```
+pub fn unwrap_axis<T: Float>(
+    a: &impl AsView<T>,
+    discont: Option<f64>,
+    axis: usize,
+    period: f64,
+) -> Result<Array<T>> {
+    let a = a.as_view();
+    let shape = a.shape();
+    if axis >= shape.len() {
+        return Err(Error::AxisOutOfRange {
+            axis,
+            ndim: shape.len(),
+        });
+    }
+    let discont = discont.unwrap_or(period / 2.0);
+    // SAFETY: `a` is valid, `out` is fresh memory of the same shape.
+    Ok(unsafe {
+        Array::build(shape, |out, s| {
+            unwrap_rows(
+                shape,
+                axis,
+                (a.ptr, a.layout.strides()),
+                (out, s),
+                discont,
+                period,
+            );
+        })
+    })
 }
 
 fn or_panic<T>(a: &[usize], b: &[usize], f: impl FnOnce() -> Result<T>) -> T {

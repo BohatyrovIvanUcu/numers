@@ -203,6 +203,58 @@ pub unsafe fn quantile_rows<T: Reduce, O>(
     clean
 }
 
+/// Calls `f(sorted, count, out)` for every row along `axis`, ignoring NaNs, where `sorted(i)` is
+/// the `i`-th of the `count` non-NaN elements (sorted at `positions(count, &mut at)`). Returns
+/// `false` if any row has 0 non-NaN elements, leaving `out` untouched for those rows.
+///
+/// # Safety
+/// As for [`quantile_rows`].
+pub unsafe fn nan_quantile_rows<T: Reduce, O>(
+    shape: &[usize],
+    axis: usize,
+    a: (*const T, &[isize]),
+    out: (*mut O, &[isize]),
+    mut positions: impl FnMut(usize, &mut Vec<usize>),
+    mut f: impl FnMut(&dyn Fn(usize) -> T, usize, *mut O),
+) -> bool {
+    if !T::FLOAT {
+        let mut at = Vec::new();
+        positions(shape[axis], &mut at);
+        at.sort_unstable();
+        return unsafe {
+            quantile_rows(shape, axis, &at, a, out, |sorted, o| {
+                f(sorted, shape[axis], o)
+            })
+        };
+    }
+    let (n, sa) = (shape[axis] as isize, a.1[axis]);
+    let mut keys = Vec::with_capacity(n as usize);
+    let mut at = Vec::new();
+    let mut clean = true;
+    unsafe {
+        rows(shape, axis, a, out, |a, out| {
+            keys.clear();
+            for i in 0..n {
+                let x = *a.offset(i * sa);
+                if !x.is_nan() {
+                    keys.push(x.key());
+                }
+            }
+            if keys.is_empty() {
+                clean = false;
+                return;
+            }
+            let valid = keys.len();
+            at.clear();
+            positions(valid, &mut at);
+            at.sort_unstable();
+            select(&mut keys, &at);
+            f(&|i| T::from_key(keys[i]), valid, out);
+        })
+    }
+    clean
+}
+
 /// Which position [`Array::searchsorted`] finds among equal elements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -269,6 +321,51 @@ unsafe fn in_order<A: Copy, O>(
     });
 }
 
+unsafe fn accumulate_map<A: Copy, R: Copy>(
+    shape: &[usize],
+    axis: usize,
+    a: (*const A, &[isize]),
+    out: (*mut R, &[isize]),
+    map: impl Fn(A) -> R + Sync,
+    op: impl Fn(R, R) -> R + Sync,
+) {
+    let (n, sa, so) = (shape[axis], a.1[axis], out.1[axis]);
+    if n == 0 {
+        return;
+    }
+    let inner = (0..shape.len()).all(|i| i == axis || shape[i] == 1 || a.1[i].abs() >= sa.abs());
+    unsafe {
+        if inner {
+            rows(shape, axis, a, out, |a, out| {
+                let mut total = map(*a);
+                out.write(total);
+                for i in 1..n as isize {
+                    total = op(total, map(*a.offset(i * sa)));
+                    out.offset(i * so).write(total);
+                }
+            });
+            return;
+        }
+        // A whole slice at a time: that is how the elements lie in memory.
+        let mut slice = [1; MAX_NDIM];
+        slice[..shape.len()].copy_from_slice(shape);
+        slice[axis] = 1;
+        let slice = &slice[..shape.len()];
+        crate::walk::unary(slice, a, out, &map);
+        for i in 1..n as isize {
+            let before = (out.0.offset((i - 1) * so).cast_const(), out.1);
+            let next = (a.0.offset(i * sa), a.1);
+            crate::walk::binary(
+                slice,
+                before,
+                next,
+                (out.0.offset(i * so), out.1),
+                |x, y: A| op(x, map(y)),
+            );
+        }
+    }
+}
+
 /// Running totals along `axis`: `out[i] = op(out[i - 1], a[i])`.
 ///
 /// # Safety
@@ -280,40 +377,63 @@ pub unsafe fn accumulate<A: Copy + Cast<R>, R: Copy>(
     out: (*mut R, &[isize]),
     op: impl Fn(R, R) -> R + Sync,
 ) {
-    let (n, sa, so) = (shape[axis], a.1[axis], out.1[axis]);
-    if n == 0 {
-        return;
-    }
-    let inner = (0..shape.len()).all(|i| i == axis || shape[i] == 1 || a.1[i].abs() >= sa.abs());
+    unsafe { accumulate_map(shape, axis, a, out, A::cast, op) }
+}
+
+/// Running totals along `axis`, replacing NaN with `nan_fill`.
+///
+/// # Safety
+/// As for [`accumulate`].
+pub unsafe fn nan_accumulate<T: Reduce>(
+    shape: &[usize],
+    axis: usize,
+    a: (*const T, &[isize]),
+    out: (*mut T::Sum, &[isize]),
+    nan_fill: T::Sum,
+    op: impl Fn(T::Sum, T::Sum) -> T::Sum + Sync,
+) {
     unsafe {
-        if inner {
-            rows(shape, axis, a, out, |a, out| {
-                let mut total = (*a).cast();
-                out.write(total);
-                for i in 1..n as isize {
-                    total = op(total, (*a.offset(i * sa)).cast());
-                    out.offset(i * so).write(total);
+        accumulate_map(
+            shape,
+            axis,
+            a,
+            out,
+            |x: T| {
+                if T::FLOAT && x.is_nan() {
+                    nan_fill
+                } else {
+                    x.cast()
                 }
-            });
-            return;
+            },
+            op,
+        )
+    }
+}
+
+/// Running totals along `axis` with `initial` prepended at index 0 (`out` has `shape[axis] + 1`
+/// elements along `axis`).
+///
+/// # Safety
+/// As for [`accumulate`], with `out` having length `shape[axis] + 1` along `axis`.
+pub unsafe fn accumulate_initial<A: Copy + Cast<R>, R: Copy>(
+    shape: &[usize],
+    axis: usize,
+    a: (*const A, &[isize]),
+    out: (*mut R, &[isize]),
+    initial: R,
+    op: impl Fn(R, R) -> R + Sync,
+) {
+    let (n, so) = (shape[axis], out.1[axis]);
+    let mut slice = [1; MAX_NDIM];
+    slice[..shape.len()].copy_from_slice(shape);
+    slice[axis] = 1;
+    walk(&slice[..shape.len()], [out.1], |at, len, step| unsafe {
+        for i in 0..len as isize {
+            out.0.offset(at[0] + i * step[0]).write(initial);
         }
-        // A whole slice at a time: that is how the elements lie in memory.
-        let mut slice = [1; MAX_NDIM];
-        slice[..shape.len()].copy_from_slice(shape);
-        slice[axis] = 1;
-        let slice = &slice[..shape.len()];
-        crate::walk::unary(slice, a, out, A::cast);
-        for i in 1..n as isize {
-            let before = (out.0.offset((i - 1) * so).cast_const(), out.1);
-            let next = (a.0.offset(i * sa), a.1);
-            crate::walk::binary(
-                slice,
-                before,
-                next,
-                (out.0.offset(i * so), out.1),
-                |x, y: A| op(x, y.cast()),
-            );
-        }
+    });
+    if n > 0 {
+        unsafe { accumulate_map(shape, axis, a, (out.0.offset(so), out.1), A::cast, op) };
     }
 }
 
@@ -405,6 +525,28 @@ impl<T: Reduce> View<'_, T> {
         Ok(unsafe { Array::build(self.shape(), |out, s| run(self.shape(), a, (out, s))) })
     }
 
+    fn along_initial<O>(
+        &self,
+        axis: usize,
+        initial: O,
+        op: impl Fn(O, O) -> O + Sync,
+    ) -> Result<Array<O>>
+    where
+        T: Cast<O>,
+        O: Copy,
+    {
+        self.check_axis(axis)?;
+        let mut shape = self.shape().to_vec();
+        shape[axis] += 1;
+        let a = (self.ptr, self.layout.strides());
+        // SAFETY: `accumulate_initial` writes all elements of the extended axis.
+        Ok(unsafe {
+            Array::build(&shape, |out, s| {
+                accumulate_initial(self.shape(), axis, a, (out, s), initial, op)
+            })
+        })
+    }
+
     fn quantiles<O: Element>(
         &self,
         axis: usize,
@@ -435,6 +577,46 @@ impl<T: Reduce> View<'_, T> {
                     quantile_rows(&n, 0, positions, (a, &s), (o, &[0]), |sorted, o| {
                         o.write(f(sorted))
                     });
+                },
+            );
+        }
+        shape.remove(axis);
+        out.reshape(&shape)
+    }
+
+    fn nan_quantiles<O: Element>(
+        &self,
+        axis: usize,
+        nan: O,
+        mut positions: impl FnMut(usize, &mut Vec<usize>),
+        mut f: impl FnMut(&dyn Fn(usize) -> T, usize) -> O,
+    ) -> Result<Array<O>> {
+        self.check_axis(axis)?;
+        if self.shape()[axis] == 0 {
+            return Err(Error::Empty);
+        }
+        let mut shape = self.shape().to_vec();
+        shape[axis] = 1;
+        let mut out = Array::full(&shape, nan)?;
+        let strides = out.view().layout;
+        let n = [self.shape()[axis]];
+        let s = [self.layout.strides()[axis]];
+        unsafe {
+            let out = (out.as_mut_slice().as_mut_ptr(), strides.strides());
+            rows(
+                self.shape(),
+                axis,
+                (self.ptr, self.layout.strides()),
+                out,
+                |a, o| {
+                    nan_quantile_rows(
+                        &n,
+                        0,
+                        (a, &s),
+                        (o, &[0]),
+                        &mut positions,
+                        |sorted, count, o| o.write(f(sorted, count)),
+                    );
                 },
             );
         }
@@ -500,6 +682,68 @@ sorting! {
     fn cumprod_axis(self, axis: usize) -> Result<Array<T::Sum>> {
         self.along(axis, |shape, a, out| unsafe { accumulate(shape, axis, a, out, T::Sum::multiply) })
     }
+    /// The running sums of the flattened array, treating NaNs as zero.
+    ///
+    /// ```
+    /// # use numers::Array;
+    /// let a = Array::from_vec(vec![1.0, f64::NAN, 3.0], &[3])?;
+    /// assert_eq!(a.nancumsum().as_slice(), &[1.0, 1.0, 4.0]);
+    /// assert_eq!(a.nancumprod().as_slice(), &[1.0, 1.0, 3.0]);
+    /// # Ok::<(), numers::Error>(())
+    /// ```
+    fn nancumsum(self) -> Array<T::Sum> { self.flat().nancumsum_axis(0).expect("one axis") }
+    /// The running sums along an axis, treating NaNs as zero.
+    fn nancumsum_axis(self, axis: usize) -> Result<Array<T::Sum>> {
+        self.along(axis, |shape, a, out| unsafe {
+            nan_accumulate(shape, axis, a, out, T::Sum::default(), T::Sum::add)
+        })
+    }
+    /// The running products of the flattened array, treating NaNs as one.
+    fn nancumprod(self) -> Array<T::Sum> { self.flat().nancumprod_axis(0).expect("one axis") }
+    /// The running products along an axis, treating NaNs as one.
+    fn nancumprod_axis(self, axis: usize) -> Result<Array<T::Sum>> {
+        self.along(axis, |shape, a, out| unsafe {
+            nan_accumulate(shape, axis, a, out, T::ONE, T::Sum::multiply)
+        })
+    }
+    /// The Array API running sums of a 1-D array, optionally prepending `0`.
+    ///
+    /// ```
+    /// # use numers::Array;
+    /// let a = Array::from_vec(vec![1_i64, 2, 3], &[3])?;
+    /// assert_eq!(a.cumulative_sum(true)?.as_slice(), &[0, 1, 3, 6]);
+    /// assert_eq!(a.cumulative_prod(true)?.as_slice(), &[1, 1, 2, 6]);
+    /// # Ok::<(), numers::Error>(())
+    /// ```
+    fn cumulative_sum(self, include_initial: bool) -> Result<Array<T::Sum>> {
+        if self.shape().len() != 1 {
+            return Err(Error::ShapeMismatch);
+        }
+        self.cumulative_sum_axis(0, include_initial)
+    }
+    /// The Array API running sums along `axis`, optionally prepending `0`.
+    fn cumulative_sum_axis(self, axis: usize, include_initial: bool) -> Result<Array<T::Sum>> {
+        if include_initial {
+            self.along_initial(axis, T::Sum::default(), T::Sum::add)
+        } else {
+            self.cumsum_axis(axis)
+        }
+    }
+    /// The Array API running products of a 1-D array, optionally prepending `1`.
+    fn cumulative_prod(self, include_initial: bool) -> Result<Array<T::Sum>> {
+        if self.shape().len() != 1 {
+            return Err(Error::ShapeMismatch);
+        }
+        self.cumulative_prod_axis(0, include_initial)
+    }
+    /// The Array API running products along `axis`, optionally prepending `1`.
+    fn cumulative_prod_axis(self, axis: usize, include_initial: bool) -> Result<Array<T::Sum>> {
+        if include_initial {
+            self.along_initial(axis, T::ONE, T::Sum::multiply)
+        } else {
+            self.cumprod_axis(axis)
+        }
+    }
     /// The middle of the sorted elements, or the average of the two in the middle. NaN if the array
     /// contains NaN or nothing.
     ///
@@ -525,6 +769,39 @@ sorting! {
             T::average(a.add(b), 2.0)
         })
     }
+    /// The median, ignoring NaNs. NaN if empty or all-NaN.
+    ///
+    /// ```
+    /// # use numers::Array;
+    /// let a = Array::from_vec(vec![7.0, f64::NAN, 1.0, 3.0, 2.0], &[5])?;
+    /// assert_eq!((a.nanmedian(), a.nanquantile(0.25)), (2.5, 1.75));
+    /// # Ok::<(), numers::Error>(())
+    /// ```
+    fn nanmedian(self) -> T::Mean {
+        self.flat().nanmedian_axis(0).map_or(T::Mean::from_f64(f64::NAN), |a| a.as_slice()[0])
+    }
+    /// The medians along an axis, ignoring NaNs.
+    fn nanmedian_axis(self, axis: usize) -> Result<Array<T::Mean>> {
+        if !T::FLOAT {
+            return self.median_axis(axis);
+        }
+        self.nan_quantiles(
+            axis,
+            T::Mean::from_f64(f64::NAN),
+            |m, at| {
+                at.push((m - 1) / 2);
+                at.push(m / 2);
+            },
+            |sorted, m| {
+                let (low, high) = ((m - 1) / 2, m / 2);
+                if low == high {
+                    return sorted(low).cast();
+                }
+                let (a, b): (T::Mean, T::Mean) = (sorted(low).cast(), sorted(high).cast());
+                T::average(a.add(b), 2.0)
+            },
+        )
+    }
     /// The value below which the part `q` of the elements lies, 0.5 for the median, with linear
     /// interpolation. NaN if the array contains NaN or nothing. Panics if `q` is not from 0 to 1.
     fn quantile(self, q: f64) -> f64 {
@@ -539,6 +816,31 @@ sorting! {
             let (a, b): (f64, f64) = (sorted(low).cast(), sorted(high).cast());
             lerp(a, b, b - a, t, 1.0 - t, t >= 0.5)
         })
+    }
+    /// The quantile `q` with linear interpolation, ignoring NaNs. Panics if `q` is not in `0..=1`.
+    fn nanquantile(self, q: f64) -> f64 {
+        self.flat().nanquantile_axis(q, 0).map_or(f64::NAN, |a| a.as_slice()[0])
+    }
+    /// The quantiles along an axis, ignoring NaNs. Panics if `q` is not in `0..=1`.
+    fn nanquantile_axis(self, q: f64, axis: usize) -> Result<Array<f64>> {
+        assert!((0.0..=1.0).contains(&q), "quantiles lie between 0 and 1");
+        if !T::FLOAT {
+            return self.quantile_axis(q, axis);
+        }
+        self.nan_quantiles(
+            axis,
+            f64::NAN,
+            |m, at| {
+                let (low, high, _) = quantile_at(m, q);
+                at.push(low);
+                at.push(high);
+            },
+            |sorted, m| {
+                let (low, high, t) = quantile_at(m, q);
+                let (a, b): (f64, f64) = (sorted(low).cast(), sorted(high).cast());
+                lerp(a, b, b - a, t, 1.0 - t, t >= 0.5)
+            },
+        )
     }
     /// Where the elements of `v` belong in this sorted array with one axis.
     ///

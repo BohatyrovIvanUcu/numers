@@ -18,6 +18,7 @@ use pyo3::types::PyTuple;
 
 use crate::array::{Types, adopt_all, fields, plain, types};
 use crate::linalg::{Product, product, product_into};
+use crate::linalg_fn::{matvec_impl, vecdot_impl, vecmat_impl};
 use crate::operand::{Kind, Operand, Weight};
 use crate::reduce::ufunc_reduce;
 use crate::select;
@@ -40,6 +41,7 @@ type Loop = unsafe fn(&Call) -> bool;
 enum Out {
     Same,
     Bool,
+    U8,
 }
 
 unsafe fn unary<A: Copy, O>(c: &Call, f: impl Fn(A) -> O + Sync) -> bool {
@@ -132,6 +134,7 @@ macro_rules! ops {
     (@loop one $f:expr) => { |c| unsafe { unary::<T, _>(c, $f) } };
     (@loop two $f:expr) => { |c| unsafe { binary::<T, _>(c, $f) } };
     (@loop division $f:expr) => { |c| unsafe { checked::<T>(c, T::division_fails, $f) } };
+    (@loop fmod $f:expr) => { |c| unsafe { checked::<T>(c, T::fmod_fails, $f) } };
     (@loop power $f:expr) => { |c| unsafe { checked::<T>(c, |_, b| T::power_fails(b), $f) } };
     (@has $flag:ident) => { false };
     (@has float float $($rest:ident)*) => { true };
@@ -162,9 +165,11 @@ ops! {
         Subtract = c"subtract" two Same, reports: T::subtract;
         FloorDivide = c"floor_divide" division Same, reports: T::floor_divide;
         Remainder = c"remainder" division Same, reports: T::remainder;
+        Fmod = c"fmod" fmod Same, reports: T::fmod;
         Power = c"power" power Same, reports: T::power;
         Negative = c"negative" one Same: T::negative;
         Positive = c"positive" one Same: |x| x;
+        Conjugate = c"conjugate" one Same: |x| x;
         Absolute = c"absolute" one Same: T::absolute;
         Sign = c"sign" one Same: T::sign;
         Square = c"square" one Same, reports: |x| x.multiply(x);
@@ -178,12 +183,21 @@ ops! {
     Integer integer {
         LeftShift = c"left_shift" two Same: T::left_shift;
         RightShift = c"right_shift" two Same: T::right_shift;
+        Gcd = c"gcd" two Same: T::gcd;
+        Lcm = c"lcm" two Same: T::lcm;
+        BitwiseCount = c"bitwise_count" one U8: T::bitwise_count;
     }
     Float float {
         Divide = c"divide" two Same, float, reports: T::divide;
+        FloatPower = c"float_power" two Same, float, reports: T::power;
         Arctan2 = c"arctan2" two Same, float, reports: T::arctan2;
         Hypot = c"hypot" two Same, float, reports: T::hypot;
         Copysign = c"copysign" two Same, float: T::copysign;
+        Heaviside = c"heaviside" two Same, float: T::heaviside;
+        Logaddexp = c"logaddexp" two Same, float, reports: T::logaddexp;
+        Logaddexp2 = c"logaddexp2" two Same, float, reports: T::logaddexp2;
+        Nextafter = c"nextafter" two Same, float, reports: T::nextafter;
+        Spacing = c"spacing" one Same, float, reports: T::spacing;
         Sqrt = c"sqrt" one Same, float, reports: T::sqrt;
         Cbrt = c"cbrt" one Same, float, reports: T::cbrt;
         Exp = c"exp" one Same, float, reports: T::exp;
@@ -234,7 +248,7 @@ impl Op {
     /// Whether NumPy may have to repeat the work: integers fail here, and floats can raise flags
     /// that NumPy does not, because comparisons with NaN do.
     fn may_repeat(self) -> bool {
-        matches!(self, Op::FloorDivide | Op::Remainder | Op::Power)
+        matches!(self, Op::FloorDivide | Op::Remainder | Op::Fmod | Op::Power)
     }
 
     fn find(self, kind: Kind) -> Option<(Loop, Out)> {
@@ -314,6 +328,11 @@ pub unsafe fn call(
             return None; // NumPy returns a scalar
         }
         let (kind, type_num) = common(op, operands)?;
+        let (kind, type_num) = if op == Op::FloatPower {
+            (Kind::F64, Kind::F64.type_num())
+        } else {
+            (kind, type_num)
+        };
         let loop_kind = if !op.wants_float() || kind.is_float() {
             kind
         } else if op == Op::Divide {
@@ -326,6 +345,7 @@ pub unsafe fn call(
         let (run, result) = op.find(loop_kind)?;
         let (out_kind, out_num) = match result {
             Out::Bool => (Kind::Bool, Kind::Bool.type_num()),
+            Out::U8 => (Kind::U8, Kind::U8.type_num()),
             Out::Same if loop_kind == kind => (kind, type_num),
             Out::Same => (loop_kind, loop_kind.type_num()),
         };
@@ -481,25 +501,11 @@ unsafe fn existing(
     loop_kind: Kind,
 ) -> Option<(*mut PyObject, bool)> {
     unsafe {
-        let f = fields(t, out)?;
-        let x = Operand::from_array(f)?;
-        let repeats = |(&n, &s): (&usize, &isize)| n > 1 && s == 0;
-        if x.type_num != type_num
-            || x.shape() != shape
-            || f.flags & (NPY_ARRAY_WRITEABLE | WARN_ON_WRITE) != NPY_ARRAY_WRITEABLE
-            || shape.iter().zip(&x.strides).any(repeats)
-        {
-            return None;
-        }
-        let (lo, hi) = x.extent();
-        let overlaps = operands.iter().filter(|a| a.kind == loop_kind).any(|a| {
-            let (from, to) = a.extent();
-            let same = a.data() == x.data()
-                && a.kind.size() == x.kind.size()
-                && a.shape() == shape
-                && a.strides == x.strides;
-            !same && from < hi && lo < to
-        });
+        let x = valid_out(t, out, type_num, shape)?;
+        let overlaps = operands
+            .iter()
+            .filter(|a| a.kind == loop_kind)
+            .any(|a| overlaps_operand(a, &x, shape));
         Some((out, overlaps))
     }
 }
@@ -526,10 +532,10 @@ pub fn memory_order(shape: &[usize], strides: &[&[isize]]) -> Option<c_int> {
 /// `PyUFunc_GiveFloatingpointErrors`
 pub type Report = unsafe extern "C" fn(*const c_char, c_int) -> c_int;
 
-/// The functions of NumPy that this module needs: the reporter, the ported ufuncs, `clip` and
-/// `matmul`.
+/// The functions of NumPy that this module needs: the reporter, the ported ufuncs, `clip`,
+/// `matmul`, `ldexp`, `divmod`, `frexp` and `modf`.
 #[allow(clippy::type_complexity)] // used once
-pub fn load(py: Python<'_>) -> PyResult<(Report, Vec<(usize, Op)>, [*mut PyObject; 2])> {
+pub fn load(py: Python<'_>) -> PyResult<(Report, Vec<(usize, Op)>, [*mut PyObject; 9])> {
     const GIVE_FLOATINGPOINT_ERRORS: usize = 46; // since NumPy 2.0, missing in rust-numpy
     let module = py.import("numpy._core._multiarray_umath")?;
     // SAFETY: the capsule holds the function table that numpy/__ufunc_api.h describes.
@@ -551,8 +557,426 @@ pub fn load(py: Python<'_>) -> PyResult<(Report, Vec<(usize, Op)>, [*mut PyObjec
     }
     ufuncs.sort_by_key(|x| x.0);
     ufuncs.dedup_by_key(|x| x.0);
-    let others = [module.getattr("clip")?, module.getattr("matmul")?];
+    let others = [
+        module.getattr("clip")?,
+        module.getattr("matmul")?,
+        module.getattr("ldexp")?,
+        module.getattr("divmod")?,
+        module.getattr("frexp")?,
+        module.getattr("modf")?,
+        module.getattr("vecdot")?,
+        module.getattr("matvec")?,
+        module.getattr("vecmat")?,
+    ];
     Ok((report, ufuncs, others.map(|f| f.into_ptr())))
+}
+
+/// Checks `out` for a single target without overlap check details.
+unsafe fn valid_out(
+    t: &Types,
+    out: *mut PyObject,
+    type_num: c_int,
+    shape: &[usize],
+) -> Option<Operand> {
+    unsafe {
+        let f = fields(t, out)?;
+        let x = Operand::from_array(f)?;
+        let repeats = |(&n, &s): (&usize, &isize)| n > 1 && s == 0;
+        if x.type_num != type_num
+            || x.shape() != shape
+            || f.flags & (NPY_ARRAY_WRITEABLE | WARN_ON_WRITE) != NPY_ARRAY_WRITEABLE
+            || shape.iter().zip(&x.strides).any(repeats)
+        {
+            return None;
+        }
+        Some(x)
+    }
+}
+
+fn overlaps_operand(a: &Operand, x: &Operand, shape: &[usize]) -> bool {
+    let (lo, hi) = x.extent();
+    let (from, to) = a.extent();
+    let same = a.data() == x.data()
+        && a.kind.size() == x.kind.size()
+        && a.shape() == shape
+        && a.strides == x.strides;
+    !same && from < hi && lo < to
+}
+
+/// `numpy.ldexp(x1, x2, out=None)`. `None` means NumPy has to do it.
+unsafe fn ldexp_call(
+    py: Python<'_>,
+    t: &Types,
+    args: &[*mut PyObject],
+    out: Option<*mut PyObject>,
+) -> Option<*mut PyObject> {
+    unsafe {
+        if args.len() != 2 {
+            return None;
+        }
+        let mut a = Operand::new(py, t, args[0])?;
+        let mut b = Operand::new(py, t, args[1])?;
+        if a.ndim == 0 && b.ndim == 0 {
+            return None;
+        }
+        let float_kind = match a.weight {
+            Weight::Typed if a.kind.is_float() => a.kind,
+            Weight::Typed => a.kind.to_float()?,
+            _ => Kind::F64,
+        };
+        if b.kind.is_float() || matches!(b.weight, Weight::Float(_)) {
+            return None;
+        }
+        let (shape, ndim) = broadcast_shape(a.shape(), b.shape()).ok()?;
+        let shape = &shape[..ndim];
+        let (target, overlaps) = match out {
+            Some(out) => {
+                let x = valid_out(t, out, float_kind.type_num(), shape)?;
+                let ov = (a.kind == float_kind && overlaps_operand(&a, &x, shape))
+                    || overlaps_operand(&b, &x, shape);
+                (out, ov)
+            }
+            None => (null_mut(), false),
+        };
+        let order = if target.is_null() {
+            let sa = broadcast_strides(a.shape(), &a.strides[..a.ndim], shape).ok()?;
+            let sb = broadcast_strides(b.shape(), &b.strides[..b.ndim], shape).ok()?;
+            memory_order(shape, &[&sa[..ndim], &sb[..ndim]])?
+        } else {
+            0
+        };
+        a.settle(float_kind)?;
+        a.convert(float_kind);
+        let b_kind = if b.weight == Weight::Typed {
+            b.kind
+        } else {
+            Kind::I64
+        };
+        b.settle(b_kind)?;
+
+        if !target.is_null() && overlaps {
+            let new = ldexp_call(py, t, args, None)?;
+            let done =
+                !new.is_null() && PY_ARRAY_API.PyArray_CopyInto(py, target.cast(), new.cast()) == 0;
+            ffi::Py_XDECREF(new);
+            return Some(if done {
+                ffi::Py_NewRef(target)
+            } else {
+                null_mut()
+            });
+        }
+        let target = if target.is_null() {
+            let new = new_array(py, t, float_kind.type_num(), shape, order);
+            if new.is_null() {
+                return Some(new);
+            }
+            new
+        } else {
+            ffi::Py_INCREF(target);
+            target
+        };
+        let f = &(*target.cast::<PyArrayObject>()).fields;
+        let mut out_strides = [0; MAX_NDIM];
+        for (i, s) in out_strides[..ndim].iter_mut().enumerate() {
+            *s = *f.strides.add(i) / float_kind.size() as isize;
+        }
+        let sa = a.elements(shape);
+        let sb = b.elements(shape);
+        PY_UFUNC_API.PyUFunc_clearfperr(py);
+        let large = shape.iter().product::<usize>() >= DETACH_FROM;
+        let thread = large.then(|| ffi::PyEval_SaveThread());
+        macro_rules! run_ldexp {
+            ($flt:ty, $exp:ty, $conv:expr) => {
+                raw::binary::<$flt, $exp, $flt>(
+                    shape,
+                    (a.data().cast(), &sa[..ndim]),
+                    (b.data().cast(), &sb[..ndim]),
+                    (f.data.cast(), &out_strides[..ndim]),
+                    |x, e| <$flt as Float>::ldexp(x, $conv(e)),
+                )
+            };
+        }
+        macro_rules! dispatch_exp {
+            ($flt:ty) => {
+                match b.kind {
+                    Kind::Bool => run_ldexp!($flt, RawBool, |e: RawBool| bool::from(e) as i32),
+                    Kind::I8 => run_ldexp!($flt, i8, |e: i8| e as i32),
+                    Kind::U8 => run_ldexp!($flt, u8, |e: u8| e as i32),
+                    Kind::I16 => run_ldexp!($flt, i16, |e: i16| e as i32),
+                    Kind::U16 => run_ldexp!($flt, u16, |e: u16| e as i32),
+                    Kind::I32 => run_ldexp!($flt, i32, |e: i32| e),
+                    Kind::U32 => run_ldexp!($flt, u32, |e: u32| e.min(i32::MAX as u32) as i32),
+                    Kind::I64 => run_ldexp!($flt, i64, |e: i64| e
+                        .clamp(i32::MIN as i64, i32::MAX as i64)
+                        as i32),
+                    Kind::U64 => run_ldexp!($flt, u64, |e: u64| e.min(i32::MAX as u64) as i32),
+                    Kind::F32 | Kind::F64 => unreachable!(),
+                }
+            };
+        }
+        match float_kind {
+            Kind::F32 => dispatch_exp!(f32),
+            Kind::F64 => dispatch_exp!(f64),
+            _ => unreachable!(),
+        }
+        if let Some(thread) = thread {
+            ffi::PyEval_RestoreThread(thread);
+        }
+        let errors = PY_UFUNC_API.PyUFunc_getfperr(py);
+        if errors != 0 && (t.report)(c"ldexp".as_ptr(), errors) < 0 {
+            ffi::Py_DECREF(target);
+            return Some(null_mut());
+        }
+        Some(target)
+    }
+}
+
+/// 2-output ufuncs: `divmod`, `frexp`, `modf`.
+unsafe fn two_out_call(
+    py: Python<'_>,
+    t: &Types,
+    ufunc: *mut PyObject,
+    args: &[*mut PyObject],
+    outs: Option<[*mut PyObject; 2]>,
+) -> Option<*mut PyObject> {
+    use numpy::npyffi::NPY_TYPES;
+    unsafe {
+        let is_divmod = ufunc == t.divmod;
+        let is_frexp = ufunc == t.frexp;
+        let is_modf = ufunc == t.modf;
+        if !(is_divmod || is_frexp || is_modf) {
+            return None;
+        }
+        let expected_inputs = if is_divmod { 2 } else { 1 };
+        if args.len() != expected_inputs {
+            return None;
+        }
+        let mut operands = [
+            Operand::new(py, t, args[0])?,
+            Operand::new(py, t, args[args.len() - 1])?,
+        ];
+        let operands = &mut operands[..expected_inputs];
+        if operands.iter().all(|x| x.ndim == 0) {
+            return None;
+        }
+        let (kind, type1, type2, out1_kind, out2_kind) = if is_divmod {
+            let (k, tn) = common(Op::FloorDivide, operands)?;
+            if k == Kind::Bool {
+                return None;
+            }
+            (k, tn, tn, k, k)
+        } else {
+            let x = &operands[0];
+            let k = if x.kind.is_float() {
+                x.kind
+            } else {
+                x.kind.to_float()?
+            };
+            let tn = k.type_num();
+            if is_frexp {
+                (k, tn, NPY_TYPES::NPY_INT as c_int, k, Kind::I32)
+            } else {
+                (k, tn, tn, k, k)
+            }
+        };
+        let (shape, ndim) = if is_divmod {
+            broadcast_shape(operands[0].shape(), operands[1].shape()).ok()?
+        } else {
+            let mut s = [1; MAX_NDIM];
+            s[..operands[0].ndim].copy_from_slice(operands[0].shape());
+            (s, operands[0].ndim)
+        };
+        let shape = &shape[..ndim];
+
+        if let Some([o1, o2]) = outs {
+            let x1 = valid_out(t, o1, type1, shape)?;
+            let x2 = valid_out(t, o2, type2, shape)?;
+            let (l1, h1) = x1.extent();
+            let (l2, h2) = x2.extent();
+            let outs_overlap = l1 < h2 && l2 < h1;
+            let ov = is_divmod
+                || outs_overlap
+                || operands.iter().any(|a| {
+                    (a.kind == out1_kind && overlaps_operand(a, &x1, shape))
+                        || (a.kind == out2_kind && overlaps_operand(a, &x2, shape))
+                });
+            if ov {
+                let pair = two_out_call(py, t, ufunc, args, None)?;
+                if pair.is_null() {
+                    return Some(null_mut());
+                }
+                let ok = PY_ARRAY_API.PyArray_CopyInto(
+                    py,
+                    o1.cast(),
+                    ffi::PyTuple_GetItem(pair, 0).cast(),
+                ) == 0
+                    && PY_ARRAY_API.PyArray_CopyInto(
+                        py,
+                        o2.cast(),
+                        ffi::PyTuple_GetItem(pair, 1).cast(),
+                    ) == 0;
+                ffi::Py_DECREF(pair);
+                if !ok {
+                    return Some(null_mut());
+                }
+                return Some(
+                    PyTuple::new(
+                        py,
+                        [
+                            Bound::from_borrowed_ptr(py, o1),
+                            Bound::from_borrowed_ptr(py, o2),
+                        ],
+                    )
+                    .ok()?
+                    .into_ptr(),
+                );
+            }
+        }
+
+        let order = if outs.is_none() {
+            let mut strides = [[0; MAX_NDIM]; 2];
+            for (s, x) in strides.iter_mut().zip(operands.iter()) {
+                *s = broadcast_strides(x.shape(), &x.strides[..x.ndim], shape).ok()?;
+            }
+            let s_ref = strides.each_ref().map(|s| &s[..ndim]);
+            memory_order(shape, &s_ref[..operands.len()])?
+        } else {
+            0
+        };
+        for x in operands.iter_mut() {
+            x.settle(kind)?;
+            x.convert(kind);
+        }
+        let [t1, t2] = match outs {
+            Some([o1, o2]) => {
+                ffi::Py_INCREF(o1);
+                ffi::Py_INCREF(o2);
+                [o1, o2]
+            }
+            None => {
+                let n1 = new_array(py, t, type1, shape, order);
+                if n1.is_null() {
+                    return Some(null_mut());
+                }
+                let n2 = new_array(py, t, type2, shape, order);
+                if n2.is_null() {
+                    ffi::Py_DECREF(n1);
+                    return Some(null_mut());
+                }
+                [n1, n2]
+            }
+        };
+        let f1 = &(*t1.cast::<PyArrayObject>()).fields;
+        let f2 = &(*t2.cast::<PyArrayObject>()).fields;
+        let mut so1 = [0; MAX_NDIM];
+        let mut so2 = [0; MAX_NDIM];
+        for i in 0..ndim {
+            so1[i] = *f1.strides.add(i) / out1_kind.size() as isize;
+            so2[i] = *f2.strides.add(i) / out2_kind.size() as isize;
+        }
+        let sa = operands[0].elements(shape);
+        let sb = operands[operands.len() - 1].elements(shape);
+        if is_divmod && kind.is_float() {
+            PY_UFUNC_API.PyUFunc_clearfperr(py);
+        }
+        let large = shape.iter().product::<usize>() >= DETACH_FROM;
+        let thread = large.then(|| ffi::PyEval_SaveThread());
+        let ok = if is_divmod {
+            let failed = AtomicBool::new(false);
+            macro_rules! run_divmod {
+                ($t:ty) => {
+                    raw::binary2::<$t, $t, $t, $t>(
+                        shape,
+                        (operands[0].data().cast(), &sa[..ndim]),
+                        (operands[1].data().cast(), &sb[..ndim]),
+                        (f1.data.cast(), &so1[..ndim]),
+                        (f2.data.cast(), &so2[..ndim]),
+                        |x, y| {
+                            if <$t as numers::Number>::division_fails(x, y) {
+                                failed.store(true, Ordering::Relaxed);
+                            }
+                            (
+                                <$t as numers::Number>::floor_divide(x, y),
+                                <$t as numers::Number>::remainder(x, y),
+                            )
+                        },
+                    )
+                };
+            }
+            match kind {
+                Kind::I8 => run_divmod!(i8),
+                Kind::U8 => run_divmod!(u8),
+                Kind::I16 => run_divmod!(i16),
+                Kind::U16 => run_divmod!(u16),
+                Kind::I32 => run_divmod!(i32),
+                Kind::U32 => run_divmod!(u32),
+                Kind::I64 => run_divmod!(i64),
+                Kind::U64 => run_divmod!(u64),
+                Kind::F32 => run_divmod!(f32),
+                Kind::F64 => run_divmod!(f64),
+                Kind::Bool => unreachable!(),
+            }
+            !failed.into_inner()
+        } else if is_frexp {
+            match kind {
+                Kind::F32 => raw::unary2::<f32, f32, i32>(
+                    shape,
+                    (operands[0].data().cast(), &sa[..ndim]),
+                    (f1.data.cast(), &so1[..ndim]),
+                    (f2.data.cast(), &so2[..ndim]),
+                    Float::frexp,
+                ),
+                Kind::F64 => raw::unary2::<f64, f64, i32>(
+                    shape,
+                    (operands[0].data().cast(), &sa[..ndim]),
+                    (f1.data.cast(), &so1[..ndim]),
+                    (f2.data.cast(), &so2[..ndim]),
+                    Float::frexp,
+                ),
+                _ => unreachable!(),
+            }
+            true
+        } else {
+            match kind {
+                Kind::F32 => raw::unary2::<f32, f32, f32>(
+                    shape,
+                    (operands[0].data().cast(), &sa[..ndim]),
+                    (f1.data.cast(), &so1[..ndim]),
+                    (f2.data.cast(), &so2[..ndim]),
+                    Float::modf,
+                ),
+                Kind::F64 => raw::unary2::<f64, f64, f64>(
+                    shape,
+                    (operands[0].data().cast(), &sa[..ndim]),
+                    (f1.data.cast(), &so1[..ndim]),
+                    (f2.data.cast(), &so2[..ndim]),
+                    Float::modf,
+                ),
+                _ => unreachable!(),
+            }
+            true
+        };
+        if let Some(thread) = thread {
+            ffi::PyEval_RestoreThread(thread);
+        }
+        if !ok || (is_divmod && kind.is_float() && PY_UFUNC_API.PyUFunc_getfperr(py) != 0) {
+            ffi::Py_DECREF(t1);
+            ffi::Py_DECREF(t2);
+            return None;
+        }
+        Some(
+            match PyTuple::new(
+                py,
+                [Bound::from_owned_ptr(py, t1), Bound::from_owned_ptr(py, t2)],
+            ) {
+                Ok(tup) => tup.into_ptr(),
+                Err(e) => {
+                    e.restore(py);
+                    null_mut()
+                }
+            },
+        )
+    }
 }
 
 /// `__array_ufunc__(self, ufunc, method, *inputs, **kwargs)`: NumPy calls this for every ufunc
@@ -584,12 +1008,17 @@ pub unsafe extern "C" fn array_ufunc(
         let is = |s: *mut PyObject, text: &CStr| {
             ffi::PyUnicode_CompareWithASCIIString(s, text.as_ptr()) == 0
         };
-        // The array in `out=(array,)`, if that is the only keyword.
-        let out = (count == 1
+        // The array in `out=(array,)` or `out=(a, b)`, if that is the only keyword.
+        let out_tuple = (count == 1
             && is(ffi::PyTuple_GetItem(names, 0), c"out")
-            && ffi::PyTuple_Check(args[nargs]) != 0
-            && ffi::PyTuple_Size(args[nargs]) == 1)
-            .then(|| ffi::PyTuple_GetItem(args[nargs], 0));
+            && ffi::PyTuple_Check(args[nargs]) != 0)
+            .then(|| args[nargs]);
+        let out = out_tuple
+            .filter(|&tup| ffi::PyTuple_Size(tup) == 1)
+            .map(|tup| ffi::PyTuple_GetItem(tup, 0));
+        let out2 = out_tuple
+            .filter(|&tup| ffi::PyTuple_Size(tup) == 2)
+            .map(|tup| [ffi::PyTuple_GetItem(tup, 0), ffi::PyTuple_GetItem(tup, 1)]);
 
         if let Ok(i) = t.ufuncs.binary_search_by_key(&(ufunc as usize), |x| x.0)
             && is(method, c"__call__")
@@ -601,6 +1030,13 @@ pub unsafe extern "C" fn array_ufunc(
                 Some(out) => call(py, t, op, inputs, Some(out)),
                 None => None,
             };
+            let result = result.or_else(|| {
+                if op == Op::Conjugate && (count == 0 || out.is_some()) {
+                    crate::complex_fn::conj_ufunc(py, t, inputs, out)
+                } else {
+                    None
+                }
+            });
             if let Some(result) = result {
                 return result;
             }
@@ -612,11 +1048,57 @@ pub unsafe extern "C" fn array_ufunc(
         {
             return result;
         }
-        if (ufunc == t.clip || ufunc == t.matmul) && is(method, c"__call__") {
+        if (ufunc == t.clip || ufunc == t.matmul || ufunc == t.ldexp) && is(method, c"__call__") {
             let result = match out {
                 _ if count == 0 && ufunc == t.clip => select::clip(py, t, inputs),
+                _ if count == 0 && ufunc == t.ldexp => ldexp_call(py, t, inputs, None),
+                Some(out) if ufunc == t.ldexp => ldexp_call(py, t, inputs, Some(out)),
                 _ if count == 0 => product(py, t, Product::Matmul, inputs),
                 Some(out) if ufunc == t.matmul => product_into(py, t, Product::Matmul, inputs, out),
+                _ => None,
+            };
+            if let Some(result) = result {
+                return result;
+            }
+        }
+        if (ufunc == t.divmod || ufunc == t.frexp || ufunc == t.modf) && is(method, c"__call__") {
+            let result = match out2 {
+                _ if count == 0 => two_out_call(py, t, ufunc, inputs, None),
+                Some(pair) => two_out_call(py, t, ufunc, inputs, Some(pair)),
+                None => None,
+            };
+            if let Some(result) = result {
+                return result;
+            }
+        }
+        if (ufunc == t.vecdot || ufunc == t.matvec || ufunc == t.vecmat)
+            && is(method, c"__call__")
+            && inputs.len() == 2
+        {
+            let axis =
+                if ufunc == t.vecdot && count == 1 && is(ffi::PyTuple_GetItem(names, 0), c"axis") {
+                    Some(args[nargs])
+                } else {
+                    None
+                };
+            let result = match (ufunc == t.vecdot, ufunc == t.matvec, out, axis) {
+                (true, _, None, Some(ax)) => {
+                    vecdot_impl(py, t, inputs[0], inputs[1], ax, null_mut())
+                }
+                (true, _, _, None) if count == 0 || out.is_some() => vecdot_impl(
+                    py,
+                    t,
+                    inputs[0],
+                    inputs[1],
+                    null_mut(),
+                    out.unwrap_or(null_mut()),
+                ),
+                (false, true, _, None) if count == 0 || out.is_some() => {
+                    matvec_impl(py, t, inputs[0], inputs[1], out.unwrap_or(null_mut()))
+                }
+                (false, false, _, None) if count == 0 || out.is_some() => {
+                    vecmat_impl(py, t, inputs[0], inputs[1], out.unwrap_or(null_mut()))
+                }
                 _ => None,
             };
             if let Some(result) = result {
@@ -698,17 +1180,94 @@ pub fn _ran_in_rust(
     args: &Bound<'_, PyTuple>,
     out: Option<Bound<'_, PyAny>>,
 ) -> PyResult<bool> {
+    let t = types(py);
+    let ptrs: Vec<_> = args.iter().map(|x| x.as_ptr()).collect();
+    // SAFETY: all are valid objects; a non-null result is a reference we own.
+    unsafe {
+        let special = match name {
+            "conj" | "conjugate" => {
+                if ptrs.len() == 1
+                    && let Some(res) = crate::complex_fn::conj_ufunc(
+                        py,
+                        t,
+                        &ptrs,
+                        out.as_ref().map(|o| o.as_ptr()),
+                    )
+                {
+                    Some(Some(res))
+                } else {
+                    None
+                }
+            }
+            "ldexp" => Some(ldexp_call(py, t, &ptrs, out.as_ref().map(|o| o.as_ptr()))),
+            "vecdot" if ptrs.len() == 2 => Some(vecdot_impl(
+                py,
+                t,
+                ptrs[0],
+                ptrs[1],
+                null_mut(),
+                out.as_ref().map_or(null_mut(), |o| o.as_ptr()),
+            )),
+            "matvec" if ptrs.len() == 2 => Some(matvec_impl(
+                py,
+                t,
+                ptrs[0],
+                ptrs[1],
+                out.as_ref().map_or(null_mut(), |o| o.as_ptr()),
+            )),
+            "vecmat" if ptrs.len() == 2 => Some(vecmat_impl(
+                py,
+                t,
+                ptrs[0],
+                ptrs[1],
+                out.as_ref().map_or(null_mut(), |o| o.as_ptr()),
+            )),
+            "divmod" | "frexp" | "modf" => {
+                let ufunc = match name {
+                    "divmod" => t.divmod,
+                    "frexp" => t.frexp,
+                    _ => t.modf,
+                };
+                let outs = out
+                    .as_ref()
+                    .and_then(|o| o.cast::<PyTuple>().ok())
+                    .filter(|tup| tup.len() == 2)
+                    .map(|tup| {
+                        [
+                            tup.get_item(0).unwrap().as_ptr(),
+                            tup.get_item(1).unwrap().as_ptr(),
+                        ]
+                    });
+                if out.is_some() && outs.is_none() {
+                    Some(None)
+                } else {
+                    Some(two_out_call(py, t, ufunc, &ptrs, outs))
+                }
+            }
+            _ => None,
+        };
+        if let Some(res) = special {
+            return match res {
+                Some(result) if result.is_null() => Err(PyErr::fetch(py)),
+                Some(result) => {
+                    ffi::Py_DECREF(result);
+                    Ok(true)
+                }
+                None => Ok(false),
+            };
+        }
+    }
+    let op_name = if name == "conj" { "conjugate" } else { name };
     let op = Op::ALL
         .iter()
-        .find(|op| op.name().to_bytes() == name.as_bytes());
+        .find(|op| op.name().to_bytes() == op_name.as_bytes());
     let op = *op.ok_or_else(|| PyTypeError::new_err("not ported"))?;
-    let args: Vec<_> = args.iter().map(|x| x.as_ptr()).collect();
-    if args.len() != op.inputs() {
+    if ptrs.len() != op.inputs() {
         return Err(PyTypeError::new_err("wrong number of arguments"));
     }
     // SAFETY: all are valid objects; a non-null result is a reference we own.
     unsafe {
-        match call(py, types(py), op, &args, out.map(|o| o.as_ptr())) {
+        match call(py, t, op, &ptrs, out.map(|o| o.as_ptr())) {
             Some(result) if result.is_null() => Err(PyErr::fetch(py)),
             Some(result) => {
                 ffi::Py_DECREF(result);
@@ -720,3 +1279,4 @@ pub fn _ran_in_rust(
 }
 
 const _: () = assert!(size_of::<npy_intp>() == size_of::<usize>());
+const _: () = assert!(size_of::<c_int>() == size_of::<i32>());

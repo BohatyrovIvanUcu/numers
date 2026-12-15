@@ -35,6 +35,8 @@ pub enum Error {
     NotPositiveDefinite,
     /// The iterations of an eigenvalue or singular value decomposition did not converge.
     NoConvergence,
+    /// An argument value is outside the valid domain.
+    InvalidValue,
 }
 
 impl fmt::Display for Error {
@@ -57,6 +59,7 @@ impl fmt::Display for Error {
             Error::Singular => write!(f, "singular matrix"),
             Error::NotPositiveDefinite => write!(f, "the matrix is not positive definite"),
             Error::NoConvergence => write!(f, "the decomposition did not converge"),
+            Error::InvalidValue => write!(f, "invalid value"),
         }
     }
 }
@@ -333,6 +336,30 @@ impl<T> Array<T> {
         // SAFETY: `fill` has written all `n` elements.
         unsafe { data.set_len(n) };
         Self::from_vec(data, shape).expect("the length matches")
+    }
+
+    /// Allocates two arrays of the same shape and lets `fill` write both.
+    ///
+    /// # Safety
+    /// As for [`Array::build`], for both outputs.
+    pub(crate) unsafe fn build2<U>(
+        shape: &[usize],
+        fill: impl FnOnce(*mut T, &[isize], *mut U, &[isize]),
+    ) -> (Self, Array<U>) {
+        let n = count(shape).expect("the result fits in memory");
+        let (mut d1, mut d2) = (Vec::with_capacity(n), Vec::with_capacity(n));
+        let layout = Layout::c_order(shape).expect("checked by the caller");
+        let s = layout.strides();
+        fill(d1.as_mut_ptr(), s, d2.as_mut_ptr(), s);
+        // SAFETY: `fill` has written all `n` elements in both vectors.
+        unsafe {
+            d1.set_len(n);
+            d2.set_len(n);
+        }
+        (
+            Self::from_vec(d1, shape).expect("the length matches"),
+            Array::from_vec(d2, shape).expect("the length matches"),
+        )
     }
 }
 
