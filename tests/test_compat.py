@@ -1,4 +1,4 @@
-"""`import rumpy as np` must behave like `import numpy as np`."""
+"""`import numers as np` must behave like `import numpy as np`."""
 
 import copy
 import inspect
@@ -9,7 +9,7 @@ import sys
 import numpy
 import pytest
 
-import rumpy as np
+import numers as np
 
 
 def test_same_names_and_objects():
@@ -22,23 +22,23 @@ def test_same_names_and_objects():
 
 
 def test_submodules():
-    import rumpy.linalg
-    import rumpy.random as npr
-    from rumpy.lib.stride_tricks import sliding_window_view
-    from rumpy.linalg import norm
-    from rumpy.typing import NDArray
+    import numers.linalg
+    import numers.random as npr
+    from numers.lib.stride_tricks import sliding_window_view
+    from numers.linalg import norm
+    from numers.typing import NDArray
 
-    assert rumpy.linalg is np.linalg and npr is np.random and norm is np.linalg.norm
+    assert numers.linalg is np.linalg and npr is np.random and norm is np.linalg.norm
     assert type(sliding_window_view(np.arange(4), 2)) is np.Array
     assert type(npr.rand(3)) is np.Array
     assert NDArray is numpy.typing.NDArray
     with pytest.raises(ImportError):
-        import rumpy.no_such_module
+        import numers.no_such_module
 
 
 def test_star_import():
     names = {}
-    exec("from rumpy import *", names)
+    exec("from numers import *", names)
     assert type(names["zeros"](3)) is np.Array
 
 
@@ -175,7 +175,7 @@ def test_classes_with_their_own_ufuncs():
             self.data = data
 
         def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
-            assert ufunc is np.add  # rumpy.add is the very same object
+            assert ufunc is np.add  # numers.add is the very same object
             return Wrapped(getattr(ufunc, method)(*(getattr(x, "data", x) if type(x) is Wrapped else x for x in inputs), **kwargs))
 
     class Sub(numpy.ndarray):
@@ -260,7 +260,7 @@ def test_matplotlib():
 
 
 def test_works_after_fork_and_spawn():
-    code = ("import rumpy as np, multiprocessing as mp\n"
+    code = ("import numers as np, multiprocessing as mp\n"
             "if __name__ == '__main__':\n"
             "  for how in ('fork', 'spawn'):\n"
             "    with mp.get_context(how).Pool(2) as p: print(p.map(np.sum, [np.arange(3), np.arange(4)]))")

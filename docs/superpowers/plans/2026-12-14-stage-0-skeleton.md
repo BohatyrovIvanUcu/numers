@@ -2,18 +2,18 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans. Steps use checkbox syntax.
 
-**Goal:** `import rumpy as np` повністю працює, а `a + b` проходить увесь шлях через Rust.
+**Goal:** `import numers as np` повністю працює, а `a + b` проходить увесь шлях через Rust.
 
-**Architecture:** Чисте ядро `crates/rumpy`. `crates/rumpy-py` створює через C API підклас `numpy.ndarray` (`Array`) зі своїм слотом `nb_add` (згодом: усі оператори). Усе неперенесене бере `__getattr__` з NumPy; щойно створений NumPy масив (єдине посилання) на місці стає `Array`.
+**Architecture:** Чисте ядро `crates/numers`. `crates/numers-py` створює через C API підклас `numpy.ndarray` (`Array`) зі своїм слотом `nb_add` (згодом: усі оператори). Усе неперенесене бере `__getattr__` з NumPy; щойно створений NumPy масив (єдине посилання) на місці стає `Array`.
 
 **Tech Stack:** Rust stable, PyO3 0.30 + numpy 0.30 (`abi3-py312`), maturin, pytest, hypothesis.
 
-**Spec:** `docs/superpowers/specs/2026-12-14-rumpy-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-14-numers-design.md`
 
 ## Global Constraints
 
-- `crates/rumpy` не залежить від Python чи NumPy; до 8 вимірів.
-- `rumpy.ndarray is numpy.ndarray`; скаляри, dtype, порядок пам'яті й попередження точно як у NumPy.
+- `crates/numers` не залежить від Python чи NumPy; до 8 вимірів.
+- `numers.ndarray is numpy.ndarray`; скаляри, dtype, порядок пам'яті й попередження точно як у NumPy.
 - Непідтримане (dtype, змішані типи, >8 вимірів, чужий порядок байтів, невирівняні дані) виконує NumPy.
 - Еталон: лише pip-NumPy з `.venv`.
 
@@ -27,7 +27,7 @@
 
 ## Task 1: Rust-ядро
 
-**Files:** `Cargo.toml`, `crates/rumpy/{Cargo.toml,src/lib.rs,src/array.rs,src/ops.rs}`
+**Files:** `Cargo.toml`, `crates/numers/{Cargo.toml,src/lib.rs,src/array.rs,src/ops.rs}`
 
 **Produces:**
 ```rust
@@ -42,13 +42,13 @@ pub fn add_into<T: Element>(a: &View<T>, b: &View<T>, out: &mut ViewMut<T>) -> R
 ```
 
 - [x] Тести: broadcasting `[2,3]+[3]`, `[2,1]+[1,3]`, транспонований вхід, порожній масив, несумісні форми, цілі з переповненням, `bool` як «або», оператор `&a + &b`.
-- [x] `cargo test -p rumpy` падає, реалізація, проходить. Commit.
+- [x] `cargo test -p numers` падає, реалізація, проходить. Commit.
 
 ## Task 2: Python-пакет
 
-**Files:** `crates/rumpy-py/{Cargo.toml,src/lib.rs}`, `pyproject.toml`, `python/rumpy/__init__.py`, `tests/{functions,test_oracle,test_compat}.py`
+**Files:** `crates/numers-py/{Cargo.toml,src/lib.rs}`, `pyproject.toml`, `python/numers/__init__.py`, `tests/{functions,test_oracle,test_compat}.py`
 
-**Consumes:** `rumpy::{View, ViewMut, add_into}`. **Produces:** `rumpy.Array`, `rumpy._rumpy.Function(fn, module)`.
+**Consumes:** `numers::{View, ViewMut, add_into}`. **Produces:** `numers.Array`, `numers._numers.Function(fn, module)`.
 
 - [x] `test_oracle.py`: hypothesis порівнює `a + b` з NumPy: значення, dtype, тип, кроки, попередження.
 - [x] `test_compat.py`: усі пункти Review Focus, підмодулі, pandas/scipy/matplotlib/sklearn.
@@ -58,6 +58,6 @@ pub fn add_into<T: Element>(a: &View<T>, b: &View<T>, out: &mut ViewMut<T>) -> R
 
 **Files:** `bench/run.py`, `tests/numpy_suite.py`
 
-- [x] `numpy_suite.py`: запускає власні тести NumPy з `rumpy` замість `numpy` і показує лише **нові** падіння проти чистого NumPy.
+- [x] `numpy_suite.py`: запускає власні тести NumPy з `numers` замість `numpy` і показує лише **нові** падіння проти чистого NumPy.
 - [x] `bench/run.py`: `a + b` на 3, 1 тис., 1 млн, 10 млн і накладні витрати неперенесених функцій.
 - [x] Показати цифри користувачеві. Commit.

@@ -465,6 +465,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "numers"
+version = "0.1.0"
+dependencies = [
+ "faer",
+ "matrixmultiply",
+]
+
+[[package]]
+name = "numers-py"
+version = "0.1.0"
+dependencies = [
+ "numers",
+ "numpy",
+ "pyo3",
+]
+
+[[package]]
 name = "numpy"
 version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -649,23 +666,6 @@ name = "reborrow"
 version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03251193000f4bd3b042892be858ee50e8b3719f2b08e5833ac4353724632430"
-
-[[package]]
-name = "rumpy"
-version = "0.1.0"
-dependencies = [
- "faer",
- "matrixmultiply",
-]
-
-[[package]]
-name = "rumpy-py"
-version = "0.1.0"
-dependencies = [
- "numpy",
- "pyo3",
- "rumpy",
-]
 
 [[package]]
 name = "rustc-hash"

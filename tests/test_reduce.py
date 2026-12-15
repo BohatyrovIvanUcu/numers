@@ -7,9 +7,9 @@ import pytest
 from hypothesis import given, settings, strategies as st
 from hypothesis.extra import numpy as hnp
 
-import rumpy
+import numers
 from functions import NUMBERS, REDUCTIONS
-from rumpy._rumpy import _reduces_in_rust
+from numers._numers import _reduces_in_rust
 from test_oracle import layouts, ours, outcome
 
 UFUNCS = {"sum": "add", "prod": "multiply", "max": "maximum", "min": "minimum", "any": "logical_or", "all": "logical_and"}
@@ -20,7 +20,7 @@ def same(name, a, got, want, where, exact):
     if not isinstance(want, numpy.ndarray):
         assert type(got) is type(want), where
     else:
-        assert type(got) is (rumpy.Array if want.ndim else numpy.ndarray), where
+        assert type(got) is (numers.Array if want.ndim else numpy.ndarray), where
         assert (got.dtype.char, got.shape, str(got.flags)) == (want.dtype.char, want.shape, str(want.flags)), where
     got, want = numpy.asarray(got), numpy.asarray(want)
     if exact or want.dtype.kind != "f":
@@ -42,7 +42,7 @@ def check(name, a, exact=None, **kwargs):
     if name in UFUNCS:
         calls.append(lambda np, x: getattr(numpy, UFUNCS[name]).reduce(x, **kwargs))
     for f in calls:
-        (want, want_log), (got, got_log) = outcome(f, [numpy, a]), outcome(f, [rumpy, ours(a)])
+        (want, want_log), (got, got_log) = outcome(f, [numpy, a]), outcome(f, [numers, ours(a)])
         assert got_log == want_log, where
         if isinstance(want, tuple):
             assert got == want, where
@@ -139,16 +139,16 @@ def test_runs_in_rust(name):
                     assert _reduces_in_rust(name, x, axis) and _reduces_in_rust(name, x, axis, keepdims=True), (dtype, axis)
         assert _reduces_in_rust(name, a[0, 0])
     # Nothing in Python may hide the C method.
-    assert type(rumpy.Array.__dict__[name]) is types.MethodDescriptorType
-    assert rumpy.Array.__dict__[name].__text_signature__ == getattr(numpy.ndarray, name).__text_signature__
+    assert type(numers.Array.__dict__[name]) is types.MethodDescriptorType
+    assert numers.Array.__dict__[name].__text_signature__ == getattr(numpy.ndarray, name).__text_signature__
 
 
 def test_errstate():
-    a = rumpy.full(9, 1e308)
+    a = numers.full(9, 1e308)
     for f in (a.sum, a.mean, a.prod, lambda: numpy.add.reduce(a)):
-        with rumpy.errstate(all="raise"), pytest.raises(FloatingPointError, match="overflow encountered in reduce"):
+        with numers.errstate(all="raise"), pytest.raises(FloatingPointError, match="overflow encountered in reduce"):
             f()
-        with rumpy.errstate(all="ignore"):
+        with numers.errstate(all="ignore"):
             assert f() == float("inf")
 
 

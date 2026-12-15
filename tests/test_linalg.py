@@ -8,7 +8,7 @@ import pytest
 from hypothesis import given, settings, strategies as st
 from hypothesis.extra import numpy as hnp
 
-import rumpy
+import numers
 from functions import FLOATS, INTS, NUMBERS
 from test_oracle import ours, outcome
 
@@ -19,7 +19,7 @@ SPECIAL = [*VALUES, float("nan"), float("inf"), -float("inf")]
 
 def compare(f, args, bound=0.0, exact=False):
     """`f(np, *args)` with both libraries. `bound` limits the error of every element."""
-    (want, want_log), (got, got_log) = outcome(f, [numpy, *args]), outcome(f, [rumpy, *map(ours, args)])
+    (want, want_log), (got, got_log) = outcome(f, [numpy, *args]), outcome(f, [numers, *map(ours, args)])
     where = f"{[(a, getattr(a, 'dtype', '')) for a in args]}"
     if got_log != want_log:
         # OpenBLAS fills up blocks with zeros, and inf * 0 makes NumPy warn although nothing is invalid.
@@ -28,7 +28,7 @@ def compare(f, args, bound=0.0, exact=False):
     if isinstance(want, tuple):
         assert got == want, where
         return
-    assert type(got) is (rumpy.Array if numpy.ndim(want) else type(want)), where
+    assert type(got) is (numers.Array if numpy.ndim(want) else type(want)), where
     if numpy.ndim(want):
         assert (got.dtype.char, got.shape, got.strides) == (want.dtype.char, want.shape, want.strides), where
     got, want = numpy.asarray(got), numpy.asarray(want)
@@ -154,7 +154,7 @@ def test_out():
         a, b = (ours(rng.random((n, n))) for _ in "ab")
         want = a @ b
         for f in [
-            lambda x: numpy.matmul(a, x, out=x), lambda x: rumpy.dot(a, x, out=x), lambda x: rumpy.dot(a, x, x),
+            lambda x: numpy.matmul(a, x, out=x), lambda x: numers.dot(a, x, out=x), lambda x: numers.dot(a, x, x),
             lambda x: a.dot(x, out=x), lambda x: a.dot(x, x), lambda x: numpy.matmul(a, x, x),
         ]:
             x = b.copy()
@@ -175,7 +175,7 @@ def test_out():
             lambda: numpy.zeros((3, 3), "l"), lambda: numpy.zeros(()), lambda: numpy.frombuffer(bytes(72)).reshape(3, 3),
         ]:
             theirs, mine = make(), make()
-            (want, log), (got, got_log) = outcome(f, [numpy, a, v, theirs]), outcome(f, [rumpy, ours(a), ours(v), ours(mine)])
+            (want, log), (got, got_log) = outcome(f, [numpy, a, v, theirs]), outcome(f, [numers, ours(a), ours(v), ours(mine)])
             assert log == got_log
             assert isinstance(got, tuple) == isinstance(want, tuple), (want, got)
             numpy.testing.assert_equal(got, want)
@@ -192,18 +192,18 @@ def test_errors_with_out(n, value, kind):
             lambda np, a: np.dot(a, a, np.zeros((n, n))), lambda np, a: a.dot(a, out=np.zeros((n, n))),
             lambda np, a: operator.imatmul(a.copy(), a), lambda np, a: a @ a, lambda np, a: np.dot(a[0], a[0]),
         ]:
-            want, got = outcome(f, [numpy, a]), outcome(f, [rumpy, ours(a)])
+            want, got = outcome(f, [numpy, a]), outcome(f, [numers, ours(a)])
             assert want == got and want[0][0] is FloatingPointError
 
 
 def test_zero_times_nan_is_nan():
     zero, nan = ours(numpy.zeros(1, "f")), ours(numpy.full((1, 2), numpy.nan, "f"))
-    assert numpy.isnan(rumpy.dot(zero, nan)).all() and numpy.isnan(zero @ nan).all()
+    assert numpy.isnan(numers.dot(zero, nan)).all() and numpy.isnan(zero @ nan).all()
 
 
 def test_symmetric():
     for n, k in [(3, 5), (50, 7), (130, 400)]:
-        a = rumpy.asarray(numpy.random.default_rng(0).random((n, k)))
+        a = numers.asarray(numpy.random.default_rng(0).random((n, k)))
         assert (a @ a.T == (a @ a.T).T).all()
 
 
@@ -222,25 +222,25 @@ def test_numpy_does_the_rest():
         compare(f, [a, v], 100)
     b = ours(numpy.eye(3))
     b @= ours(numpy.full((3, 3), 2.0))
-    assert type(b) is rumpy.Array and (b == 2).all()
+    assert type(b) is numers.Array and (b == 2).all()
 
 
 @pytest.mark.parametrize("dtype", [*INTS, *FLOATS])
 def test_runs_in_rust(dtype):
-    a, v = rumpy.ones((3, 3), dtype), rumpy.ones(3, dtype)
+    a, v = numers.ones((3, 3), dtype), numers.ones(3, dtype)
     for name in PRODUCTS[1:]:
-        assert getattr(rumpy, name)._in_rust(v, v)
+        assert getattr(numers, name)._in_rust(v, v)
         if name in ("dot", "inner", "cross"):
-            assert getattr(rumpy, name)._in_rust(a, a)
-    assert rumpy.linalg.norm._in_rust(a) and rumpy.linalg.norm._in_rust(a, axis=1, keepdims=True)
-    assert isinstance(rumpy.Array.dot, types.MethodDescriptorType)
+            assert getattr(numers, name)._in_rust(a, a)
+    assert numers.linalg.norm._in_rust(a) and numers.linalg.norm._in_rust(a, axis=1, keepdims=True)
+    assert isinstance(numers.Array.dot, types.MethodDescriptorType)
 
 
 def test_results_are_not_leaked():
     import sys
 
-    a = rumpy.ones((3, 3))
+    a = numers.ones((3, 3))
     before = sys.getrefcount(a)
     for _ in range(100):
-        a @ a, a.dot(a), rumpy.cross(a, a), rumpy.outer(a[0], a[0]), rumpy.linalg.norm(a), operator.matmul(a, a[0]), a[0] @ a[0]
+        a @ a, a.dot(a), numers.cross(a, a), numers.outer(a[0], a[0]), numers.linalg.norm(a), operator.matmul(a, a[0]), a[0] @ a[0]
     assert sys.getrefcount(a) == before

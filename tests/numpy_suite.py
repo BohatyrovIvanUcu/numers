@@ -1,4 +1,4 @@
-"""Runs NumPy's own tests with `rumpy` in place of `numpy` and shows what breaks only with rumpy.
+"""Runs NumPy's own tests with `numers` in place of `numpy` and shows what breaks only with numers.
 
 Failures listed in numpy_suite_known.txt are known differences; anything else is a bug.
 
@@ -38,7 +38,7 @@ def main():
     results = []
     with tempfile.TemporaryDirectory() as tmp:
         for swap in (False, True):
-            root = pathlib.Path(tmp, "rumpy" if swap else "numpy")
+            root = pathlib.Path(tmp, "numers" if swap else "numpy")
             paths = []
             for tests in source.rglob("tests"):
                 files = [f for f in tests.glob("test_*.py") if f.stem in wanted]
@@ -50,8 +50,8 @@ def main():
                     path = target / f.name
                     if swap:
                         text = path.read_text()
-                        text = re.sub(r"^(\s*)import numpy as np$", r"\1import rumpy as np", text, flags=re.M)
-                        text = re.sub(r"^(\s*)from numpy(\.(?:linalg|lib|fft|random)[\w.]*)? import", r"\1from rumpy\2 import", text, flags=re.M)
+                        text = re.sub(r"^(\s*)import numpy as np$", r"\1import numers as np", text, flags=re.M)
+                        text = re.sub(r"^(\s*)from numpy(\.(?:linalg|lib|fft|random)[\w.]*)? import", r"\1from numers\2 import", text, flags=re.M)
                         path.write_text(text)
                     paths.append(path)
             results.append(run(root, paths))
@@ -65,7 +65,7 @@ def main():
         print(f"{k}\n    {v.splitlines()[0] if v else ''}")
     for k in sorted(known & ours.keys() - broken.keys()):
         print(f"{k}\n    passes now, remove it from numpy_suite_known.txt")
-    print(f"NumPy itself passes {sum(v == 'ok' for v in base.values())} tests. With rumpy {len(broken)} of them fail: "
+    print(f"NumPy itself passes {sum(v == 'ok' for v in base.values())} tests. With numers {len(broken)} of them fail: "
           f"{len(broken) - len(new)} known, {len(new)} new. {len(missing)} did not run.")
     sys.exit(bool(new or missing))
 

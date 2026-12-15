@@ -8,7 +8,7 @@ import numpy
 import pytest
 from hypothesis import given, settings, strategies as st
 
-import rumpy
+import numers
 from test_oracle import layouts, ours, outcome
 
 DTYPES = ["d", "f", "q", "i", "?"]
@@ -19,7 +19,7 @@ def close(got, want, scale=1.0, floor=0.0):
     if isinstance(want, tuple):
         assert type(got) is type(want) and len(got) == len(want)
         return [close(g, w, scale, floor) for g, w in zip(got, want)]
-    assert type(got) is (rumpy.Array if numpy.ndim(want) else type(want)), (type(got), type(want))
+    assert type(got) is (numers.Array if numpy.ndim(want) else type(want)), (type(got), type(want))
     if not hasattr(want, "dtype"):
         assert got == want
         return
@@ -47,7 +47,7 @@ def matrices(draw, square=True, dtypes=DTYPES):
 
 
 def both(f, *args):
-    (want, want_log), (got, got_log) = outcome(f, [numpy, *args]), outcome(f, [rumpy, *map(ours, args)])
+    (want, want_log), (got, got_log) = outcome(f, [numpy, *args]), outcome(f, [numers, *map(ours, args)])
     assert got_log == want_log
     return got, want
 
@@ -77,17 +77,17 @@ def test_svd(a, full):
     close(*both(lambda np, a: np.linalg.svd(a, compute_uv=False), a), scale=10)
     close(*both(lambda np, a: np.linalg.svdvals(a), a), scale=10)
     (u, s, vh), want = both(lambda np, a: np.linalg.svd(a, full_matrices=full), a)
-    assert type(want) is type(rumpy.linalg.svd(ours(a))) and [x.shape for x in want] == [u.shape, s.shape, vh.shape]
+    assert type(want) is type(numers.linalg.svd(ours(a))) and [x.shape for x in want] == [u.shape, s.shape, vh.shape]
     k = len(s)
     close(u[:, :k] @ numpy.diag(s) @ vh[:k], a.astype(s.dtype), scale=100)
     close(u.T @ u, numpy.eye(u.shape[1], dtype=s.dtype), scale=100)
     mode = "complete" if full else "reduced"
     (q, r), want = both(lambda np, a: np.linalg.qr(a, mode=mode), a)
-    assert type(want) is type(rumpy.linalg.qr(ours(a), mode)) and [x.shape for x in want] == [q.shape, r.shape]
+    assert type(want) is type(numers.linalg.qr(ours(a), mode)) and [x.shape for x in want] == [q.shape, r.shape]
     close(q @ r, a.astype(r.dtype), scale=100)
     close(q.T @ q, numpy.eye(q.shape[1], dtype=r.dtype), scale=100)
     assert (numpy.tril(r, -1) == 0).all()
-    close(rumpy.linalg.qr(ours(a), mode="r"), rumpy.linalg.qr(ours(a))[1])
+    close(numers.linalg.qr(ours(a), mode="r"), numers.linalg.qr(ours(a))[1])
     close(*both(lambda np, a: np.linalg.matrix_rank(a), a))
     close(*both(lambda np, a: np.linalg.matrix_rank(a[:, :1] * [1, 2] if len(a.T) > 1 else a), a))
     # Both libraries are only as exact as the condition number allows.
@@ -128,9 +128,9 @@ def test_runs_in_rust():
     for dtype in DTYPES:
         a = ours(numpy.eye(3, dtype=dtype))
         for name in ["inv", "det", "slogdet", "cholesky", "eigh", "eigvalsh", "svd", "svdvals", "qr", "pinv", "matrix_rank"]:
-            assert getattr(rumpy.linalg, name)._in_rust(a), (name, dtype)
-        assert rumpy.linalg.solve._in_rust(a, a[0]) and rumpy.linalg.lstsq._in_rust(a, a)
-    assert not rumpy.linalg.svd._in_rust(a, hermitian=True) and not rumpy.linalg.inv._in_rust(ours(numpy.ones((2, 2, 2))))
+            assert getattr(numers.linalg, name)._in_rust(a), (name, dtype)
+        assert numers.linalg.solve._in_rust(a, a[0]) and numers.linalg.lstsq._in_rust(a, a)
+    assert not numers.linalg.svd._in_rust(a, hermitian=True) and not numers.linalg.inv._in_rust(ours(numpy.ones((2, 2, 2))))
 
 
 def test_big_and_threads():
@@ -149,7 +149,7 @@ def test_nothing_leaks():
 
     def calls():
         for _ in range(200):
-            np = rumpy.linalg
+            np = numers.linalg
             np.solve(a, b), np.inv(a), np.det(a), np.slogdet(a), np.cholesky(a), np.eigh(a), np.eigvalsh(a)
             np.svd(a), np.svd(a, compute_uv=False), np.qr(a), np.qr(a, "r"), np.lstsq(a, b), np.pinv(a), np.matrix_rank(a)
 

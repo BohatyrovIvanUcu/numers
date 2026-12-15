@@ -3,7 +3,7 @@ requires = ["maturin>=1.16,<2"]
 build-backend = "maturin"
 
 [project]
-name = "rumpy"
+name = "numers"
 version = "0.1.0"
 description = "NumPy, being ported to Rust function by function"
 requires-python = ">=3.12"
@@ -17,9 +17,9 @@ classifiers = [
 ]
 
 [tool.maturin]
-manifest-path = "crates/rumpy-py/Cargo.toml"
+manifest-path = "crates/numers-py/Cargo.toml"
 python-source = "python"
-module-name = "rumpy._rumpy"
+module-name = "numers._numers"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

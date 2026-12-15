@@ -1,4 +1,4 @@
-"""rumpy against NumPy. Times are the best of 5 runs; a ratio above 1 means rumpy is faster.
+"""numers against NumPy. Times are the best of 5 runs; a ratio above 1 means numers is faster.
 
     python bench/run.py               everything, or only names that contain a word:
     python bench/run.py sum mean
@@ -12,7 +12,7 @@ import time
 
 import numpy
 
-import rumpy
+import numers
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "tests"))
 from functions import PORTED, REDUCTIONS
@@ -35,14 +35,14 @@ def best(f, *args):
     return min(runs)
 
 
-def show(label, numpy_time, rumpy_time):
+def show(label, numpy_time, numers_time):
     unit, scale = ("ns", 1e9) if numpy_time < 1e-5 else ("us", 1e6) if numpy_time < 1e-2 else ("ms", 1e3)
-    flag = "   <- slower" if rumpy_time > numpy_time * 1.1 else ""
-    print(f"{label:34}{numpy_time * scale:10.1f}{rumpy_time * scale:10.1f} {unit}{numpy_time / rumpy_time:8.2f}x{flag}")
+    flag = "   <- slower" if numers_time > numpy_time * 1.1 else ""
+    print(f"{label:34}{numpy_time * scale:10.1f}{numers_time * scale:10.1f} {unit}{numpy_time / numers_time:8.2f}x{flag}")
 
 
 def lib(a):
-    return rumpy if type(a) is rumpy.Array else numpy
+    return numers if type(a) is numers.Array else numpy
 
 
 def cpu():
@@ -54,8 +54,8 @@ def cpu():
 
 def main():
     blas = numpy.show_config("dicts")["Build Dependencies"]["blas"]
-    print(f"{cpu()}, {os.cpu_count()} threads (rumpy uses one), Python {platform.python_version()}, NumPy {numpy.__version__}, {blas['name']} {blas['version']}\n")
-    print(f"{'ported: NumPy time / rumpy time':34}" + "".join(f"{size:>12,}" for size in SIZES))
+    print(f"{cpu()}, {os.cpu_count()} threads (numers uses one), Python {platform.python_version()}, NumPy {numpy.__version__}, {blas['name']} {blas['version']}\n")
+    print(f"{'ported: NumPy time / numers time':34}" + "".join(f"{size:>12,}" for size in SIZES))
     rng = numpy.random.default_rng(0)
     slow = total = 0
     cases = [*PORTED.items()]
@@ -122,7 +122,7 @@ def main():
                 if name == "arccosh":
                     args = [a + 1 for a in args]
                 with numpy.errstate(all="ignore"):
-                    row.append(best(f, *args) / best(f, *(a.view(rumpy.Array) for a in args)))
+                    row.append(best(f, *args) / best(f, *(a.view(numers.Array) for a in args)))
             total += len(row)
             slow += sum(r < 0.9 for r in row)
             print(f"{name:26}{numpy.dtype(dtype)!s:8}" + "".join(f"{r:11.2f}{'x' if r >= 0.9 else '!'}" for r in row), flush=True)
@@ -147,10 +147,10 @@ def main():
         for side in sides:
             a = rng.random((side, side))
             a = a @ a.T / side + numpy.eye(side)  # the determinant fits in float64
-            row.append(best(f, numpy, a) / best(f, rumpy, a.view(rumpy.Array)))
+            row.append(best(f, numpy, a) / best(f, numers, a.view(numers.Array)))
         print(f"{label:34}" + "".join(f"{r:11.2f}{'x' if r >= 0.9 else '!'}" for r in row), flush=True)
 
-    print(f"\n{'not ported: cost of the detour':34}{'NumPy':>10}{'rumpy':>10}")
+    print(f"\n{'not ported: cost of the detour':34}{'NumPy':>10}{'numers':>10}")
     detour = {
         "np.divmod(a, 2)": lambda np, a: np.divmod(a, 2),
         "np.zeros(3)": lambda np, a: np.zeros(3),
@@ -160,7 +160,7 @@ def main():
         "np.concatenate((a, a))": lambda np, a: np.concatenate((a, a)),
     }
     for label, f in detour.items():
-        show(f"{label}, 3 elements", best(f, numpy, numpy.ones(3)), best(f, rumpy, rumpy.ones(3)))
+        show(f"{label}, 3 elements", best(f, numpy, numpy.ones(3)), best(f, numers, numers.ones(3)))
 
 
 if __name__ == "__main__":

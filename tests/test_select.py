@@ -7,7 +7,7 @@ import pytest
 from hypothesis import given, settings, strategies as st
 from hypothesis.extra import numpy as hnp
 
-import rumpy
+import numers
 from functions import NUMBERS
 from test_oracle import check, layouts
 
@@ -16,8 +16,8 @@ SCALARS = [0, 1, -1, 300, 2**40, 2**70, 0.5, -0.0, float("nan"), float("inf"), 1
 
 
 def where(c, x, y):
-    ours = any(type(a) is rumpy.Array for a in (c, x, y))
-    return (rumpy if ours else numpy).where(c, x, y)
+    ours = any(type(a) is numers.Array for a in (c, x, y))
+    return (numers if ours else numpy).where(c, x, y)
 
 
 def clip_method(a, low, high):
@@ -56,17 +56,17 @@ def test_nan_and_empty_ranges():
 
 
 def test_keywords_and_other_forms():
-    a = rumpy.arange(5.0)
-    out = rumpy.empty(5)
-    assert rumpy.clip(a, 1, 3, out=out) is out and out.tolist() == [1, 1, 2, 3, 3]
-    assert a.clip(min=2).tolist() == [2, 2, 2, 3, 4] and rumpy.clip(a, max=1).tolist() == [0, 1, 1, 1, 1]
-    (i,) = rumpy.where(a > 2)
-    assert type(i) is rumpy.Array and i.tolist() == [3, 4]
+    a = numers.arange(5.0)
+    out = numers.empty(5)
+    assert numers.clip(a, 1, 3, out=out) is out and out.tolist() == [1, 1, 2, 3, 3]
+    assert a.clip(min=2).tolist() == [2, 2, 2, 3, 4] and numers.clip(a, max=1).tolist() == [0, 1, 1, 1, 1]
+    (i,) = numers.where(a > 2)
+    assert type(i) is numers.Array and i.tolist() == [3, 4]
     with pytest.raises(TypeError):
-        rumpy.where(condition=a, x=1, y=2)
+        numers.where(condition=a, x=1, y=2)
     with pytest.raises(ValueError):
-        rumpy.where(a, 1)
-    masked = rumpy.ma.where(numpy.ma.array([True, False], mask=[0, 1]), 1, 2)
+        numers.where(a, 1)
+    masked = numers.ma.where(numpy.ma.array([True, False], mask=[0, 1]), 1, 2)
     assert type(masked) is numpy.ma.MaskedArray
 
 
@@ -79,8 +79,8 @@ def test_big():
 
 
 def test_results_are_not_leaked():
-    a, c = rumpy.arange(3.0), rumpy.array([True, False, True])
+    a, c = numers.arange(3.0), numers.array([True, False, True])
     before = sys.getrefcount(a)
     for _ in range(100):
-        rumpy.where(c, a, 0), a.clip(0, 1), a.sum(), a.max(0, keepdims=True)
+        numers.where(c, a, 0), a.clip(0, 1), a.sum(), a.max(0, keepdims=True)
     assert sys.getrefcount(a) == before

@@ -7,7 +7,7 @@ import pytest
 from hypothesis import given, settings, strategies as st
 from hypothesis.extra import numpy as hnp
 
-import rumpy
+import numers
 from functions import FLOATS, INTS, NUMBERS
 from test_oracle import layouts, ours, outcome
 
@@ -25,7 +25,7 @@ def same(got, want, flags=True, zero_signs=False):
         assert type(got) is type(want), (got, want)
         numpy.testing.assert_equal(got, want)
         return
-    assert type(got) is (rumpy.Array if want.ndim else numpy.ndarray)
+    assert type(got) is (numers.Array if want.ndim else numpy.ndarray)
     assert got.dtype.char == want.dtype.char
     if flags:
         assert str(got.flags) == str(want.flags)
@@ -37,7 +37,7 @@ def same(got, want, flags=True, zero_signs=False):
 
 def check(f, *args, **options):
     """``f(np, *args)`` is the same with both libraries, also the warnings and errors."""
-    (want, want_log), (got, got_log) = outcome(f, [numpy, *args]), outcome(f, [rumpy, *[ours(a) for a in args]])
+    (want, want_log), (got, got_log) = outcome(f, [numpy, *args]), outcome(f, [numers, *[ours(a) for a in args]])
     assert got_log == want_log, (got, want)
     same(got, want, **options)
 
@@ -78,7 +78,7 @@ def test_sort(data):
     # Equal elements may come in any order, except with a stable kind.
     check(lambda np, a: np.argsort(a, axis=axis, kind="stable"), a)
     check(lambda np, a: a.argsort(axis, stable=True), a)
-    default = rumpy.argsort(ours(a), axis=axis)
+    default = numers.argsort(ours(a), axis=axis)
     numpy.testing.assert_array_equal(default, numpy.argsort(a, axis=axis, kind="stable"), strict=True)
 
 
@@ -96,7 +96,7 @@ def test_partition(data):
     inplace = ours(a.copy())
     if axis is not None:
         assert inplace.partition(kth, axis) is None
-    results = [rumpy.partition(ours(a), kth, axis), numpy.take_along_axis(flat, numpy.asarray(rumpy.argpartition(ours(a), kth, axis)), axis or 0)
+    results = [numers.partition(ours(a), kth, axis), numpy.take_along_axis(flat, numpy.asarray(numers.argpartition(ours(a), kth, axis)), axis or 0)
                if axis is None else numpy.take_along_axis(a, numpy.asarray(ours(a).argpartition(kth, axis)), axis)]
     for got in [*results, inplace][: 2 if axis is None else 3]:
         got, along = numpy.asarray(got), axis or 0
@@ -330,13 +330,13 @@ def test_runs_in_rust():
         a = ours(numpy.ones((4, 5), dtype))
         for name, args in {"sort": [], "argsort": [], "partition": [2], "argpartition": [2], "cumsum": [], "cumprod": [1], "median": [],
                            "unique": [], "take": [[0, 1]], "nonzero": [], "flatnonzero": [], "count_nonzero": []}.items():
-            assert getattr(rumpy, name)._in_rust(a, *args), (name, dtype)
-        assert rumpy.searchsorted._in_rust(a[0], a) and rumpy.unique._in_rust(a, return_counts=True)
+            assert getattr(numers, name)._in_rust(a, *args), (name, dtype)
+        assert numers.searchsorted._in_rust(a[0], a) and numers.unique._in_rust(a, return_counts=True)
         if dtype != "?":
-            assert rumpy.percentile._in_rust(a, 30) and rumpy.quantile._in_rust(a, [0.5], axis=1) and rumpy.histogram._in_rust(a)
+            assert numers.percentile._in_rust(a, 30) and numers.quantile._in_rust(a, [0.5], axis=1) and numers.histogram._in_rust(a)
         if dtype in "?bhilqBHIL"[:9]:
-            assert rumpy.bincount._in_rust(a[0])
-    assert not rumpy.sort._in_rust(a, descending=True) and not rumpy.sort._in_rust(ours(numpy.ones(3)), kind="stable")
+            assert numers.bincount._in_rust(a[0])
+    assert not numers.sort._in_rust(a, descending=True) and not numers.sort._in_rust(ours(numpy.ones(3)), kind="stable")
 
 
 def test_big():
@@ -351,11 +351,11 @@ def test_big():
 
 
 def test_nothing_leaks():
-    a = rumpy.arange(6.0)
-    i, m = rumpy.array([1, 2]), a > 2
+    a = numers.arange(6.0)
+    i, m = numers.array([1, 2]), a > 2
     before = [sys.getrefcount(x) for x in (a, i, m, None)]
     for _ in range(1000):
-        a.sort(), rumpy.sort(a), a[i], a[m], rumpy.histogram(a), rumpy.unique(a, True, True), a.nonzero(), a.take(0)
+        a.sort(), numers.sort(a), a[i], a[m], numers.histogram(a), numers.unique(a, True, True), a.nonzero(), a.take(0)
         a[m] = 4
     after = [sys.getrefcount(x) for x in (a, i, m, None)]
     assert after[:3] == before[:3] and abs(after[3] - before[3]) < 100

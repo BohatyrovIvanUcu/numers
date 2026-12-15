@@ -1,0 +1,11 @@
+[package]
+name = "numers"
+description = "NumPy-style n-dimensional arrays in pure Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+matrixmultiply = "0.3"
+# Without rayon: one thread, like the rest of the library until stage 4.
+faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }

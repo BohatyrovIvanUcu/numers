@@ -6,7 +6,7 @@
 
 **Architecture:** Одне ядро `fold` у `reduce.rs`: обхід `walk` з кроком 0 по згорнутих осях, у ряді та сама попарна сума, що в NumPy (блоки по 128, 8 накопичувачів), тож для суцільних масивів результат збігається до біта. У Python: C-методи на `Array` (`a.sum()`, туди ж приходить `np.sum(a)`) і `reduce` у `__array_ufunc__` (`np.add.reduce(a)`). `None` = рахує NumPy.
 
-**Spec:** `docs/superpowers/specs/2026-12-14-rumpy-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-14-numers-design.md`
 
 ## Global Constraints
 

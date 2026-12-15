@@ -1,6 +1,6 @@
-# Tests of NumPy that fail with rumpy for a known reason. See numpy_suite.py.
+# Tests of NumPy that fail with numers for a known reason. See numpy_suite.py.
 
-# They check `type(x) is np.ndarray`. Ours is rumpy.Array, a subclass.
+# They check `type(x) is np.ndarray`. Ours is numers.Array, a subclass.
 suite.lib.test_function_base.TestDiff::test_n
 suite.lib.test_function_base.TestPercentile::test_fraction
 suite.lib.test_function_base.TestQuantile::test_fraction

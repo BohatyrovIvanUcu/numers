@@ -6,13 +6,13 @@
 
 **Architecture:** `np.sqrt` лишається справжньою `numpy.ufunc`; `Array.__array_ufunc__` перехоплює виклик. Оператори й ufunc ідуть через одну функцію `ufunc::call(op, args, out)`. Вона зводить типи за NEP 50, вибирає цикл і створює результат. `None` означає «нехай рахує NumPy».
 
-**Spec:** `docs/superpowers/specs/2026-12-14-rumpy-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-14-numers-design.md`
 
 ## Global Constraints
 
 - Результат, dtype, тип, порядок пам'яті й попередження як у NumPy; `+ - * / sqrt` точно, математичні функції ≤ 4 ULP.
 - `float16`, комплексні, `longdouble`, `where=`, `dtype=`, `.reduce` виконує NumPy.
-- `crates/rumpy` без залежностей. Швидкість не блокує; повільніше записуємо.
+- `crates/numers` без залежностей. Швидкість не блокує; повільніше записуємо.
 
 ## Review Focus
 

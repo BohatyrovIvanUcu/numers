@@ -8,9 +8,9 @@ import pytest
 from hypothesis import given, settings, strategies as st
 from hypothesis.extra import numpy as hnp
 
-import rumpy
+import numers
 from functions import INPLACE, NUMBERS, OPERATORS, PORTED
-from rumpy._rumpy import _ran_in_rust
+from numers._numers import _ran_in_rust
 
 BINARY = [name for name, p in PORTED.items() if p.inputs == 2]
 
@@ -27,7 +27,7 @@ def outcome(f, args):
 
 
 def ours(a):
-    return a.view(rumpy.Array) if type(a) is numpy.ndarray and a.ndim else a
+    return a.view(numers.Array) if type(a) is numpy.ndarray and a.ndim else a
 
 
 def assert_close(got, want, ulp):
@@ -61,7 +61,7 @@ def check(f, args, ulp=0, zero_signs=True):
         assert type(got) is type(want), where
         numpy.testing.assert_equal(got, want)
         return
-    assert type(got) is (rumpy.Array if want.ndim else numpy.ndarray), where
+    assert type(got) is (numers.Array if want.ndim else numpy.ndarray), where
     assert (got.dtype, got.dtype.char, got.shape) == (want.dtype, want.dtype.char, want.shape), where
     assert str(got.flags) == str(want.flags), where
     assert [s for s, n in zip(got.strides, got.shape) if n > 1] == [s for s, n in zip(want.strides, want.shape) if n > 1]
@@ -244,15 +244,15 @@ def test_out():
 
 
 def test_ufunc_methods_and_options():
-    a, p = rumpy.arange(6.0).reshape(2, 3), numpy.arange(6.0).reshape(2, 3)
+    a, p = numers.arange(6.0).reshape(2, 3), numpy.arange(6.0).reshape(2, 3)
     for f in [lambda np, a: np.add.reduce(a), lambda np, a: np.add.reduce(a, axis=None), lambda np, a: np.add.accumulate(a, axis=1),
               lambda np, a: np.multiply.outer(a, a), lambda np, a: np.add.reduceat(a, [0, 1], axis=1),
               lambda np, a: np.sqrt(a, where=a > 2, out=np.zeros((2, 3))), lambda np, a: np.add(a, a, dtype="f"),
               lambda np, a: np.divmod(a, 2), lambda np, a: np.modf(a), lambda np, a: np.frexp(a), lambda np, a: np.add(a, a, order="F"),
               lambda np, a: np.modf(a, out=(None, np.empty((2, 3)))), lambda np, a: np.isnan(a, casting="no")]:
-        got, want = f(rumpy, a), f(numpy, p)
+        got, want = f(numers, a), f(numpy, p)
         for g, w in zip(got, want, strict=True) if isinstance(want, tuple) else [(got, want)]:
-            assert type(g) is (rumpy.Array if type(w) is numpy.ndarray else type(w))
+            assert type(g) is (numers.Array if type(w) is numpy.ndarray else type(w))
             numpy.testing.assert_array_equal(g, w, strict=True)
     b = a.copy()
     numpy.add.at(b, 0, 1)
@@ -260,15 +260,15 @@ def test_ufunc_methods_and_options():
 
 
 def test_errstate_for_functions():
-    zero, big = rumpy.zeros(2), rumpy.array([1e308, 1])
+    zero, big = numers.zeros(2), numers.array([1e308, 1])
     with pytest.warns(RuntimeWarning, match="divide by zero encountered in log"):
-        rumpy.log(zero)
+        numers.log(zero)
     with pytest.warns(RuntimeWarning, match="invalid value encountered in divide"):
         zero / zero
-    with rumpy.errstate(all="raise"), pytest.raises(FloatingPointError, match="overflow encountered in multiply"):
+    with numers.errstate(all="raise"), pytest.raises(FloatingPointError, match="overflow encountered in multiply"):
         big * 10
     log = []
-    with rumpy.errstate(over="call", call=lambda kind, flag: log.append(kind)):
+    with numers.errstate(over="call", call=lambda kind, flag: log.append(kind)):
         big * 10
     assert log == ["overflow"]
 

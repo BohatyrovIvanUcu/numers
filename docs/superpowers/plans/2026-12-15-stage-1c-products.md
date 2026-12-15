@@ -6,7 +6,7 @@
 
 **Architecture:** Великі матриці дробових чисел множить крейт `matrixmultiply`. Усе інше (цілі, малі матриці, вектори) рахує наявний `fold` по формі `[m, k, n]`. `None` = рахує NumPy.
 
-**Spec:** `docs/superpowers/specs/2026-12-14-rumpy-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-14-numers-design.md`
 
 ## Global Constraints
 
