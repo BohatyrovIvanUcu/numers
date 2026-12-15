@@ -166,7 +166,7 @@ def machine():
         "numpy_blas_threads": "1" if args.one_thread else "default",
         "numers": importlib.metadata.version("numers"),
         "numers_commit": run("git", "rev-parse", "--short", "HEAD"),
-        "numers_threads": 1,
+        "numers_threads": int(os.environ.get("NUMERS_NUM_THREADS") or os.cpu_count() or 1),
         "date": time.strftime("%Y-%m-%d"),
     }
 
