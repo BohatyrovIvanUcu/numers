@@ -185,7 +185,7 @@ def same_size_as_earlier(dtype):
     """`long long` next to a 64-bit `long` (Linux), `long` next to a 32-bit `int` (Windows): NumPy
     has rules of its own for them with Python numbers, which NumPy keeps."""
     order = "bhilq" if dtype in "bhilq" else "BHILQ"
-    return any(numpy.dtype(c).itemsize == numpy.dtype(dtype).itemsize for c in order[: order.index(dtype)])
+    return dtype in order and any(numpy.dtype(c).itemsize == numpy.dtype(dtype).itemsize for c in order[: order.index(dtype)])
 
 
 @pytest.mark.parametrize("name", [n for n in PORTED if not n.startswith("ndarray")])
