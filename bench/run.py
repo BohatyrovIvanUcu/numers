@@ -54,7 +54,7 @@ def cpu():
 
 def main():
     blas = numpy.show_config("dicts")["Build Dependencies"]["blas"]
-    print(f"{cpu()}, {os.cpu_count()} threads (numers uses one), Python {platform.python_version()}, NumPy {numpy.__version__}, {blas['name']} {blas['version']}\n")
+    print(f"{cpu()}, {os.cpu_count()} threads, Python {platform.python_version()}, NumPy {numpy.__version__}, {blas['name']} {blas['version']}\n")
     print(f"{'ported: NumPy time / numers time':34}" + "".join(f"{size:>12,}" for size in SIZES))
     rng = numpy.random.default_rng(0)
     slow = total = 0

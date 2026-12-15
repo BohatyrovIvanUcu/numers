@@ -63,8 +63,8 @@ def log2_domain(values, pad=0):
 
 
 def footer(m):
-    blas = "" if m.get("numpy_blas_threads") == "default" else ", NumPy's BLAS on 1 thread"
-    return (f"{m['cpu']}, {m['logical_cpus']} threads (numers uses 1{blas}) · Python {m['python']} · "
+    threads = "both on all of them" if m.get("numpy_blas_threads") == "default" else "both on 1"
+    return (f"{m['cpu']}, {m['logical_cpus']} threads ({threads}) · Python {m['python']} · "
             f"NumPy {m['numpy']} · numers {m['numers']} ({m.get('numers_commit') or '?'}) · {m['date']}")
 
 

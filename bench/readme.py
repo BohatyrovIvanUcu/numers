@@ -5,7 +5,7 @@
     maturin develop --release
     python bench/readme.py                       everything, to bench/results.json
     python bench/readme.py --quick               fewer sizes and repeats, for a first look
-    python bench/readme.py --one-thread          NumPy's BLAS on one thread too, as numers uses one
+    python bench/readme.py --one-thread          numers and NumPy's BLAS on one thread each
     python bench/readme.py --out my-machine.json sum sort      only cases whose name has one of these words
     python bench/charts.py                       charts and tables from bench/results.json
 
@@ -27,13 +27,13 @@ import time
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--quick", action="store_true", help="three sizes, fewer repeats")
-parser.add_argument("--one-thread", action="store_true", help="limit NumPy's BLAS to one thread, as numers uses")
+parser.add_argument("--one-thread", action="store_true", help="numers and NumPy's BLAS on one thread each")
 parser.add_argument("--out", default=str(pathlib.Path(__file__).with_name("results.json")))
 parser.add_argument("only", nargs="*", help="run only cases whose name contains one of these words")
 args = parser.parse_args()
 
 if args.one_thread:  # before NumPy is imported, or the BLAS has already started its threads
-    for var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    for var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMERS_NUM_THREADS"):
         os.environ[var] = "1"
 
 import numpy  # noqa: E402

@@ -114,10 +114,15 @@ fn lu(a: &Mat<f64>) -> Result<faer::linalg::solvers::PartialPivLu<f64>> {
 /// assert_eq!(solve(&Array::zeros(&[2, 2])?, &b).unwrap_err(), Error::Singular);
 /// # Ok::<(), numers::Error>(())
 /// ```
+/// From 1024 x 1024, threads pay off, as for `crate::par::GEMM_THREADS`.
+fn big(a: &impl AsView<f64>) -> bool {
+    a.as_view().shape().iter().product::<usize>() >= 1 << 20
+}
+
 pub fn solve(a: &impl AsView<f64>, b: &impl AsView<f64>) -> Result<Array<f64>> {
     // SAFETY: the inputs are only read.
     unsafe {
-        crate::par::faer(|| {
+        crate::par::faer(big(a), || {
             let (a, b) = (square(a.as_view())?, b.as_view());
             let one = b.shape().len() == 1;
             let b = load(b)?;
@@ -143,7 +148,11 @@ pub fn solve(a: &impl AsView<f64>, b: &impl AsView<f64>) -> Result<Array<f64>> {
 /// ```
 pub fn inv(a: &impl AsView<f64>) -> Result<Array<f64>> {
     // SAFETY: the inputs are only read.
-    unsafe { crate::par::faer(|| Ok(store(lu(&square(a.as_view())?)?.inverse().as_ref()))) }
+    unsafe {
+        crate::par::faer(big(a), || {
+            Ok(store(lu(&square(a.as_view())?)?.inverse().as_ref()))
+        })
+    }
 }
 
 /// The sign of the determinant (0 for a singular matrix) and the logarithm of its absolute value.
@@ -156,14 +165,18 @@ pub fn inv(a: &impl AsView<f64>) -> Result<Array<f64>> {
 /// ```
 pub fn slogdet(a: &impl AsView<f64>) -> Result<(f64, f64)> {
     // SAFETY: the inputs are only read.
-    unsafe { crate::par::faer(|| slogdet_checked(a).map(|(sign, log, _)| (sign, log))) }
+    unsafe {
+        crate::par::faer(big(a), || {
+            slogdet_checked(a).map(|(sign, log, _)| (sign, log))
+        })
+    }
 }
 
 /// [`slogdet`], and whether the matrix is singular to working precision.
 pub fn slogdet_checked(a: &impl AsView<f64>) -> Result<(f64, f64, bool)> {
     // SAFETY: the inputs are only read.
     unsafe {
-        crate::par::faer(|| {
+        crate::par::faer(big(a), || {
             let a = square(a.as_view())?;
             let lu = a.partial_piv_lu();
             let near = near_singular(&lu);
@@ -202,7 +215,7 @@ pub fn slogdet_checked(a: &impl AsView<f64>) -> Result<(f64, f64, bool)> {
 pub fn det(a: &impl AsView<f64>) -> Result<f64> {
     // SAFETY: the inputs are only read.
     unsafe {
-        crate::par::faer(|| {
+        crate::par::faer(big(a), || {
             let (sign, log) = slogdet(a)?;
             Ok(sign * log.exp())
         })
@@ -214,7 +227,7 @@ pub fn det(a: &impl AsView<f64>) -> Result<f64> {
 pub fn cholesky(a: &impl AsView<f64>, upper: bool) -> Result<Array<f64>> {
     // SAFETY: the inputs are only read.
     unsafe {
-        crate::par::faer(|| {
+        crate::par::faer(big(a), || {
             let a = square(a.as_view())?;
             let side = if upper { Side::Upper } else { Side::Lower };
             let l = a.llt(side).map_err(|_| Error::NotPositiveDefinite)?;
@@ -238,7 +251,7 @@ pub fn cholesky(a: &impl AsView<f64>, upper: bool) -> Result<Array<f64>> {
 pub fn eigh(a: &impl AsView<f64>, upper: bool) -> Result<(Array<f64>, Array<f64>)> {
     // SAFETY: the inputs are only read.
     unsafe {
-        crate::par::faer(|| {
+        crate::par::faer(big(a), || {
             let a = square(a.as_view())?;
             let side = if upper { Side::Upper } else { Side::Lower };
             let (a, scale) = balanced(a);
@@ -260,7 +273,7 @@ pub fn eigh(a: &impl AsView<f64>, upper: bool) -> Result<(Array<f64>, Array<f64>
 pub fn eigvalsh(a: &impl AsView<f64>, upper: bool) -> Result<Array<f64>> {
     // SAFETY: the inputs are only read.
     unsafe {
-        crate::par::faer(|| {
+        crate::par::faer(big(a), || {
             let a = square(a.as_view())?;
             let side = if upper { Side::Upper } else { Side::Lower };
             let (a, scale) = balanced(a);
@@ -287,7 +300,7 @@ pub fn eigvalsh(a: &impl AsView<f64>, upper: bool) -> Result<Array<f64>> {
 pub fn svd(a: &impl AsView<f64>, full: bool) -> Result<(Array<f64>, Array<f64>, Array<f64>)> {
     // SAFETY: the inputs are only read.
     unsafe {
-        crate::par::faer(|| {
+        crate::par::faer(big(a), || {
             let (u, s, v) = decompose_svd(load(a.as_view())?, full)?;
             Ok((store(u.as_ref()), vector(s), store(v.transpose())))
         })
@@ -298,7 +311,7 @@ pub fn svd(a: &impl AsView<f64>, full: bool) -> Result<(Array<f64>, Array<f64>, 
 pub fn svdvals(a: &impl AsView<f64>) -> Result<Array<f64>> {
     // SAFETY: the inputs are only read.
     unsafe {
-        crate::par::faer(|| {
+        crate::par::faer(big(a), || {
             let (a, scale) = balanced(load(a.as_view())?);
             let s = a.singular_values().map_err(|_| Error::NoConvergence)?;
             Ok(vector(
@@ -322,7 +335,7 @@ pub fn svdvals(a: &impl AsView<f64>) -> Result<Array<f64>> {
 pub fn qr(a: &impl AsView<f64>, complete: bool) -> Result<(Array<f64>, Array<f64>)> {
     // SAFETY: the inputs are only read.
     unsafe {
-        crate::par::faer(|| {
+        crate::par::faer(big(a), || {
             let (a, e) = balanced(load(a.as_view())?);
             let (m, n) = a.shape();
             let qr = a.qr();
@@ -370,7 +383,7 @@ pub struct Lstsq {
 pub fn lstsq(a: &impl AsView<f64>, b: &impl AsView<f64>, rcond: Option<f64>) -> Result<Lstsq> {
     // SAFETY: the inputs are only read.
     unsafe {
-        crate::par::faer(|| {
+        crate::par::faer(big(a), || {
             let (a, b) = (load(a.as_view())?, b.as_view());
             let one = b.shape().len() == 1;
             let b = load(b)?;
@@ -414,7 +427,7 @@ pub fn lstsq(a: &impl AsView<f64>, b: &impl AsView<f64>, rcond: Option<f64>) -> 
 pub fn pinv(a: &impl AsView<f64>, rcond: f64) -> Result<Array<f64>> {
     // SAFETY: the inputs are only read.
     unsafe {
-        crate::par::faer(|| {
+        crate::par::faer(big(a), || {
             let (u, s, mut v) = decompose_svd(load(a.as_view())?, false)?;
             let cutoff = rcond * s.iter().copied().fold(0.0, f64::max);
             for (j, &s) in s.iter().enumerate() {
@@ -437,7 +450,7 @@ pub fn pinv(a: &impl AsView<f64>, rcond: f64) -> Result<Array<f64>> {
 pub fn matrix_rank(a: &impl AsView<f64>) -> Result<usize> {
     // SAFETY: the inputs are only read.
     unsafe {
-        crate::par::faer(|| {
+        crate::par::faer(big(a), || {
             let side = a.as_view().shape().iter().copied().max().unwrap_or(0);
             let s = svdvals(a)?;
             let tol = s.as_slice().iter().copied().fold(0.0, f64::max) * side as f64 * f64::EPSILON;

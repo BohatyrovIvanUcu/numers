@@ -159,12 +159,7 @@ macro_rules! reduce {
                     let par = faer::get_global_parallelism();
                     faer::linalg::matmul::matmul(out, faer::Accum::Replace, a, b, 1.0, par)
                 };
-                if m * k * n >= crate::par::GEMM_THREADS {
-                    crate::par::faer(product)
-                } else {
-                    faer::set_global_parallelism(faer::Par::Seq);
-                    product()
-                }
+                crate::par::faer(m * k * n >= crate::par::GEMM_THREADS, product)
             });)?
         }
     )*};

@@ -151,16 +151,20 @@ pub(crate) unsafe fn join<A, B>(a: impl FnOnce() -> A, b: impl FnOnce() -> B) ->
     (a, b)
 }
 
-/// Multiplications in a matrix product from which threads pay off: about 128 x 128 x 128.
-pub(crate) const GEMM_THREADS: usize = 1 << 21;
+/// Multiplications in a matrix product from which threads pay off: 1024 x 1024 x 1024. Below,
+/// waking every thread of the pool (see `faer`) can cost a time slice of the system's scheduler
+/// on a busy machine, more than the work saves, the more so with NumPy's BLAS threads beside.
+// ponytail: the broadcast in `faer` sets this floor; collect the errors without it to go lower.
+pub(crate) const GEMM_THREADS: usize = 1 << 30;
 
-/// `f()` on the pool, with faer's parallelism set to it, or to one thread where there is none.
-/// Errors raised on any thread of the pool meanwhile are raised here.
+/// `f()` on the pool, with faer's parallelism set to it, or on one thread where there is none
+/// or the work is too small to share. Errors raised on any thread of the pool meanwhile are
+/// raised here.
 ///
 /// # Safety
 /// `f` runs on another thread.
-pub(crate) unsafe fn faer<R>(f: impl FnOnce() -> R) -> R {
-    let Some(pool) = pool() else {
+pub(crate) unsafe fn faer<R>(threads: bool, f: impl FnOnce() -> R) -> R {
+    let Some(pool) = pool().filter(|_| threads) else {
         // Not faer's own default: that would start rayon's global pool.
         faer::set_global_parallelism(faer::Par::Seq);
         return f();
