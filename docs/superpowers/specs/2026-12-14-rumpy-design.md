@@ -184,6 +184,28 @@ dist(a, b, c)
 - `numpy.dot(a, b)` у чужому коді лишається на NumPy, `a @ b` і `numpy.matmul` ідуть у Rust.
 - Потрібен Rust 1.88 (раніше було заявлено 1.85, але там ядро не збиралося).
 
+## Підсумки етапу 2 (2026-12-15)
+
+- У Rust 171 публічна функція, метод і оператор NumPy, лишилося 388. Нове: `sort argsort partition argpartition cumsum cumprod searchsorted median percentile quantile unique take nonzero flatnonzero count_nonzero bincount histogram`, ті самі методи масиву, `a[mask]`, `a[[1, 2]]`, `a[i]` з масивом позицій і `a[mask] = число`. У Rust API: `sort argsort cumsum cumprod median quantile searchsorted unique unique_all` (і `_axis`), `take select nonzero count_nonzero histogram bincount`.
+- З чужого коду до Rust доходять `a[...]`, методи масиву і функції NumPy, які їх викликають: `numpy.sort`, `argsort`, `partition`, `cumsum`, `searchsorted`, `take`, `nonzero`, а через `partition` і частина `numpy.median`. На NumPy лишаються лише функції, що цих методів не викликають, як `numpy.histogram` чи `numpy.bincount`.
+- **Де ми свідомо відрізняємося (NumPy цього не обіцяє, а повторити не можна: залежить від його SIMD-сортування):**
+  - `argsort` завжди стабільний: рівні елементи в порядку появи. NumPy без `kind="stable"` дає інший порядок рівних, теж правильний.
+  - `partition`: елементи на позиціях `kth` ті самі, решта по свій бік від них, але в іншому порядку. Рядки до 16 елементів сортуємо повністю.
+  - `sort` ставить усі -0.0 перед 0.0, NumPy їх перемішує; `unique`, `median`, `percentile` можуть дати 0.0 там, де NumPy дає -0.0, і навпаки.
+  - `nonzero` повертає окремі суцільні масиви; у NumPy це в'юшки одного спільного буфера. Значення ті самі.
+- `searchsorted` повторює новий пошук NumPy 2.5 без розгалужень, тож збігається навіть на невідсортованому масиві.
+- **Залишається NumPy:** `kind="stable"` для дробових (знак нуля), `descending`, `order`, `sorter`; `unique` з `axis`, `equal_nan=False` або `sorted=False`; `quantile` з іншим `method`, `weights`, `out`, `keepdims`, `overwrite_input`, з NaN у рядку або порожнім рядком; `histogram` з межами-масивом, рядком, `weights` чи `density`, а також для bool; `bincount` для uint64 і порожнього; `take` з `mode` чи `out`; індекси-кортежі на кшталт `a[i, j]` і присвоєння всього, крім `a[mask] = число`.
+- Швидкість проти NumPy (3 / 1 тис. / 100 тис. / 5 млн елементів): `median` і `percentile` у 2–70 разів швидші, `cumsum` у 1,7–5, `a[a > 0.5]` для дробових у 1,5–7, `unique` для цілих у 2,5–6, `histogram` здебільшого швидший.
+- **Повільніше за NumPy (у список етапу 4), у скільки разів:** сортування на AVX-512 у NumPy проти звичайного `sort_unstable`:
+  - `sort`: 1 тис. 2–2,4, 100 тис. 3–4,3, 5 млн 2,5–3,8; `sort(axis=0)` 1,3–3,2;
+  - `argsort`: 1 тис. 1,4–1,6, 100 тис. 2–7,7, int64 на 5 млн 5,9;
+  - `partition`: 100 тис. 1,5–2, 5 млн 2,2–3;
+  - `unique` дробових від 100 тис. 2–3,6, `unique` з лічильниками від 100 тис. 1,9–3,1;
+  - `searchsorted`: 1 тис. 1,7–2,2, int64 від 100 тис. 1,8–2,5;
+  - int64 на 5 млн: `a[a > 0.5]` 2,2, `nonzero` 2,4, `a[m] = 0` 1,8, `a[i]` 1,3; `nonzero` дробових від 100 тис. 1,1–1,3; `histogram` float32 1,1.
+- Мале (3 елементи) скрізь у 1,4–70 разів швидше.
+- Власні тести NumPy: 28 відомих розбіжностей, нових немає (було 29: `a[...]` з 0 осей тепер звичайний `ndarray`, як у NumPy).
+
 ## Перші дії після схвалення
 
 1. `git init`, зберегти дизайн у `docs/superpowers/specs/2026-12-14-rumpy-design.md`.

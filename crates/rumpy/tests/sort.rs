@@ -110,6 +110,8 @@ fn search_and_unique() {
     }
     let all = a.unique_all();
     assert_eq!(all.values, a.unique());
+    let (values, counts) = raw::distinct_counts::<i64>(a.as_slice().iter().map(|x| x.key()).collect());
+    assert_eq!((values.as_slice(), counts.as_slice()), (all.values.as_slice(), all.counts.as_slice()));
     for (i, &x) in a.as_slice().iter().enumerate() {
         let at = all.inverse.as_slice()[i];
         assert_eq!(all.values.as_slice()[at], x);
