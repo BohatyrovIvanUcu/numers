@@ -28,17 +28,20 @@ def _add(names, inputs, dtypes, ulp=0):
 
 _add("add multiply maximum minimum fmax fmin equal not_equal less less_equal greater greater_equal", 2, NUMBERS)
 _add("logical_and logical_or logical_xor", 2, NUMBERS)
-_add("subtract floor_divide remainder", 2, INTS + FLOATS)
+_add("subtract floor_divide remainder fmod", 2, INTS + FLOATS)
 _add("power", 2, INTS + FLOATS, 4)
+_add("float_power", 2, NUMBERS, 4)
 _add("bitwise_and bitwise_or bitwise_xor", 2, BOOL + INTS)
-_add("left_shift right_shift", 2, INTS)
+_add("left_shift right_shift gcd lcm", 2, INTS)
+_add("bitwise_count", 1, INTS)
 _add("divide", 2, NUMBERS)
-_add("copysign", 2, WIDE)
-_add("arctan2 hypot", 2, WIDE, 4)
+_add("copysign heaviside", 2, WIDE)
+_add("nextafter", 2, WIDE)
+_add("arctan2 hypot logaddexp logaddexp2", 2, WIDE, 4)
 _add("logical_not", 1, NUMBERS)
 _add("absolute negative positive sign square", 1, INTS + FLOATS)
 _add("invert", 1, BOOL + INTS)
-_add("sqrt fabs signbit", 1, WIDE)
+_add("sqrt fabs signbit spacing", 1, WIDE)
 _add("cbrt exp exp2 expm1 log log2 log10 log1p sin cos tan arcsin arccos arctan sinh cosh tanh arcsinh arccosh arctanh "
      "deg2rad radians rad2deg degrees", 1, WIDE, 4)
 _add("reciprocal floor ceil trunc rint isnan isinf isfinite", 1, FLOATS)
@@ -63,9 +66,30 @@ SORTING = ("sort argsort partition argpartition cumsum cumprod searchsorted medi
            "flatnonzero count_nonzero bincount histogram").split()
 
 # Never ported. NumPy keeps serving these in Python.
-LEGACY = {"char", "strings", "ma", "rec", "matrix", "bmat", "asmatrix", "recarray", "record", "memmap",
-          "datetime_as_string", "datetime_data", "busday_count", "busday_offset", "is_busday",
-          "busdaycalendar", "isnat"}
+LEGACY = {
+    "char", "strings", "ma", "rec", "matrix", "bmat", "asmatrix", "recarray", "record", "memmap",
+    "datetime_as_string", "datetime_data", "busday_count", "busday_offset", "is_busday",
+    "busdaycalendar", "isnat",
+    "fix",
+    "poly", "polyadd", "polyder", "polydiv", "polyfit", "polyint", "polymul", "polysub", "polyval", "roots",
+    "test", "info", "show_config", "show_runtime", "get_include",
+    "array2string", "array_repr", "array_str", "format_float_positional", "format_float_scientific",
+    "printoptions", "get_printoptions", "set_printoptions",
+    "save", "savez", "savez_compressed", "load", "loadtxt", "savetxt", "genfromtxt", "fromregex",
+    "frompyfunc", "apply_along_axis", "apply_over_axes", "fromiter", "fromfunction",
+    "frombuffer", "fromfile", "fromstring", "from_dlpack",
+    "seterr", "geterr", "seterrcall", "geterrcall", "setbufsize", "getbufsize",
+    "can_cast", "result_type", "promote_types", "min_scalar_type", "common_type",
+    "isdtype", "issubdtype", "typename", "mintypecode", "isscalar", "iterable",
+    "nested_iters", "shares_memory", "may_share_memory", "isfortran",
+    "ndarray.dump", "ndarray.dumps", "ndarray.tofile", "ndarray.tobytes", "ndarray.tolist",
+    "ndarray.item", "ndarray.byteswap", "ndarray.getfield", "ndarray.setfield",
+    "ndarray.setflags", "ndarray.to_device", "ndarray.view", "ndarray.resize",
+}
+LEGACY |= {
+    f"random.{n}" for n in numpy.random.__all__
+    if n != "default_rng" and not isinstance(getattr(numpy.random, n), type)
+}
 
 
 def status():
@@ -80,7 +104,10 @@ def status():
     rust = {p.function for p in PORTED.values()}  # np.abs is np.absolute
     others = {*REDUCTIONS, *(f"ndarray.{n}" for n in REDUCTIONS), "amax", "amin", "where", "clip", "ndarray.clip",
               "matmul", "dot", "inner", "vdot", "outer", "cross", "linalg.norm", *(f"linalg.{n}" for n in LINALG), "ndarray.dot", "ndarray.__matmul__",
-              *SORTING, *(f"ndarray.{n}" for n in SORTING if hasattr(numpy.ndarray, n)), "ndarray.__getitem__", "ndarray.__setitem__"}
+              *SORTING, *(f"ndarray.{n}" for n in SORTING if hasattr(numpy.ndarray, n)), "ndarray.__getitem__", "ndarray.__setitem__",
+              "ldexp", "divmod", "frexp", "modf", "round", "around", "ndarray.round",
+              "isposinf", "isneginf", "nan_to_num", "isclose", "allclose", "array_equal", "array_equiv",
+              "sinc", "i0", "unwrap"}
 
     def kind(name):
         if name in PORTED or name in others or ("." not in name and getattr(numpy, name) in rust):

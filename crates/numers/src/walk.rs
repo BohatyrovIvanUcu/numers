@@ -107,11 +107,27 @@ pub(crate) unsafe fn walk_par<const N: usize>(
     strides: [&[isize]; N],
     run: impl Fn([isize; N], usize, [isize; N]),
 ) {
+    // SAFETY: as the caller promises.
+    unsafe { walk_par_outs(shape, strides, 1, run) }
+}
+
+/// [`walk`], splitting large arrays across threads unless any of the first `outs` arrays has
+/// repeated elements.
+///
+/// # Safety
+/// `run` may be called from several threads at once, for different elements.
+#[inline]
+pub(crate) unsafe fn walk_par_outs<const N: usize>(
+    shape: &[usize],
+    strides: [&[isize]; N],
+    outs: usize,
+    run: impl Fn([isize; N], usize, [isize; N]),
+) {
     let Some(plan) = Plan::new(shape, strides) else {
         return;
     };
     let n = plan.len();
-    if (0..=plan.inner).any(|axis| plan.dims[axis] > 1 && plan.steps[axis][0] == 0) {
+    if (0..=plan.inner).any(|axis| plan.dims[axis] > 1 && plan.steps[axis][..outs].contains(&0)) {
         return plan.range(0, n, run);
     }
     // SAFETY: as the caller promises.
@@ -504,5 +520,116 @@ unsafe fn ternary_run<A: Copy, B: Copy, C: Copy, O>(
         [1, 1, 0, 1] => run!(1, 1, 0, 1),
         [1, 1, 0, 0] => run!(1, 1, 0, 0),
         [so, sa, sb, sc] => run!(so, sa, sb, sc),
+    }
+}
+
+/// Writes both fields of `f(a)` to `out1` and `out2` for every element. Strides count elements.
+///
+/// # Safety
+/// As for [`unary`], for both outputs.
+#[inline]
+pub unsafe fn unary2<A: Copy, O1, O2>(
+    shape: &[usize],
+    a: (*const A, &[isize]),
+    out1: (*mut O1, &[isize]),
+    out2: (*mut O2, &[isize]),
+    f: impl Fn(A) -> (O1, O2) + Sync,
+) {
+    // SAFETY: the caller's promises; `f` is `Sync`.
+    unsafe {
+        walk_par_outs(shape, [out1.1, out2.1, a.1], 2, |at, len, step| {
+            let (o1, o2, a) = (
+                out1.0.offset(at[0]),
+                out2.0.offset(at[1]),
+                a.0.offset(at[2]),
+            );
+            simd(
+                #[inline(always)]
+                || unary2_run(o1, o2, a, len, step, &f),
+            )
+        })
+    }
+}
+
+#[inline(always)]
+unsafe fn unary2_run<A: Copy, O1, O2>(
+    o1: *mut O1,
+    o2: *mut O2,
+    a: *const A,
+    len: usize,
+    step: [isize; 3],
+    f: &impl Fn(A) -> (O1, O2),
+) {
+    macro_rules! run {
+        ($so1:expr, $so2:expr, $sa:expr) => {
+            for i in 0..len as isize {
+                unsafe {
+                    let x = *a.offset(i * $sa);
+                    let (y1, y2) = (*f)(x);
+                    o1.offset(i * $so1).write(y1);
+                    o2.offset(i * $so2).write(y2);
+                }
+            }
+        };
+    }
+    match step {
+        [1, 1, 1] => run!(1, 1, 1),
+        [so1, so2, sa] => run!(so1, so2, sa),
+    }
+}
+
+/// Writes both fields of `f(a, b)` to `out1` and `out2` for every element. Strides count elements.
+///
+/// # Safety
+/// As for [`binary`], for both outputs.
+#[inline]
+pub unsafe fn binary2<A: Copy, B: Copy, O1, O2>(
+    shape: &[usize],
+    a: (*const A, &[isize]),
+    b: (*const B, &[isize]),
+    out1: (*mut O1, &[isize]),
+    out2: (*mut O2, &[isize]),
+    f: impl Fn(A, B) -> (O1, O2) + Sync,
+) {
+    // SAFETY: the caller's promises; `f` is `Sync`.
+    unsafe {
+        walk_par_outs(shape, [out1.1, out2.1, a.1, b.1], 2, |at, len, step| {
+            let (o1, o2) = (out1.0.offset(at[0]), out2.0.offset(at[1]));
+            let (a, b) = (a.0.offset(at[2]), b.0.offset(at[3]));
+            simd(
+                #[inline(always)]
+                || binary2_run(o1, o2, a, b, len, step, &f),
+            )
+        })
+    }
+}
+
+#[inline(always)]
+unsafe fn binary2_run<A: Copy, B: Copy, O1, O2>(
+    o1: *mut O1,
+    o2: *mut O2,
+    a: *const A,
+    b: *const B,
+    len: usize,
+    step: [isize; 4],
+    f: &impl Fn(A, B) -> (O1, O2),
+) {
+    macro_rules! run {
+        ($so1:expr, $so2:expr, $sa:expr, $sb:expr) => {
+            for i in 0..len as isize {
+                unsafe {
+                    let (x, y) = (*a.offset(i * $sa), *b.offset(i * $sb));
+                    let (z1, z2) = (*f)(x, y);
+                    o1.offset(i * $so1).write(z1);
+                    o2.offset(i * $so2).write(z2);
+                }
+            }
+        };
+    }
+    match step {
+        [1, 1, 1, 1] => run!(1, 1, 1, 1),
+        [1, 1, 1, 0] => run!(1, 1, 1, 0),
+        [1, 1, 0, 1] => run!(1, 1, 0, 1),
+        [so1, so2, sa, sb] => run!(so1, so2, sa, sb),
     }
 }

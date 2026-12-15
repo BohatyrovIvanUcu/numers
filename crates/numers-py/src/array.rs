@@ -35,6 +35,11 @@ pub struct Types {
     pub clip: *mut PyObject,
     /// `numpy.matmul`
     pub matmul: *mut PyObject,
+    /// Multi-output and mixed-input ported ufuncs.
+    pub ldexp: *mut PyObject,
+    pub divmod: *mut PyObject,
+    pub frexp: *mut PyObject,
+    pub modf: *mut PyObject,
     /// Those that `crate::function` overrides.
     pub others: function::Replaced,
     /// `numpy.ndarray.dot`
@@ -121,7 +126,7 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
         // Any other subclass in a NumPy call decides the type of the result, as it would next to
         // a plain `ndarray`.
         array.setattr("__array_priority__", -1.0)?;
-        let (report, ufuncs, [clip, matmul]) = ufunc::load(py)?;
+        let (report, ufuncs, [clip, matmul, ldexp, divmod, frexp, modf]) = ufunc::load(py)?;
         let scalars = std::array::from_fn(|n| {
             // A new reference that is never given back: these live forever anyway.
             (*PY_ARRAY_API.PyArray_DescrFromType(py, n as c_int))
@@ -138,6 +143,10 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
             ufuncs,
             clip,
             matmul,
+            ldexp,
+            divmod,
+            frexp,
+            modf,
             dot,
             report,
         })

@@ -12,7 +12,7 @@ use crate::array::{Types, adopt_all, types};
 use crate::linalg::{Product, cross, outer, product, product_into, via_method};
 use crate::reduce::{norm, replace};
 use crate::select;
-use crate::{decompose, index, sort};
+use crate::{decompose, index, math_fn, sort};
 
 /// Calls a NumPy function and turns the new arrays it returns into `Array`s.
 #[pyclass(frozen, dict, weakref, module = "numers")]
@@ -117,11 +117,23 @@ const PORTED: &[(&str, &str, Rust)] = &[
     ("numpy", "count_nonzero", index::count_nonzero),
     ("numpy", "bincount", index::bincount),
     ("numpy", "histogram", index::histogram),
+    ("numpy", "round", math_fn::round),
+    ("numpy", "around", math_fn::round),
+    ("numpy", "isposinf", math_fn::isposinf),
+    ("numpy", "isneginf", math_fn::isneginf),
+    ("numpy", "nan_to_num", math_fn::nan_to_num),
+    ("numpy", "isclose", math_fn::isclose),
+    ("numpy", "allclose", math_fn::allclose),
+    ("numpy", "array_equal", math_fn::array_equal),
+    ("numpy", "array_equiv", math_fn::array_equiv),
+    ("numpy", "sinc", math_fn::sinc),
+    ("numpy", "i0", math_fn::i0),
+    ("numpy", "unwrap", math_fn::unwrap),
 ];
 
 /// Methods with the same parameters as the function, and `sort` and `partition`, which work in
 /// place.
-const METHODS: [(&CStr, Rust); 9] = [
+const METHODS: [(&CStr, Rust); 10] = [
     (c"sort", sort::sort),
     (c"argsort", sort::argsort),
     (c"partition", sort::partition),
@@ -131,6 +143,7 @@ const METHODS: [(&CStr, Rust); 9] = [
     (c"searchsorted", sort::searchsorted),
     (c"take", index::take),
     (c"nonzero", index::nonzero),
+    (c"round", math_fn::round),
 ];
 
 /// The methods of `numpy.ndarray` that `METHODS` replaces.
@@ -175,6 +188,7 @@ pub fn methods(ndarray: &Bound<'_, PyAny>) -> PyResult<(Replaced, Vec<ffi::PyMet
         method::<6>,
         method::<7>,
         method::<8>,
+        method::<9>,
     ];
     let mut base = [null_mut(); METHODS.len()];
     let mut ours = Vec::new();
