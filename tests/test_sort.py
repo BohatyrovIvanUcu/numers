@@ -29,6 +29,9 @@ def same(got, want, flags=True, zero_signs=False):
     assert got.dtype.char == want.dtype.char
     if flags:
         assert str(got.flags) == str(want.flags)
+    if want.dtype == object:  # NaN in an object array is not equal to itself
+        assert repr(numpy.asarray(got)) == repr(want)
+        return
     numpy.testing.assert_array_equal(numpy.asarray(got), want, strict=True)
 
 
