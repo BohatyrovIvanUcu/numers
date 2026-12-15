@@ -15,6 +15,7 @@ mod math_fn;
 mod nan_fn;
 mod operand;
 mod ops;
+mod random_fn;
 mod reduce;
 mod select;
 mod shape_fn;
@@ -27,6 +28,9 @@ use pyo3::prelude::*;
 fn _numers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("Array", array::create_type(m.py())?)?;
     m.add_class::<function::Function>()?;
+    m.add_class::<random_fn::PyGenerator>()?;
+    m.add_class::<random_fn::PyPcg64>()?;
+    m.add_class::<random_fn::PySeedSequence>()?;
     m.add_function(wrap_pyfunction!(reduce::_reduces_in_rust, m)?)?;
     m.add_function(wrap_pyfunction!(ufunc::_ran_in_rust, m)?)
 }

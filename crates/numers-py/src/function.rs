@@ -14,7 +14,7 @@ use crate::reduce::{norm, replace};
 use crate::select;
 use crate::{
     complex_fn, create_fn, decompose, extra_fn, fft_fn, index, linalg_fn, manip_fn, math_fn,
-    nan_fn, shape_fn, sort,
+    nan_fn, random_fn, shape_fn, sort,
 };
 
 /// Calls a NumPy function and turns the new arrays it returns into `Array`s.
@@ -341,6 +341,7 @@ const PORTED: &[(&str, &str, Rust)] = &[
     ("numpy.fft", "rfftfreq", fft_fn::rfftfreq),
     ("numpy.fft", "fftshift", fft_fn::fftshift),
     ("numpy.fft", "ifftshift", fft_fn::ifftshift),
+    ("numpy.random", "default_rng", random_fn::default_rng),
 ];
 
 /// Methods with the same parameters as the function, and `sort` and `partition`, which work in
