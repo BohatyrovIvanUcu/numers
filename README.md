@@ -44,7 +44,7 @@ with each result checked against NumPy before it is timed.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/partum55/numers/main/docs/assets/bench-ops-dark.svg">
-  <img src="https://raw.githubusercontent.com/partum55/numers/main/docs/assets/bench-ops-light.svg" alt="Speedup of numers over NumPy for 20 operations on 1,000,000 float64 elements: up to 5.6 times faster for boolean masking, 0.11 times for tanh">
+  <img src="https://raw.githubusercontent.com/partum55/numers/main/docs/assets/bench-ops-light.svg" alt="Speedup of numers over NumPy for 20 operations on 1,000,000 float64 elements: up to 5.9 times faster for where, 0.41 times for sort">
 </picture>
 
 <picture>
@@ -52,15 +52,18 @@ with each result checked against NumPy before it is timed.
   <img src="https://raw.githubusercontent.com/partum55/numers/main/docs/assets/bench-sizes-light.svg" alt="Speedup of numers over NumPy from 100 to 10 million elements for std, cumsum, add and sort">
 </picture>
 
-- **Faster:** boolean masks, `where`, `cumsum`, `median`, `std` and `histogram`, and reductions on
-  small arrays, where numers spends less time per call before the loop starts.
-- **Slower, and the current work:** `exp`, `log` and `tanh` (NumPy has AVX-512 loops for them and
-  this CPU has AVX-512, numers stops at AVX2), and `sort` and `unique` (a radix sort is planned). numers runs on one
-  thread for now, while NumPy's `a @ b` uses every core through OpenBLAS: at 512×512 that is
-  0.32×, and 0.89× with NumPy on one thread too.
+- **Faster:** `where`, boolean masks, `cumsum`, `median`, `std` and `histogram`, reductions on
+  small arrays, where numers spends less time per call before the loop starts, and elementwise math
+  from 128K elements, where numers splits the work between threads: at 1M elements `a + b` is 2.2×,
+  `exp` 1.34× and `log` 1.86×.
+- **Slower, and the current work:** `exp`, `log` and `tanh` below 128K elements, where numers runs
+  them on one thread and NumPy's loops are faster per core (0.5× to 0.6×), and `sort` and `unique`
+  (about 0.4×, a radix sort is planned). numers puts a matrix product on threads only from
+  1024×1024, while NumPy's `a @ b` uses every core through OpenBLAS: at 512×512 that is 0.43×, and
+  1.09× with NumPy on one thread too.
 
 All numbers, including the matrix functions, are in [`bench/results.md`](https://github.com/partum55/numers/blob/main/bench/results.md).
-They come from a 4-thread Intel Xeon at 2.1 GHz in a cloud VM, so yours will differ. To measure
+They come from a 4-thread Intel Xeon at 2.3 GHz with AVX-512 in a cloud VM, so yours will differ. To measure
 on your machine and redraw the charts:
 
 ```bash
