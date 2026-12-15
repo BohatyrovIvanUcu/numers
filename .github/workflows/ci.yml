@@ -5,12 +5,13 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call: # the release runs it first and publishes the wheels it built
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -40,7 +41,49 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace
 
+  # One abi3 wheel per platform serves Python 3.12 and every later version.
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64 }
+          - { os: ubuntu-24.04-arm, target: aarch64 }
+          - { os: windows-latest, target: x64 }
+          - { os: macos-15-intel, target: x86_64 }
+          - { os: macos-latest, target: aarch64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --out dist
+          manylinux: "2_28"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist
+
+  sdist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dist-sdist
+          path: dist
+
+  # The same wheel, tested on each Python: the interpreters differ, the wheel does not.
   python:
+    needs: wheels
     strategy:
       fail-fast: false
       matrix:
@@ -49,6 +92,8 @@ jobs:
           - { os: ubuntu-latest, python: "3.13" }
           - { os: ubuntu-latest, python: "3.14", numpy-suite: true }
           - { os: ubuntu-latest, python: "3.15" }
+          - { os: ubuntu-24.04-arm, python: "3.14" }
+          - { os: macos-15-intel, python: "3.14" }
           - { os: macos-latest, python: "3.14" }
           - { os: windows-latest, python: "3.14" }
     runs-on: ${{ matrix.os }}
@@ -62,10 +107,12 @@ jobs:
           python-version: ${{ matrix.python }}
           allow-prereleases: true
       - uses: astral-sh/setup-uv@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v7
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist
       - name: Install
-        run: uv pip install --system pytest hypothesis pandas scipy matplotlib scikit-learn .
+        run: uv pip install --system pytest hypothesis pandas scipy matplotlib scikit-learn dist/*.whl
       - name: Tests
         run: python -m pytest -q -p no:cacheprovider tests
       - name: NumPy's own tests
