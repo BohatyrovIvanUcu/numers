@@ -49,9 +49,16 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -A "numers release workflow" "https://crates.io/api/v1/crates/numers/${GITHUB_REF_NAME#v}")
+          echo "done=$([ "$code" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - uses: rust-lang/crates-io-auth-action@v1
+        if: steps.published.outputs.done == 'false'
         id: auth
-      - run: cargo publish -p numers
+      - if: steps.published.outputs.done == 'false'
+        run: cargo publish -p numers
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
