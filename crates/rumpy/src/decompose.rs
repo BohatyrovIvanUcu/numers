@@ -84,17 +84,27 @@ fn decompose_svd(a: Mat<f64>, full: bool) -> Result<(Mat<f64>, Vec<f64>, Mat<f64
     Ok((svd.U().to_owned(), s, svd.V().to_owned()))
 }
 
-/// The LU decomposition, or `Error::Singular` if a pivot is exactly zero, as LAPACK says.
-fn lu(a: &Mat<f64>) -> Result<faer::linalg::solvers::PartialPivLu<f64>> {
-    let lu = a.partial_piv_lu();
+/// Whether the smallest pivot is at most `n·ε` times the largest: singular to working precision.
+/// Then faer and LAPACK, which round differently, may not agree whether it is singular at all.
+fn near_singular(lu: &faer::linalg::solvers::PartialPivLu<f64>) -> bool {
     let u = lu.U();
-    if (0..u.nrows()).any(|i| *u.get(i, i) == 0.0) {
-        return Err(Error::Singular);
-    }
-    Ok(lu)
+    let (low, high) = (0..u.nrows())
+        .map(|i| u.get(i, i).abs())
+        .fold((f64::INFINITY, 0.0f64), |(l, h), x| (l.min(x), h.max(x)));
+    low <= u.nrows() as f64 * f64::EPSILON * high
 }
 
-/// `x` with `a @ x == b`, where `b` is a vector or a matrix.
+/// The LU decomposition, or `Error::Singular` if the matrix is singular to working precision.
+fn lu(a: &Mat<f64>) -> Result<faer::linalg::solvers::PartialPivLu<f64>> {
+    let lu = a.partial_piv_lu();
+    match near_singular(&lu) {
+        true => Err(Error::Singular),
+        false => Ok(lu),
+    }
+}
+
+/// `x` with `a @ x == b`, where `b` is a vector or a matrix. `Error::Singular` if `a` is singular to
+/// working precision: its smallest LU pivot is at most `n·ε` times the largest.
 ///
 /// ```
 /// # use rumpy::{Array, Error, solve};
@@ -118,7 +128,7 @@ pub fn solve(a: &impl AsView<f64>, b: &impl AsView<f64>) -> Result<Array<f64>> {
     Ok(x)
 }
 
-/// The inverse matrix.
+/// The inverse matrix, or `Error::Singular` as in [`solve`].
 ///
 /// ```
 /// # use rumpy::{Array, inv};
@@ -139,8 +149,14 @@ pub fn inv(a: &impl AsView<f64>) -> Result<Array<f64>> {
 /// # Ok::<(), rumpy::Error>(())
 /// ```
 pub fn slogdet(a: &impl AsView<f64>) -> Result<(f64, f64)> {
+    slogdet_checked(a).map(|(sign, log, _)| (sign, log))
+}
+
+/// [`slogdet`], and whether the matrix is singular to working precision.
+pub fn slogdet_checked(a: &impl AsView<f64>) -> Result<(f64, f64, bool)> {
     let a = square(a.as_view())?;
     let lu = a.partial_piv_lu();
+    let near = near_singular(&lu);
     let (forward, _) = lu.P().arrays();
     // Each cycle of the permutation of length k is k - 1 swaps.
     let mut seen = vec![false; forward.len()];
@@ -160,14 +176,14 @@ pub fn slogdet(a: &impl AsView<f64>) -> Result<(f64, f64)> {
     for i in 0..a.nrows() {
         let x = *lu.U().get(i, i);
         if x == 0.0 {
-            return Ok((0.0, f64::NEG_INFINITY));
+            return Ok((0.0, f64::NEG_INFINITY, near));
         }
         if x < 0.0 {
             sign = -sign;
         }
         log += x.abs().ln();
     }
-    Ok((sign, log))
+    Ok((sign, log, near))
 }
 
 /// The determinant. Computed as NumPy does, from [`slogdet`]: `sign * exp(log)`.
@@ -262,17 +278,21 @@ pub fn svdvals(a: &impl AsView<f64>) -> Result<Array<f64>> {
 /// # Ok::<(), rumpy::Error>(())
 /// ```
 pub fn qr(a: &impl AsView<f64>, complete: bool) -> Result<(Array<f64>, Array<f64>)> {
-    let a = load(a.as_view())?;
+    let (a, e) = balanced(load(a.as_view())?);
     let (m, n) = a.shape();
     let qr = a.qr();
-    Ok(match complete {
-        true => {
-            let r = qr.R();
-            let r = Mat::from_fn(m, n, |i, j| if i < r.nrows() { *r.get(i, j) } else { 0.0 });
-            (store(qr.compute_Q().as_ref()), store(r.as_ref()))
-        }
-        false => (store(qr.compute_thin_Q().as_ref()), store(qr.thin_R())),
-    })
+    let r = if complete { qr.R() } else { qr.thin_R() };
+    let rows = if complete { m } else { r.nrows() };
+    let r = Mat::from_fn(rows, n, |i, j| match i < r.nrows() {
+        true => times_pow2(*r.get(i, j), e),
+        false => 0.0,
+    });
+    let q = if complete {
+        qr.compute_Q()
+    } else {
+        qr.compute_thin_Q()
+    };
+    Ok((store(q.as_ref()), store(r.as_ref())))
 }
 
 /// The least-squares solution of `a @ x == b`, from [`lstsq`].

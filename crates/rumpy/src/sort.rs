@@ -4,6 +4,7 @@ use crate::element::Cast;
 use crate::index::row;
 use crate::walk::{lines, walk};
 use crate::{Array, AsView, Element, Error, Float, MAX_NDIM, Reduce, Result, View};
+use std::hint::black_box;
 
 /// Calls `run` with pointers to the first elements of every row along `axis`.
 ///
@@ -369,14 +370,12 @@ pub fn distinct_all<T: Reduce>(data: &[T]) -> (Vec<T>, Vec<usize>, Vec<usize>, V
     (values, indices, inverse, counts)
 }
 
-/// The value between `a` and `b`, NumPy's formula.
+/// The value between `a` and `b`, NumPy's formula. Like NumPy, it computes both sides, so that
+/// both raise their floating point errors: `-inf + inf` is invalid even where the other is used.
 #[inline(always)]
 pub fn lerp<F: Float>(a: F, b: F, difference: F, t: F, rest: F, upper: bool) -> F {
-    if upper {
-        b.subtract(difference.multiply(rest))
-    } else {
-        a.add(difference.multiply(t))
-    }
+    let (low, part) = black_box((a.add(difference.multiply(t)), difference.multiply(rest)));
+    if upper { b.subtract(part) } else { low }
 }
 
 /// The two positions around the quantile `q` of `n` sorted elements, and how far it is from the

@@ -146,7 +146,7 @@ def main():
         row = []
         for side in sides:
             a = rng.random((side, side))
-            a = a @ a.T + side * numpy.eye(side)
+            a = a @ a.T / side + numpy.eye(side)  # the determinant fits in float64
             row.append(best(f, numpy, a) / best(f, rumpy, a.view(rumpy.Array)))
         print(f"{label:34}" + "".join(f"{r:11.2f}{'x' if r >= 0.9 else '!'}" for r in row), flush=True)
 

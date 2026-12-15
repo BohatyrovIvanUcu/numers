@@ -58,6 +58,7 @@ pub use sort::{Side, Unique};
 /// Support for the Python bindings. Not covered by semantic versioning.
 #[doc(hidden)]
 pub mod raw {
+    pub use crate::decompose::slogdet_checked;
     pub use crate::element::RawBool;
     pub use crate::index::{compress, histogram, nonzero, take};
     pub use crate::linalg::{cross_raw, matmul_raw};

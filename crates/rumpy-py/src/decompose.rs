@@ -1,12 +1,16 @@
 //! `numpy.linalg.solve`, `inv`, `det` and the decompositions. NumPy computes them in float64
 //! and gives float32 back only if every input is float32; so do we.
+//!
+//! Errors go to NumPy, which explains them in its own words. So do matrices that are singular to
+//! working precision: faer and LAPACK round differently and may not agree whether they are
+//! singular at all.
 
-use std::ffi::CStr;
 use std::ptr::null_mut;
 
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
-use rumpy::{Array, Error};
+use pyo3::types::PyTuple;
+use rumpy::Array;
 
 use crate::array::Types;
 use crate::function::{Named, arguments};
@@ -41,8 +45,7 @@ fn result(x: &[&Operand]) -> Kind {
     }
 }
 
-/// Runs `f` with other Python threads free to run if it is a lot of work. Raises
-/// `LinAlgError` as NumPy does, or leaves the other errors to NumPy.
+/// Runs `f` with other Python threads free to run if it is a lot of work.
 unsafe fn run<R>(
     py: Python<'_>,
     n: usize,
@@ -51,29 +54,25 @@ unsafe fn run<R>(
 ) -> Output {
     let mut r = None;
     unsafe { watched(py, Kind::Bool, n.saturating_pow(3), || r = Some(f())) };
-    let message: &CStr = match r? {
-        Ok(r) => return give(r),
-        Err(Error::Singular) => c"Singular matrix",
-        Err(Error::NotPositiveDefinite) => c"Matrix is not positive definite",
-        Err(_) => return None,
-    };
-    match py
-        .import("numpy.linalg")
-        .and_then(|m| m.getattr("LinAlgError"))
-    {
-        Ok(e) => unsafe { ffi::PyErr_SetString(e.as_ptr(), message.as_ptr()) },
-        Err(e) => e.restore(py),
-    }
-    Some(null_mut())
+    give(r?.ok()?)
 }
 
-/// `None` if a value does not fit in float32: NumPy warns about that.
+/// `None` if a value overflowed, or does not fit in float32: NumPy may warn, and with the finite
+/// inputs we take, only close to overflow would it be needed.
 fn fit(kind: Kind, x: &[f64]) -> Option<()> {
-    (kind == Kind::F64 || x.iter().all(|&x| (x as f32).is_finite() || !x.is_finite())).then_some(())
+    let fits = |x: f64| x.is_finite() && (kind == Kind::F64 || (x as f32).is_finite());
+    x.iter().all(|&x| fits(x)).then_some(())
 }
 
-unsafe fn give(py: Python<'_>, t: &Types, x: Array<f64>, kind: Kind) -> *mut PyObject {
-    unsafe {
+/// New arrays of `kind`.
+unsafe fn give<const N: usize>(
+    py: Python<'_>,
+    t: &Types,
+    kind: Kind,
+    x: [Array<f64>; N],
+) -> Option<[*mut PyObject; N]> {
+    x.iter().try_for_each(|x| fit(kind, x.as_slice()))?;
+    Some(x.map(|x| unsafe {
         let new = new_array(py, t, kind.type_num(), x.shape(), 0);
         if new.is_null() {
             return new;
@@ -87,32 +86,43 @@ unsafe fn give(py: Python<'_>, t: &Types, x: Array<f64>, kind: Kind) -> *mut PyO
             _ => std::slice::from_raw_parts_mut(target::<f64>(new).0, x.len()).copy_from_slice(x),
         }
         new
-    }
+    }))
 }
 
-unsafe fn scalar(py: Python<'_>, x: f64, kind: Kind) -> *mut PyObject {
+/// One new array.
+unsafe fn one(py: Python<'_>, t: &Types, kind: Kind, x: Array<f64>) -> Output {
+    unsafe { give(py, t, kind, [x]).map(|[x]| x) }
+}
+
+unsafe fn scalar(py: Python<'_>, x: f64, kind: Kind) -> Output {
+    fit(kind, &[x])?;
     unsafe {
-        match kind {
+        Some(match kind {
             Kind::F32 => {
                 let mut x = x as f32;
                 new_scalar(py, kind.type_num(), (&raw mut x).cast())
             }
             _ => new_scalar(py, kind.type_num(), (&raw const x).cast_mut().cast()),
-        }
+        })
     }
 }
 
-/// `numpy.linalg._linalg.<name>(items)`, which steals the items.
-unsafe fn named_tuple(py: Python<'_>, name: &str, items: &[*mut PyObject]) -> *mut PyObject {
+/// A tuple of the items, or `numpy.linalg._linalg.<name>` of them. Steals the items.
+unsafe fn tuple(py: Python<'_>, name: Option<&str>, items: &[*mut PyObject]) -> *mut PyObject {
     unsafe {
         let items: Vec<_> = items
             .iter()
             .map(|&x| Bound::from_owned_ptr_or_err(py, x))
             .collect();
         let made = (|| {
-            let items = items.into_iter().collect::<PyResult<Vec<_>>>()?;
-            let class = py.import("numpy.linalg._linalg")?.getattr(name)?;
-            class.call1(pyo3::types::PyTuple::new(py, items)?)
+            let items = PyTuple::new(py, items.into_iter().collect::<PyResult<Vec<_>>>()?)?;
+            match name {
+                Some(name) => py
+                    .import("numpy.linalg._linalg")?
+                    .getattr(name)?
+                    .call1(items),
+                None => Ok(items.into_any()),
+            }
         })();
         match made {
             Ok(x) => x.into_ptr(),
@@ -133,6 +143,11 @@ unsafe fn matrix(t: &Types, a: *mut PyObject) -> Option<(Array<f64>, Kind)> {
     }
 }
 
+/// The longer side.
+fn side(a: &Array<f64>) -> usize {
+    a.shape()[0].max(a.shape()[1])
+}
+
 /// `numpy.linalg.solve(a, b)`
 pub unsafe fn solve(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
@@ -142,12 +157,9 @@ pub unsafe fn solve(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
         let (a, b) = (load(&mut a, &[2])?, load(&mut b, &[1, 2])?);
         run(
             py,
-            a.shape()[0],
+            side(&a),
             || rumpy::solve(&a, &b),
-            |x| {
-                fit(kind, x.as_slice())?;
-                Some(give(py, t, x, kind))
-            },
+            |x| one(py, t, kind, x),
         )
     }
 }
@@ -157,15 +169,7 @@ pub unsafe fn inv(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Nam
     unsafe {
         let [a] = arguments([c"a"], 1, args, named)?;
         let (a, kind) = matrix(t, a)?;
-        run(
-            py,
-            a.shape()[0],
-            || rumpy::inv(&a),
-            |x| {
-                fit(kind, x.as_slice())?;
-                Some(give(py, t, x, kind))
-            },
-        )
+        run(py, side(&a), || rumpy::inv(&a), |x| one(py, t, kind, x))
     }
 }
 
@@ -176,11 +180,13 @@ pub unsafe fn det(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Nam
         let (a, kind) = matrix(t, a)?;
         run(
             py,
-            a.shape()[0],
-            || rumpy::det(&a),
-            |x| {
-                // NumPy warns when it overflows.
-                (x.is_finite() && fit(kind, &[x]).is_some()).then(|| scalar(py, x, kind))
+            side(&a),
+            || rumpy::raw::slogdet_checked(&a),
+            |(sign, log, near)| {
+                // As NumPy computes it. NumPy warns when it overflows.
+                let x = sign * log.exp();
+                (!near && x.is_finite()).then_some(())?;
+                scalar(py, x, kind)
             },
         )
     }
@@ -193,14 +199,12 @@ pub unsafe fn slogdet(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
         let (a, kind) = matrix(t, a)?;
         run(
             py,
-            a.shape()[0],
-            || rumpy::slogdet(&a),
-            |(sign, log)| {
-                Some(named_tuple(
-                    py,
-                    "SlogdetResult",
-                    &[scalar(py, sign, kind), scalar(py, log, kind)],
-                ))
+            side(&a),
+            || rumpy::raw::slogdet_checked(&a),
+            |(sign, log, near)| {
+                (!near).then_some(())?;
+                let (sign, log) = (scalar(py, sign, kind)?, scalar(py, log, kind)?);
+                Some(tuple(py, Some("SlogdetResult"), &[sign, log]))
             },
         )
     }
@@ -212,13 +216,18 @@ pub unsafe fn cholesky(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
         let [a, upper] = arguments([c"a", c"upper"], 1, args, named)?;
         let upper = flag(upper)?;
         let (a, kind) = matrix(t, a)?;
+        let n = a.shape()[0];
         run(
             py,
-            a.shape()[0],
+            n,
             || rumpy::cholesky(&a, upper),
-            |x| {
-                fit(kind, x.as_slice())?;
-                Some(give(py, t, x, kind))
+            |l| {
+                // Pivots near zero: LAPACK may find one that is not positive.
+                let pivots = (0..n).map(|i| l.as_slice()[i * n + i].powi(2));
+                let (low, high) =
+                    pivots.fold((f64::INFINITY, 0.0f64), |(l, h), x| (l.min(x), h.max(x)));
+                (low > n as f64 * f64::EPSILON * high).then_some(())?;
+                one(py, t, kind, l)
             },
         )
     }
@@ -237,21 +246,14 @@ unsafe fn upper(x: *mut PyObject) -> Option<bool> {
 /// `numpy.linalg.eigh(a, UPLO='L')`
 pub unsafe fn eigh(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
-        let [a, side] = arguments([c"a", c"UPLO"], 2, args, named)?;
-        let side = upper(side)?;
+        let [a, side_] = arguments([c"a", c"UPLO"], 2, args, named)?;
+        let side_ = upper(side_)?;
         let (a, kind) = matrix(t, a)?;
         run(
             py,
-            a.shape()[0],
-            || rumpy::eigh(&a, side),
-            |(w, v)| {
-                fit(kind, v.as_slice())?;
-                Some(named_tuple(
-                    py,
-                    "EighResult",
-                    &[give(py, t, w, kind), give(py, t, v, kind)],
-                ))
-            },
+            side(&a),
+            || rumpy::eigh(&a, side_),
+            |(w, v)| Some(tuple(py, Some("EighResult"), &give(py, t, kind, [w, v])?)),
         )
     }
 }
@@ -259,14 +261,14 @@ pub unsafe fn eigh(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
 /// `numpy.linalg.eigvalsh(a, UPLO='L')`
 pub unsafe fn eigvalsh(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
-        let [a, side] = arguments([c"a", c"UPLO"], 2, args, named)?;
-        let side = upper(side)?;
+        let [a, side_] = arguments([c"a", c"UPLO"], 2, args, named)?;
+        let side_ = upper(side_)?;
         let (a, kind) = matrix(t, a)?;
         run(
             py,
-            a.shape()[0],
-            || rumpy::eigvalsh(&a, side),
-            |w| Some(give(py, t, w, kind)),
+            side(&a),
+            || rumpy::eigvalsh(&a, side_),
+            |w| one(py, t, kind, w),
         )
     }
 }
@@ -282,21 +284,19 @@ pub unsafe fn svd(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Nam
             return None;
         }
         let (a, kind) = matrix(t, a)?;
-        let n = a.shape()[0].max(a.shape()[1]);
         if !uv {
-            return run(py, n, || rumpy::svdvals(&a), |s| Some(give(py, t, s, kind)));
+            return run(py, side(&a), || rumpy::svdvals(&a), |s| one(py, t, kind, s));
         }
         run(
             py,
-            n,
+            side(&a),
             || rumpy::svd(&a, full),
             |(u, s, vh)| {
-                let parts = [
-                    give(py, t, u, kind),
-                    give(py, t, s, kind),
-                    give(py, t, vh, kind),
-                ];
-                Some(named_tuple(py, "SVDResult", &parts))
+                Some(tuple(
+                    py,
+                    Some("SVDResult"),
+                    &give(py, t, kind, [u, s, vh])?,
+                ))
             },
         )
     }
@@ -307,8 +307,7 @@ pub unsafe fn svdvals(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
     unsafe {
         let [a] = arguments([c"x"], 1, args, named)?;
         let (a, kind) = matrix(t, a)?;
-        let n = a.shape()[0].max(a.shape()[1]);
-        run(py, n, || rumpy::svdvals(&a), |s| Some(give(py, t, s, kind)))
+        run(py, side(&a), || rumpy::svdvals(&a), |s| one(py, t, kind, s))
     }
 }
 
@@ -322,21 +321,13 @@ pub unsafe fn qr(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Name
             _ => (false, is_text(mode, &[c"r"]).then_some(true)?),
         };
         let (a, kind) = matrix(t, a)?;
-        let n = a.shape()[0].max(a.shape()[1]);
         run(
             py,
-            n,
+            side(&a),
             || rumpy::qr(&a, complete),
-            |(q, r)| {
-                fit(kind, r.as_slice())?;
-                if only_r {
-                    return Some(give(py, t, r, kind));
-                }
-                Some(named_tuple(
-                    py,
-                    "QRResult",
-                    &[give(py, t, q, kind), give(py, t, r, kind)],
-                ))
+            |(q, r)| match only_r {
+                true => one(py, t, kind, r),
+                false => Some(tuple(py, Some("QRResult"), &give(py, t, kind, [q, r])?)),
             },
         )
     }
@@ -360,39 +351,16 @@ pub unsafe fn lstsq(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
         let (mut a, mut b) = (array(t, a)?, array(t, b)?);
         let kind = result(&[&a, &b]);
         let (a, b) = (load(&mut a, &[2])?, load(&mut b, &[1, 2])?);
-        let [m, n] = [a.shape()[0], a.shape()[1]];
-        let rcond = real(rcond, f64::EPSILON * m.max(n) as f64).filter(|&r| r >= 0.0)?;
+        let rcond = real(rcond, f64::EPSILON * side(&a) as f64).filter(|&r| r >= 0.0)?;
         run(
             py,
-            m.max(n),
+            side(&a),
             || rumpy::lstsq(&a, &b, Some(rcond)),
-            |fit_| {
-                fit(kind, fit_.x.as_slice())?;
-                let mut rank = i32::try_from(fit_.rank).ok()?;
+            |fit| {
+                let mut rank = i32::try_from(fit.rank).ok()?;
+                let [x, residuals, s] = give(py, t, kind, [fit.x, fit.residuals, fit.s])?;
                 let rank = new_scalar(py, Kind::I32.type_num(), (&raw mut rank).cast());
-                let parts = [
-                    give(py, t, fit_.x, kind),
-                    give(py, t, fit_.residuals, kind),
-                    rank,
-                    give(py, t, fit_.s, kind),
-                ];
-                let parts: Vec<_> = parts
-                    .iter()
-                    .map(|&x| Bound::from_owned_ptr_or_err(py, x))
-                    .collect();
-                Some(
-                    match parts
-                        .into_iter()
-                        .collect::<PyResult<Vec<_>>>()
-                        .and_then(|x| pyo3::types::PyTuple::new(py, x))
-                    {
-                        Ok(x) => x.into_ptr(),
-                        Err(e) => {
-                            e.restore(py);
-                            null_mut()
-                        }
-                    },
-                )
+                Some(tuple(py, None, &[x, residuals, rank, s]))
             },
         )
     }
@@ -401,22 +369,22 @@ pub unsafe fn lstsq(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
 /// `numpy.linalg.pinv(a, rcond=None, hermitian=False, *, rtol=<no value>)`
 pub unsafe fn pinv(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
-        let [a, rcond, hermitian, rtol] =
-            arguments([c"a", c"rcond", c"hermitian", c"rtol"], 3, args, named)?;
+        let names = [c"a", c"rcond", c"hermitian", c"rtol"];
+        let [a, rcond, hermitian, rtol] = arguments(names, 3, args, named)?;
         if flag(hermitian)? || !rtol.is_null() {
             return None;
         }
         let rcond = real(rcond, 1e-15)?;
         let (a, kind) = matrix(t, a)?;
-        let n = a.shape()[0].max(a.shape()[1]);
+        // NumPy casts the singular values to float32 on the way, which may overflow. None
+        // exceeds the length of the matrix as a vector.
+        let length = a.as_slice().iter().map(|x| x * x).sum::<f64>().sqrt();
+        fit(kind, &[length])?;
         run(
             py,
-            n,
+            side(&a),
             || rumpy::pinv(&a, rcond),
-            |x| {
-                fit(kind, x.as_slice())?;
-                Some(give(py, t, x, kind))
-            },
+            |x| one(py, t, kind, x),
         )
     }
 }
@@ -436,24 +404,23 @@ pub unsafe fn matrix_rank(
             return None;
         }
         let (a, kind) = matrix(t, a)?;
-        let side = a.shape()[0].max(a.shape()[1]);
+        let n = side(&a);
         run(
             py,
-            side,
+            n,
             || rumpy::svdvals(&a),
             |s| {
-                // In the type of the result, as NumPy compares.
+                // In the type of the result, as NumPy compares. It casts them first.
                 let s = s.as_slice();
+                fit(kind, s)?;
                 let mut rank = match kind {
                     Kind::F32 => {
                         let s: Vec<f32> = s.iter().map(|&x| x as f32).collect();
-                        let tol =
-                            s.iter().copied().fold(0.0, f32::max) * (side as f32 * f32::EPSILON);
+                        let tol = s.iter().copied().fold(0.0, f32::max) * (n as f32 * f32::EPSILON);
                         s.iter().filter(|&&x| x > tol).count()
                     }
                     _ => {
-                        let tol =
-                            s.iter().copied().fold(0.0, f64::max) * (side as f64 * f64::EPSILON);
+                        let tol = s.iter().copied().fold(0.0, f64::max) * (n as f64 * f64::EPSILON);
                         s.iter().filter(|&&x| x > tol).count()
                     }
                 } as i64;
