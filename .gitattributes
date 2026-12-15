@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.{png,jpg,jpeg,gif,webp,ico,pdf,woff,woff2} binary
+*.ipynb linguist-documentation
+docs/** linguist-documentation
