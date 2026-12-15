@@ -711,12 +711,24 @@ pub unsafe fn gradient(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
                     );
                 }
             });
-            if errors != 0 && (t.report)(c"gradient".as_ptr(), errors) < 0 {
+            // Rust lets LLVM work out the formulas of both edge orders and keep one, which raises
+            // flags that NumPy never would. With only finite numbers out there was nothing to warn
+            // about; otherwise NumPy computes it again, with its own warnings.
+            // ponytail: an overflow that still ends finite (x / inf) goes unreported.
+            let finite = || match out_kind {
+                Kind::F32 => std::slice::from_raw_parts(target::<f32>(new).0, total)
+                    .iter()
+                    .all(|x| x.is_finite()),
+                _ => std::slice::from_raw_parts(target::<f64>(new).0, total)
+                    .iter()
+                    .all(|x| x.is_finite()),
+            };
+            if errors != 0 && !finite() {
                 ffi::Py_DECREF(new);
                 for r in results {
                     ffi::Py_DECREF(r);
                 }
-                return Some(null_mut());
+                return None;
             }
             results.push(new);
         }

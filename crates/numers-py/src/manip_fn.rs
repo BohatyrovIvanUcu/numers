@@ -11,8 +11,8 @@ use numers::raw::{
 };
 use numers::{BitOrder, Element, IndexMode, MAX_NDIM, PadMode, broadcast_shapes};
 use numpy::npyffi::{
-    NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_OWNDATA, NPY_ARRAY_WRITEABLE, NPY_TYPES, PY_ARRAY_API,
-    PyArrayObject,
+    NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_OWNDATA, NPY_ARRAY_WRITEABLE,
+    NPY_TYPES, PY_ARRAY_API, PyArrayObject,
 };
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
@@ -170,6 +170,25 @@ enum OrderOpt {
     F,
     K,
     A,
+}
+
+/// Whether a copy in `order` is in Fortran order, as NumPy decides it. `cur` is [`memory_order`].
+fn fortran_out(order: OrderOpt, flags: c_int, cur: Option<c_int>) -> bool {
+    match order {
+        OrderOpt::C => false,
+        OrderOpt::F => true,
+        OrderOpt::A => flags & NPY_ARRAY_F_CONTIGUOUS != 0 && flags & NPY_ARRAY_C_CONTIGUOUS == 0,
+        OrderOpt::K => cur == Some(NPY_ARRAY_F_CONTIGUOUS),
+    }
+}
+
+/// Whether an array with `flags` already is in `order`, so that it need not be copied.
+fn in_order(order: OrderOpt, flags: c_int) -> bool {
+    match order {
+        OrderOpt::C => flags & NPY_ARRAY_C_CONTIGUOUS != 0,
+        OrderOpt::F => flags & NPY_ARRAY_F_CONTIGUOUS != 0,
+        OrderOpt::A | OrderOpt::K => true,
+    }
 }
 
 unsafe fn parse_order_full(obj: *mut PyObject, default: OrderOpt) -> Option<OrderOpt> {
@@ -1279,11 +1298,8 @@ unsafe fn copy_array_core(
         let es = a.elements(shape);
         let opt = parse_order_full(order_o, default_order)?;
         let cur = memory_order(shape, &[&es[..a.ndim]]);
-        let f_out = match opt {
-            OrderOpt::C => false,
-            OrderOpt::F => true,
-            OrderOpt::A | OrderOpt::K => cur == Some(1),
-        };
+        let flags = fields(t, a_o).map_or(0, |f| f.flags);
+        let f_out = fortran_out(opt, flags, cur);
         if opt == OrderOpt::K && cur.is_none() {
             // Non-contiguous multi-axis `'K'` preserves axis-permutation order in NumPy.
             return None;
@@ -3257,22 +3273,14 @@ unsafe fn astype_core(
         let shape = a.shape();
         let es = a.elements(shape);
         let cur = memory_order(shape, &[&es[..a.ndim]]);
-        let order_ok = match order {
-            OrderOpt::C => cur == Some(0),
-            OrderOpt::F => cur == Some(1),
-            OrderOpt::A | OrderOpt::K => true,
-        };
+        let order_ok = in_order(order, f.flags);
         if !copy_flag && a.kind == dst_kind && a.type_num == dst_type && order_ok {
             return Some(return_existing_or_view(py, t, x_o));
         }
         if order == OrderOpt::K && cur.is_none() {
             return None;
         }
-        let f_out = match order {
-            OrderOpt::C => false,
-            OrderOpt::F => true,
-            OrderOpt::A | OrderOpt::K => cur == Some(1),
-        };
+        let f_out = fortran_out(order, f.flags, cur);
         let npy_flags = if f_out { NPY_ARRAY_F_CONTIGUOUS } else { 0 };
         let new = new_array(py, t, dst_type, shape, npy_flags);
         if !new.is_null() && !shape.contains(&0) {
@@ -3404,11 +3412,7 @@ unsafe fn to_array_core(
             let shape = op.shape();
             let es = op.elements(shape);
             let cur = memory_order(shape, &[&es[..op.ndim]]);
-            let order_ok = match order {
-                OrderOpt::C => cur == Some(0),
-                OrderOpt::F => cur == Some(1),
-                OrderOpt::A | OrderOpt::K => true,
-            };
+            let order_ok = in_order(order, f.flags);
             if copy_opt != Some(true)
                 && op.kind == dst_kind
                 && op.type_num == dst_type
@@ -3423,11 +3427,7 @@ unsafe fn to_array_core(
             if order == OrderOpt::K && cur.is_none() && op.ndim == target_ndim {
                 return None;
             }
-            let f_out = match order {
-                OrderOpt::C => false,
-                OrderOpt::F => true,
-                OrderOpt::A | OrderOpt::K => cur == Some(1),
-            };
+            let f_out = fortran_out(order, f.flags, cur);
             return alloc_converted(py, t, &op, dst_kind, dst_type, f_out, target_ndim);
         }
         let mut arena = Arena::default();

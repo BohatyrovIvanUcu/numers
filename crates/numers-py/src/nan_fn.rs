@@ -129,7 +129,7 @@ unsafe fn nan_reduce(
         let reports = a.kind.is_float()
             && matches!(
                 what,
-                NanOp::Sum | NanOp::Prod | NanOp::Mean | NanOp::Var | NanOp::Std | NanOp::Ptp
+                NanOp::Sum | NanOp::Prod | NanOp::Mean | NanOp::Var | NanOp::Std
             );
         if reports {
             PY_UFUNC_API.PyUFunc_clearfperr(py);
@@ -149,8 +149,7 @@ unsafe fn nan_reduce(
                     }
                 };
             }
-            ptp_run!(U8 u8, I8 i8, U16 u16, I16 i16, U32 u32, I32 i32, U64 u64, I64 i64, F32 f32, F64 f64);
-            true
+            ptp_run!(U8 u8, I8 i8, U16 u16, I16 i16, U32 u32, I32 i32, U64 u64, I64 i64, F32 f32, F64 f64)
         } else {
             match a.kind {
                 Kind::F32 => run_nan_float::<f32>(
@@ -180,7 +179,7 @@ unsafe fn nan_reduce(
         } else {
             0
         };
-        let repeat = !ok || (errors != 0 && matches!(what, NanOp::Var | NanOp::Std | NanOp::Ptp));
+        let repeat = !ok || (errors != 0 && matches!(what, NanOp::Var | NanOp::Std));
         let failed = !repeat && errors != 0 && (t.report)(c"reduce".as_ptr(), errors) < 0;
         if kept > 0 {
             if repeat || failed {
@@ -202,7 +201,7 @@ unsafe fn run_ptp<T: Number + Reduce>(
     a: (*const T, &[isize]),
     out: (*mut T, &[isize]),
     results: usize,
-) {
+) -> bool {
     unsafe {
         let start_max = Extreme::Largest.start::<T>();
         let start_min = Extreme::Smallest.start::<T>();
@@ -212,10 +211,22 @@ unsafe fn run_ptp<T: Number + Reduce>(
         let mut mins = vec![start_min; results];
         raw::extreme(shape, a, out, Extreme::Largest);
         raw::extreme(shape, a, (mins.as_mut_ptr(), out.1), Extreme::Smallest);
+        // Max and min raise "invalid" for every NaN, where NumPy says nothing, so the flags are of
+        // no use. NumPy warns only when the subtraction overflows or is inf - inf: leave those to it.
+        let infinite = |x: T| !x.is_nan() && x.subtract(x).is_nan();
+        let mut clean = true;
         for (i, &lo) in mins.iter().enumerate() {
             let hi = *out.0.add(i);
-            out.0.add(i).write(hi.subtract(lo));
+            let range = hi.subtract(lo);
+            if !hi.is_nan()
+                && !lo.is_nan()
+                && (range.is_nan() || infinite(range) && !infinite(hi) && !infinite(lo))
+            {
+                clean = false;
+            }
+            out.0.add(i).write(range);
         }
+        clean
     }
 }
 
