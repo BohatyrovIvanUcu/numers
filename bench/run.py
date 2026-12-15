@@ -128,6 +128,28 @@ def main():
             print(f"{name:26}{numpy.dtype(dtype)!s:8}" + "".join(f"{r:11.2f}{'x' if r >= 0.9 else '!'}" for r in row), flush=True)
     print(f"\n{slow} of {total} are more than 10% slower than NumPy, marked with !")
 
+    sides = [4, 30, 300]
+    print(f"\n{'linalg, square matrices of side':34}" + "".join(f"{s:>12}" for s in sides))
+    linalg = {
+        "solve(a, b)": lambda np, a: np.linalg.solve(a, a[0]),
+        "inv(a)": lambda np, a: np.linalg.inv(a),
+        "det(a)": lambda np, a: np.linalg.det(a),
+        "cholesky(a @ a.T)": lambda np, a: np.linalg.cholesky(a),
+        "eigh(a)": lambda np, a: np.linalg.eigh(a),
+        "eigvalsh(a)": lambda np, a: np.linalg.eigvalsh(a),
+        "svd(a)": lambda np, a: np.linalg.svd(a),
+        "svd(a, compute_uv=False)": lambda np, a: np.linalg.svd(a, compute_uv=False),
+    }
+    for label, f in linalg.items():
+        if wanted and not any(w in label for w in wanted):
+            continue
+        row = []
+        for side in sides:
+            a = rng.random((side, side))
+            a = a @ a.T + side * numpy.eye(side)
+            row.append(best(f, numpy, a) / best(f, rumpy, a.view(rumpy.Array)))
+        print(f"{label:34}" + "".join(f"{r:11.2f}{'x' if r >= 0.9 else '!'}" for r in row), flush=True)
+
     print(f"\n{'not ported: cost of the detour':34}{'NumPy':>10}{'rumpy':>10}")
     detour = {
         "np.divmod(a, 2)": lambda np, a: np.divmod(a, 2),

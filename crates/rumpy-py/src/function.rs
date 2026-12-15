@@ -12,7 +12,7 @@ use crate::array::{Types, adopt_all, types};
 use crate::linalg::{Product, cross, outer, product, product_into, via_method};
 use crate::reduce::{norm, replace};
 use crate::select;
-use crate::{index, sort};
+use crate::{decompose, index, sort};
 
 /// Calls a NumPy function and turns the new arrays it returns into `Array`s.
 #[pyclass(frozen, dict, weakref, module = "rumpy")]
@@ -87,6 +87,19 @@ const PORTED: &[(&str, &str, Rust)] = &[
         named.is_empty().then(|| cross(py, t, args))?
     }),
     ("numpy.linalg", "norm", norm),
+    ("numpy.linalg", "solve", decompose::solve),
+    ("numpy.linalg", "inv", decompose::inv),
+    ("numpy.linalg", "det", decompose::det),
+    ("numpy.linalg", "slogdet", decompose::slogdet),
+    ("numpy.linalg", "cholesky", decompose::cholesky),
+    ("numpy.linalg", "eigh", decompose::eigh),
+    ("numpy.linalg", "eigvalsh", decompose::eigvalsh),
+    ("numpy.linalg", "svd", decompose::svd),
+    ("numpy.linalg", "svdvals", decompose::svdvals),
+    ("numpy.linalg", "qr", decompose::qr),
+    ("numpy.linalg", "lstsq", decompose::lstsq),
+    ("numpy.linalg", "pinv", decompose::pinv),
+    ("numpy.linalg", "matrix_rank", decompose::matrix_rank),
     ("numpy", "sort", sort::sorted),
     ("numpy", "argsort", sort::argsort),
     ("numpy", "partition", sort::partitioned),

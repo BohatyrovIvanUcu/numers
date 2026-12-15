@@ -2,7 +2,7 @@
 
 **Мета:** `numpy.linalg.solve inv det slogdet cholesky eigh eigvalsh svd qr lstsq` (і все, що на них стоїть: `pinv`, `matrix_rank`, `cond`, `tensorsolve` ...) рахує Rust через `faer`.
 
-**Як:** NumPy рахує все це внутрішніми ufunc-ами `numpy.linalg._umath_linalg` (`solve`, `inv`, `det`, `eigh_lo`, `svd_s` ...). Їх, як і `np.sqrt`, перехоплює `Array.__array_ufunc__`. Отже переносимо лише ядра: Python-частину NumPy (перевірки форм, типи, `LinAlgError`, `errstate`) не чіпаємо, і чужий код теж доходить до Rust.
+**Як:** як `norm`: записи в `PORTED`, тобто `rumpy.linalg.solve` тощо. Перехопити внутрішні ufunc-и `numpy.linalg._umath_linalg` не вийшло: `_makearray` викликає `asarray`, а той знімає підклас `Array`, тож до `__array_ufunc__` справа не доходить. Тому `numpy.linalg.solve` у чужому коді лишається на NumPy, як і `numpy.dot`.
 
 **Рішення:**
 - NumPy рахує все в float64 (`signature='d->d'`) і лише потім повертає float32. Ми так само: `faer` лише для `f64`.

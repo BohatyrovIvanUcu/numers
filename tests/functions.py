@@ -58,6 +58,7 @@ for _op, _ufunc in OPERATORS.items():
 REDUCTIONS = dict.fromkeys("sum prod max min mean var std any all argmax argmin".split(), NUMBERS)
 
 # Functions, and methods of the same name, that run in Rust for the common arguments.
+LINALG = "solve inv det slogdet cholesky eigh eigvalsh svd svdvals qr lstsq pinv matrix_rank".split()
 SORTING = ("sort argsort partition argpartition cumsum cumprod searchsorted median percentile quantile unique take nonzero "
            "flatnonzero count_nonzero bincount histogram").split()
 
@@ -78,7 +79,7 @@ def status():
               "eq ne lt le gt ge neg pos abs invert getitem setitem".split()}
     rust = {p.function for p in PORTED.values()}  # np.abs is np.absolute
     others = {*REDUCTIONS, *(f"ndarray.{n}" for n in REDUCTIONS), "amax", "amin", "where", "clip", "ndarray.clip",
-              "matmul", "dot", "inner", "vdot", "outer", "cross", "linalg.norm", "ndarray.dot", "ndarray.__matmul__",
+              "matmul", "dot", "inner", "vdot", "outer", "cross", "linalg.norm", *(f"linalg.{n}" for n in LINALG), "ndarray.dot", "ndarray.__matmul__",
               *SORTING, *(f"ndarray.{n}" for n in SORTING if hasattr(numpy.ndarray, n)), "ndarray.__getitem__", "ndarray.__setitem__"}
 
     def kind(name):

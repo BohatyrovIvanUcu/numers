@@ -25,12 +25,15 @@
 //! - `a.sort()`, `argsort`, `searchsorted`, `unique`, `median`, `quantile`, `cumsum` and their
 //!   `_axis` versions sort and search; `take`, `select` (a mask), `nonzero`, `histogram` and
 //!   [`bincount`] pick and count.
+//! - [`solve`], [`inv`], [`det`], [`cholesky`], [`qr`], [`svd`], [`eigh`], [`lstsq`], [`pinv`] and
+//!   the like solve and decompose matrices of `f64`, with [faer](https://docs.rs/faer).
 //! - The operators `+ - * / % & | ^ - !` and `+=` etc. take arrays and scalars. They panic if the
 //!   shapes do not fit. `/` is only for floats; convert integers with `a.cast::<f64>()`.
 //!   A number on the left needs its type: `1.0_f64 - &a`.
 
 mod array;
 mod create;
+mod decompose;
 mod element;
 mod index;
 mod linalg;
@@ -41,6 +44,10 @@ mod sort;
 mod walk;
 
 pub use array::{Array, AsView, Error, MAX_NDIM, Result, View};
+pub use decompose::{
+    Lstsq, cholesky, det, eigh, eigvalsh, inv, lstsq, matrix_rank, pinv, qr, slogdet, solve, svd,
+    svdvals,
+};
 pub use element::{Bits, Cast, Element, Float, Integer, Number, Reduce};
 pub use index::bincount;
 pub use linalg::{cross, matmul, outer, vdot};

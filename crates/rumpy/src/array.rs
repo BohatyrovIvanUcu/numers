@@ -29,6 +29,12 @@ pub enum Error {
     Empty,
     /// The data does not have as many elements as the shape needs.
     LengthMismatch { data: usize, shape: usize },
+    /// The matrix has no inverse.
+    Singular,
+    /// The matrix is not symmetric and positive definite.
+    NotPositiveDefinite,
+    /// The iterations of an eigenvalue or singular value decomposition did not converge.
+    NoConvergence,
 }
 
 impl fmt::Display for Error {
@@ -48,6 +54,9 @@ impl fmt::Display for Error {
             Error::LengthMismatch { data, shape } => {
                 write!(f, "{data} elements given, the shape needs {shape}")
             }
+            Error::Singular => write!(f, "singular matrix"),
+            Error::NotPositiveDefinite => write!(f, "the matrix is not positive definite"),
+            Error::NoConvergence => write!(f, "the decomposition did not converge"),
         }
     }
 }

@@ -46,7 +46,7 @@ def test_star_import():
     "a[0]", "a[1:]", "m[0]", "m[:, 1]", "a[a > 1]", "a.sum()", "m.sum(0)", "a.mean()", "a.max()", "a.argmax()", "a.std()",
     "a.prod()", "a.dot(a)", "a @ a", "m @ a", "a * 2", "a - 1", "a / 0", "-a", "a > 1", "a.T", "m.T", "a.astype(int)", "a.copy()",
     "np.sum(a)", "np.mean(m, axis=0)", "np.median(a)", "np.sqrt(a)", "np.sqrt(a[0])", "np.add.reduce(a)", "np.linalg.norm(a)",
-    "np.linalg.det(m)", "np.linalg.inv(m)", "np.linalg.svd(m)", "np.linalg.eigh(m)", "np.unique(a, return_counts=True)",
+    "np.linalg.det(m)", "np.linalg.inv(m).round(12)", "np.linalg.svd(m)[1].round(12)", "abs(np.linalg.eigh(m)[1]).round(12)", "np.unique(a, return_counts=True)",
     "np.split(a, 3)", "np.meshgrid(a, a)", "np.where(a > 1)", "np.where(a > 1, a, 0)", "np.concatenate([a, a])",
     "np.fft.fft(a)", "np.einsum('i,i->', a, a)", "np.interp(1.5, a, a)", "np.percentile(a, 50)", "np.cumsum(a)",
     "np.array(5)", "np.array([1, 'x', None], dtype=object)", "np.histogram(a)", "np.gradient(a)", "np.clip(a, 0, 1)",

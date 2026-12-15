@@ -72,7 +72,7 @@ pub fn position(i: i64, len: usize) -> Option<usize> {
     usize::try_from(i).ok().filter(|&i| i < len)
 }
 
-unsafe fn is_text(x: *mut PyObject, options: &[&CStr]) -> bool {
+pub unsafe fn is_text(x: *mut PyObject, options: &[&CStr]) -> bool {
     unsafe {
         ffi::PyUnicode_CheckExact(x) != 0
             && options
