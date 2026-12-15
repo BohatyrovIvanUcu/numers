@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 678" width="820" height="678" role="img" aria-label="Speedup of numers over NumPy at 1,000,000 elements" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title>Speedup of numers over NumPy at 1,000,000 elements</title>
+<text x="24" y="32" font-size="18" font-weight="600" fill="#e6edf3">Speedup over NumPy, 1,000,000 float64 elements</text>
+<text x="24" y="54" font-size="13" fill="#9198a1">Median of repeated runs. 11 of 20 faster, 9 slower.</text>
+<text x="524.9" y="88" font-size="12" text-anchor="end" fill="#9198a1">← numers slower</text>
+<text x="540.9" y="88" font-size="12" fill="#9198a1">numers faster →</text>
+<line x1="230.0" x2="230.0" y1="96" y2="620" stroke="#3d444d" stroke-dasharray="2 4"/>
+<text x="230.0" y="638" font-size="12" text-anchor="middle" fill="#9198a1">1/16×</text>
+<line x1="305.7" x2="305.7" y1="96" y2="620" stroke="#3d444d" stroke-dasharray="2 4"/>
+<text x="305.7" y="638" font-size="12" text-anchor="middle" fill="#9198a1">1/8×</text>
+<line x1="381.4" x2="381.4" y1="96" y2="620" stroke="#3d444d" stroke-dasharray="2 4"/>
+<text x="381.4" y="638" font-size="12" text-anchor="middle" fill="#9198a1">1/4×</text>
+<line x1="457.1" x2="457.1" y1="96" y2="620" stroke="#3d444d" stroke-dasharray="2 4"/>
+<text x="457.1" y="638" font-size="12" text-anchor="middle" fill="#9198a1">1/2×</text>
+<line x1="608.6" x2="608.6" y1="96" y2="620" stroke="#3d444d" stroke-dasharray="2 4"/>
+<text x="608.6" y="638" font-size="12" text-anchor="middle" fill="#9198a1">2×</text>
+<line x1="684.3" x2="684.3" y1="96" y2="620" stroke="#3d444d" stroke-dasharray="2 4"/>
+<text x="684.3" y="638" font-size="12" text-anchor="middle" fill="#9198a1">4×</text>
+<line x1="760.0" x2="760.0" y1="96" y2="620" stroke="#3d444d" stroke-dasharray="2 4"/>
+<text x="760.0" y="638" font-size="12" text-anchor="middle" fill="#9198a1">8×</text>
+<text x="532.9" y="638" font-size="12" text-anchor="middle" fill="#9198a1">1×</text>
+<text x="216" y="117.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">a[a &gt; 0.5]</text>
+<path d="M532.9 104.0 H717.3 Q721.3 104.0 721.3 108.0 V118.0 Q721.3 122.0 717.3 122.0 H532.9 Z" fill="#338ced"><title>a[a &gt; 0.5]: 5.6×</title></path>
+<text x="727.3" y="117.0" font-size="12" fill="#e6edf3">5.6×</text>
+<text x="216" y="143.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">np.cumsum(a)</text>
+<path d="M532.9 130.0 H689.8 Q693.8 130.0 693.8 134.0 V144.0 Q693.8 148.0 689.8 148.0 H532.9 Z" fill="#338ced"><title>np.cumsum(a): 4.4×</title></path>
+<text x="699.8" y="143.0" font-size="12" fill="#e6edf3">4.4×</text>
+<text x="216" y="169.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">np.where(a &gt; b, a, b)</text>
+<path d="M532.9 156.0 H670.6 Q674.6 156.0 674.6 160.0 V170.0 Q674.6 174.0 670.6 174.0 H532.9 Z" fill="#338ced"><title>np.where(a &gt; b, a, b): 3.7×</title></path>
+<text x="680.6" y="169.0" font-size="12" fill="#e6edf3">3.7×</text>
+<text x="216" y="195.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">np.median(a)</text>
+<path d="M532.9 182.0 H665.7 Q669.7 182.0 669.7 186.0 V196.0 Q669.7 200.0 665.7 200.0 H532.9 Z" fill="#338ced"><title>np.median(a): 3.5×</title></path>
+<text x="675.7" y="195.0" font-size="12" fill="#e6edf3">3.5×</text>
+<text x="216" y="221.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">a.std()</text>
+<path d="M532.9 208.0 H622.0 Q626.0 208.0 626.0 212.0 V222.0 Q626.0 226.0 622.0 226.0 H532.9 Z" fill="#338ced"><title>a.std(): 2.3×</title></path>
+<text x="632.0" y="221.0" font-size="12" fill="#e6edf3">2.3×</text>
+<text x="216" y="247.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">np.histogram(a, 50)</text>
+<path d="M532.9 234.0 H564.8 Q568.8 234.0 568.8 238.0 V248.0 Q568.8 252.0 564.8 252.0 H532.9 Z" fill="#338ced"><title>np.histogram(a, 50): 1.39×</title></path>
+<text x="574.8" y="247.0" font-size="12" fill="#e6edf3">1.39×</text>
+<text x="216" y="273.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">a * b</text>
+<path d="M532.9 260.0 H544.5 Q548.5 260.0 548.5 264.0 V274.0 Q548.5 278.0 544.5 278.0 H532.9 Z" fill="#338ced"><title>a * b: 1.15×</title></path>
+<text x="554.5" y="273.0" font-size="12" fill="#e6edf3">1.15×</text>
+<text x="216" y="299.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">a + b</text>
+<path d="M532.9 286.0 H542.7 Q546.7 286.0 546.7 290.0 V300.0 Q546.7 304.0 542.7 304.0 H532.9 Z" fill="#338ced"><title>a + b: 1.14×</title></path>
+<text x="552.7" y="299.0" font-size="12" fill="#e6edf3">1.14×</text>
+<text x="216" y="325.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">a.mean()</text>
+<path d="M532.9 312.0 H536.5 Q540.5 312.0 540.5 316.0 V326.0 Q540.5 330.0 536.5 330.0 H532.9 Z" fill="#338ced"><title>a.mean(): 1.07×</title></path>
+<text x="546.5" y="325.0" font-size="12" fill="#e6edf3">1.07×</text>
+<text x="216" y="351.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">np.sin(a)</text>
+<path d="M532.9 338.0 H532.9 Q536.4 338.0 536.4 341.6 V352.4 Q536.4 356.0 532.9 356.0 H532.9 Z" fill="#338ced"><title>np.sin(a): 1.03×</title></path>
+<text x="542.4" y="351.0" font-size="12" fill="#e6edf3">1.03×</text>
+<text x="216" y="377.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">a.sum()</text>
+<path d="M532.9 364.0 H532.9 Q535.5 364.0 535.5 366.6 V379.4 Q535.5 382.0 532.9 382.0 H532.9 Z" fill="#338ced"><title>a.sum(): 1.02×</title></path>
+<text x="541.5" y="377.0" font-size="12" fill="#e6edf3">1.02×</text>
+<text x="216" y="403.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">np.sqrt(a)</text>
+<path d="M532.9 390.0 H532.9 Q532.3 390.0 532.3 390.5 V407.5 Q532.3 408.0 532.9 408.0 H532.9 Z" fill="#eb6263"><title>np.sqrt(a): 0.99×</title></path>
+<text x="526.3" y="403.0" font-size="12" text-anchor="end" fill="#e6edf3">0.99×</text>
+<text x="216" y="429.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">a &gt; 0.5</text>
+<path d="M532.9 416.0 H532.9 Q531.6 416.0 531.6 417.2 V432.8 Q531.6 434.0 532.9 434.0 H532.9 Z" fill="#eb6263"><title>a &gt; 0.5: 0.99×</title></path>
+<text x="525.6" y="429.0" font-size="12" text-anchor="end" fill="#e6edf3">0.99×</text>
+<text x="216" y="455.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">a.max()</text>
+<path d="M532.9 442.0 H510.9 Q506.9 442.0 506.9 446.0 V456.0 Q506.9 460.0 510.9 460.0 H532.9 Z" fill="#eb6263"><title>a.max(): 0.79×</title></path>
+<text x="500.9" y="455.0" font-size="12" text-anchor="end" fill="#e6edf3">0.79×</text>
+<text x="216" y="481.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">a.argmax()</text>
+<path d="M532.9 468.0 H503.9 Q499.9 468.0 499.9 472.0 V482.0 Q499.9 486.0 503.9 486.0 H532.9 Z" fill="#eb6263"><title>a.argmax(): 0.74×</title></path>
+<text x="493.9" y="481.0" font-size="12" text-anchor="end" fill="#e6edf3">0.74×</text>
+<text x="216" y="507.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">np.unique(a)</text>
+<path d="M532.9 494.0 H444.4 Q440.4 494.0 440.4 498.0 V508.0 Q440.4 512.0 444.4 512.0 H532.9 Z" fill="#eb6263"><title>np.unique(a): 0.43×</title></path>
+<text x="434.4" y="507.0" font-size="12" text-anchor="end" fill="#e6edf3">0.43×</text>
+<text x="216" y="533.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">np.sort(a)</text>
+<path d="M532.9 520.0 H432.1 Q428.1 520.0 428.1 524.0 V534.0 Q428.1 538.0 432.1 538.0 H532.9 Z" fill="#eb6263"><title>np.sort(a): 0.38×</title></path>
+<text x="422.1" y="533.0" font-size="12" text-anchor="end" fill="#e6edf3">0.38×</text>
+<text x="216" y="559.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">np.log(a)</text>
+<path d="M532.9 546.0 H427.4 Q423.4 546.0 423.4 550.0 V560.0 Q423.4 564.0 427.4 564.0 H532.9 Z" fill="#eb6263"><title>np.log(a): 0.37×</title></path>
+<text x="417.4" y="559.0" font-size="12" text-anchor="end" fill="#e6edf3">0.37×</text>
+<text x="216" y="585.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">np.exp(a)</text>
+<path d="M532.9 572.0 H415.7 Q411.7 572.0 411.7 576.0 V586.0 Q411.7 590.0 415.7 590.0 H532.9 Z" fill="#eb6263"><title>np.exp(a): 0.33×</title></path>
+<text x="405.7" y="585.0" font-size="12" text-anchor="end" fill="#e6edf3">0.33×</text>
+<text x="216" y="611.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">np.tanh(a)</text>
+<path d="M532.9 598.0 H298.0 Q294.0 598.0 294.0 602.0 V612.0 Q294.0 616.0 298.0 616.0 H532.9 Z" fill="#eb6263"><title>np.tanh(a): 0.11×</title></path>
+<text x="288.0" y="611.0" font-size="12" text-anchor="end" fill="#e6edf3">0.11×</text>
+<line x1="532.9" x2="532.9" y1="96" y2="620" stroke="#656c76" stroke-width="1.5"/>
+<text x="24" y="664" font-size="11" fill="#9198a1">Intel(R) Xeon(R) Processor @ 2.10GHz, 4 threads (numers uses 1) · Python 3.13.18 · NumPy 2.5.5 · numers 0.1.0 (c25d153) · 2026-12-15</text>
+</svg>

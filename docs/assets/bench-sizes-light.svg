@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 460" width="820" height="460" role="img" aria-label="Speedup of numers over NumPy by array size" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title>Speedup of numers over NumPy by array size</title>
+<text x="24" y="32" font-size="18" font-weight="600" fill="#1f2328">Speedup over NumPy by array size</text>
+<text x="24" y="54" font-size="13" fill="#59636e">float64, median of repeated runs. Above 1× numers is faster, below it slower.</text>
+<line x1="70" x2="640" y1="370.0" y2="370.0" stroke="#d1d9e0" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="60" y="374.0" font-size="12" text-anchor="end" fill="#59636e">1/4×</text>
+<line x1="70" x2="640" y1="329.1" y2="329.1" stroke="#d1d9e0" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="60" y="333.1" font-size="12" text-anchor="end" fill="#59636e">1/2×</text>
+<line x1="70" x2="640" y1="288.3" y2="288.3" stroke="#818b98" stroke-width="1"/>
+<text x="60" y="292.3" font-size="12" text-anchor="end" fill="#59636e">1×</text>
+<line x1="70" x2="640" y1="247.4" y2="247.4" stroke="#d1d9e0" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="60" y="251.4" font-size="12" text-anchor="end" fill="#59636e">2×</text>
+<line x1="70" x2="640" y1="206.6" y2="206.6" stroke="#d1d9e0" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="60" y="210.6" font-size="12" text-anchor="end" fill="#59636e">4×</text>
+<line x1="70" x2="640" y1="165.7" y2="165.7" stroke="#d1d9e0" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="60" y="169.7" font-size="12" text-anchor="end" fill="#59636e">8×</text>
+<line x1="70" x2="640" y1="124.9" y2="124.9" stroke="#d1d9e0" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="60" y="128.9" font-size="12" text-anchor="end" fill="#59636e">16×</text>
+<line x1="70" x2="640" y1="84.0" y2="84.0" stroke="#d1d9e0" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="60" y="88.0" font-size="12" text-anchor="end" fill="#59636e">32×</text>
+<text x="70.0" y="392" font-size="12" text-anchor="middle" fill="#59636e">100</text>
+<text x="184.0" y="392" font-size="12" text-anchor="middle" fill="#59636e">1k</text>
+<text x="298.0" y="392" font-size="12" text-anchor="middle" fill="#59636e">10k</text>
+<text x="412.0" y="392" font-size="12" text-anchor="middle" fill="#59636e">100k</text>
+<text x="526.0" y="392" font-size="12" text-anchor="middle" fill="#59636e">1M</text>
+<text x="640.0" y="392" font-size="12" text-anchor="middle" fill="#59636e">10M</text>
+<text x="355.0" y="414" font-size="12" text-anchor="middle" fill="#59636e">elements in the array</text>
+<path d="M70.0 215.9 L184.0 210.0 L298.0 202.6 L412.0 202.3 L526.0 201.4 L640.0 261.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="70.0" cy="215.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>np.cumsum(a), 100 elements: 3.4×</title></circle>
+<circle cx="184.0" cy="210.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>np.cumsum(a), 1,000 elements: 3.8×</title></circle>
+<circle cx="298.0" cy="202.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>np.cumsum(a), 10,000 elements: 4.3×</title></circle>
+<circle cx="412.0" cy="202.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>np.cumsum(a), 100,000 elements: 4.3×</title></circle>
+<circle cx="526.0" cy="201.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>np.cumsum(a), 1,000,000 elements: 4.4×</title></circle>
+<circle cx="640.0" cy="261.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>np.cumsum(a), 10,000,000 elements: 1.58×</title></circle>
+<path d="M70.0 105.2 L184.0 147.0 L298.0 222.8 L412.0 242.5 L526.0 238.0 L640.0 241.6" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="70.0" cy="105.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>a.std(), 100 elements: 22×</title></circle>
+<circle cx="184.0" cy="147.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>a.std(), 1,000 elements: 11×</title></circle>
+<circle cx="298.0" cy="222.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>a.std(), 10,000 elements: 3.0×</title></circle>
+<circle cx="412.0" cy="242.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>a.std(), 100,000 elements: 2.2×</title></circle>
+<circle cx="526.0" cy="238.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>a.std(), 1,000,000 elements: 2.3×</title></circle>
+<circle cx="640.0" cy="241.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>a.std(), 10,000,000 elements: 2.2×</title></circle>
+<path d="M70.0 275.5 L184.0 272.0 L298.0 256.1 L412.0 278.2 L526.0 280.8 L640.0 285.1" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="70.0" cy="275.5" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>a + b, 100 elements: 1.24×</title></circle>
+<circle cx="184.0" cy="272.0" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>a + b, 1,000 elements: 1.32×</title></circle>
+<circle cx="298.0" cy="256.1" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>a + b, 10,000 elements: 1.73×</title></circle>
+<circle cx="412.0" cy="278.2" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>a + b, 100,000 elements: 1.19×</title></circle>
+<circle cx="526.0" cy="280.8" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>a + b, 1,000,000 elements: 1.14×</title></circle>
+<circle cx="640.0" cy="285.1" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>a + b, 10,000,000 elements: 1.05×</title></circle>
+<path d="M70.0 287.2 L184.0 314.9 L298.0 333.8 L412.0 344.7 L526.0 344.8 L640.0 345.0" fill="none" stroke="#f2a600" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="70.0" cy="287.2" r="4" fill="#f2a600" stroke="#ffffff" stroke-width="2"><title>np.sort(a), 100 elements: 1.02×</title></circle>
+<circle cx="184.0" cy="314.9" r="4" fill="#f2a600" stroke="#ffffff" stroke-width="2"><title>np.sort(a), 1,000 elements: 0.64×</title></circle>
+<circle cx="298.0" cy="333.8" r="4" fill="#f2a600" stroke="#ffffff" stroke-width="2"><title>np.sort(a), 10,000 elements: 0.46×</title></circle>
+<circle cx="412.0" cy="344.7" r="4" fill="#f2a600" stroke="#ffffff" stroke-width="2"><title>np.sort(a), 100,000 elements: 0.38×</title></circle>
+<circle cx="526.0" cy="344.8" r="4" fill="#f2a600" stroke="#ffffff" stroke-width="2"><title>np.sort(a), 1,000,000 elements: 0.38×</title></circle>
+<circle cx="640.0" cy="345.0" r="4" fill="#f2a600" stroke="#ffffff" stroke-width="2"><title>np.sort(a), 10,000,000 elements: 0.38×</title></circle>
+<rect x="654" y="228.6" width="10" height="10" rx="2" fill="#f47230"/>
+<text x="670" y="237.6" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#1f2328">a.std()</text>
+<text x="670" y="253.6" font-size="12" fill="#59636e">2.2× at 10M</text>
+<rect x="654" y="262.6" width="10" height="10" rx="2" fill="#257de0"/>
+<text x="670" y="271.6" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#1f2328">np.cumsum(a)</text>
+<text x="670" y="287.6" font-size="12" fill="#59636e">1.58× at 10M</text>
+<rect x="654" y="296.6" width="10" height="10" rx="2" fill="#00b894"/>
+<text x="670" y="305.6" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#1f2328">a + b</text>
+<text x="670" y="321.6" font-size="12" fill="#59636e">1.05× at 10M</text>
+<rect x="654" y="332.0" width="10" height="10" rx="2" fill="#f2a600"/>
+<text x="670" y="341.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#1f2328">np.sort(a)</text>
+<text x="670" y="357.0" font-size="12" fill="#59636e">0.38× at 10M</text>
+<text x="24" y="446" font-size="11" fill="#59636e">Intel(R) Xeon(R) Processor @ 2.10GHz, 4 threads (numers uses 1) · Python 3.13.18 · NumPy 2.5.5 · numers 0.1.0 (c25d153) · 2026-12-15</text>
+</svg>

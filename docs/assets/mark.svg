@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 142 140" width="142" height="140" role="img" aria-label="numers">
+  <title>numers</title>
+  <path d="M28 14 H14 V116 H28" fill="none" stroke="#B7410E" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M114 14 H128 V116 H114" fill="none" stroke="#B7410E" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+  <rect x="26" y="20" width="26" height="26" rx="6" fill="#F6B26B"/>
+  <rect x="58" y="20" width="26" height="26" rx="6" fill="#EE8A3C"/>
+  <rect x="90" y="20" width="26" height="26" rx="6" fill="#D9622B"/>
+  <rect x="26" y="52" width="26" height="26" rx="6" fill="#EE8A3C"/>
+  <rect x="58" y="52" width="26" height="26" rx="6" fill="#D9622B"/>
+  <rect x="90" y="52" width="26" height="26" rx="6" fill="#B7410E"/>
+  <rect x="26" y="84" width="26" height="26" rx="6" fill="#D9622B"/>
+  <rect x="58" y="84" width="26" height="26" rx="6" fill="#B7410E"/>
+  <rect x="90" y="84" width="26" height="26" rx="6" fill="#8A2E0A"/>
+</svg>
