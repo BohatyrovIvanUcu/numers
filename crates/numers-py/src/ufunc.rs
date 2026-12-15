@@ -329,9 +329,9 @@ pub unsafe fn call(
         let last = operands.len() - 1;
         let (shape, ndim) = broadcast_shape(operands[0].shape(), operands[last].shape()).ok()?;
         let shape = &shape[..ndim];
-        let target = match out {
+        let (target, overlaps) = match out {
             Some(out) => existing(t, out, out_num, shape, operands, loop_kind)?,
-            None => null_mut(),
+            None => (null_mut(), false),
         };
         let order = if target.is_null() {
             let mut strides = [[0; MAX_NDIM]; 2];
@@ -351,8 +351,9 @@ pub unsafe fn call(
             return None;
         }
 
-        if !target.is_null() && op.may_repeat() {
-            // `out` may be an input too, which NumPy needs unchanged if it has to take over.
+        if !target.is_null() && (op.may_repeat() || overlaps) {
+            // `out` may be an input too, which NumPy needs unchanged if it has to take over, and
+            // one that overlaps an input in another way is written after reading all of it.
             let new = call(py, t, op, args, None)?;
             let done =
                 !new.is_null() && PY_ARRAY_API.PyArray_CopyInto(py, target.cast(), new.cast()) == 0;
@@ -465,7 +466,8 @@ unsafe fn plain_power(b: &Operand, shape: &[usize]) -> bool {
     !shape.iter().zip(strides).any(|(&n, s)| n > 1 && s == 0)
 }
 
-/// Checks that the result can be written straight into `out`.
+/// Checks that the result can go into `out`, and whether `out` overlaps an input other than as
+/// the same elements; then it has to be written after the inputs are read, as NumPy copies them.
 unsafe fn existing(
     t: &Types,
     out: *mut PyObject,
@@ -473,7 +475,7 @@ unsafe fn existing(
     shape: &[usize],
     operands: &[Operand],
     loop_kind: Kind,
-) -> Option<*mut PyObject> {
+) -> Option<(*mut PyObject, bool)> {
     unsafe {
         let f = fields(t, out)?;
         let x = Operand::from_array(f)?;
@@ -486,17 +488,15 @@ unsafe fn existing(
             return None;
         }
         let (lo, hi) = x.extent();
-        for a in operands.iter().filter(|a| a.kind == loop_kind) {
+        let overlaps = operands.iter().filter(|a| a.kind == loop_kind).any(|a| {
             let (from, to) = a.extent();
             let same = a.data() == x.data()
                 && a.kind.size() == x.kind.size()
                 && a.shape() == shape
                 && a.strides == x.strides;
-            if !same && from < hi && lo < to {
-                return None; // NumPy makes a copy first
-            }
-        }
-        Some(out)
+            !same && from < hi && lo < to
+        });
+        Some((out, overlaps))
     }
 }
 /// Set for arrays such as those of `numpy.broadcast_to`.
