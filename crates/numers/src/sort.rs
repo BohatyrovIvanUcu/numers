@@ -278,7 +278,7 @@ pub unsafe fn accumulate<A: Copy + Cast<R>, R: Copy>(
     axis: usize,
     a: (*const A, &[isize]),
     out: (*mut R, &[isize]),
-    op: impl Fn(R, R) -> R,
+    op: impl Fn(R, R) -> R + Sync,
 ) {
     let (n, sa, so) = (shape[axis], a.1[axis], out.1[axis]);
     if n == 0 {

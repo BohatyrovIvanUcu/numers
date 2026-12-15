@@ -82,6 +82,11 @@ uv add numers
 Wheels are built for Linux (x86_64, aarch64), Windows (x64) and macOS (Intel, Apple silicon). Elsewhere
 pip builds from source, which needs Rust 1.89+. For Rust: `cargo add numers`.
 
+One build runs on every processor of its platform: the loops are compiled for AVX-512, AVX2 and
+plain x86-64, and the best one is picked when numers starts. Arrays from 128K elements are split
+between threads, one per logical processor; `NUMERS_NUM_THREADS=1` turns that off. Either way
+the results are the same, to the bit.
+
 ## Rust
 
 The crate `numers` is the same library without Python or NumPy:
@@ -97,8 +102,8 @@ assert_eq!(c.as_slice(), &[12.0, 24.0, 36.0, 18.0, 30.0, 42.0]);
 
 ## Status
 
-Early alpha. Next up is speed where numers is still behind: faster `tanh`, `power`, `sin` and the
-other transcendental functions, threads above a size threshold, and a radix sort.
+Early alpha. Next up is speed where numers is still behind: faster `power`, `sin` and the
+other transcendental functions, threads for matrix products and more reductions, and a radix sort.
 
 ## License
 

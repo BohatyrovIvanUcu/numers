@@ -12,5 +12,6 @@ categories = ["science", "mathematics"]
 
 [dependencies]
 matrixmultiply = "0.3"
+rayon = "1.12"
 # Without rayon: one thread, like the rest of the library until stage 4.
 faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }

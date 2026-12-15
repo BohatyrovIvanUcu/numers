@@ -8,10 +8,15 @@ use crate::{Array, Bits, Element, Error, MAX_NDIM, Number, Result, View};
 ///
 /// With 8 lanes this is NumPy's pairwise sum, to the bit: the rounding error grows with log(n). One
 /// lane goes strictly from left to right.
+///
+/// The two halves of long rows are summed on two threads: the same sums, so the same bits.
+///
+/// # Safety
+/// `get` and `op` may be called from several threads at once.
 macro_rules! pairwise {
     ($(#[$attr:meta])* $name:ident) => {
         $(#[$attr])*
-        fn $name<const L: usize, R: Copy>(
+        unsafe fn $name<const L: usize, R: Copy>(
             from: usize,
             n: usize,
             get: &impl Fn(usize) -> R,
@@ -21,10 +26,20 @@ macro_rules! pairwise {
                 return block::<L, R>(from, n, get, op);
             }
             let half = n / 2 - n / 2 % L;
-            op(
-                $name::<L, R>(from, half, get, op),
-                $name::<L, R>(from + half, n - half, get, op),
-            )
+            let (a, b) = unsafe {
+                if n >= 1 << 18 {
+                    crate::par::join(
+                        || $name::<L, R>(from, half, get, op),
+                        || $name::<L, R>(from + half, n - half, get, op),
+                    )
+                } else {
+                    (
+                        $name::<L, R>(from, half, get, op),
+                        $name::<L, R>(from + half, n - half, get, op),
+                    )
+                }
+            };
+            op(a, b)
         }
     };
 }
@@ -70,8 +85,12 @@ fn block<const L: usize, R: Copy>(
 }
 
 /// [`pairwise`] from the start, compiled for [`crate::walk::level`].
+///
+/// # Safety
+/// `get` and `op` may be called from several threads at once: they may only read memory that
+/// nothing writes meanwhile.
 #[inline(always)]
-fn combine<const L: usize, R: Copy>(
+unsafe fn combine<const L: usize, R: Copy>(
     n: usize,
     get: impl Fn(usize) -> R,
     op: &impl Fn(R, R) -> R,
@@ -84,7 +103,7 @@ fn combine<const L: usize, R: Copy>(
         Level::Avx2 => return unsafe { pairwise_avx2::<L, R>(0, n, &get, op) },
         Level::Generic => {}
     }
-    pairwise::<L, R>(0, n, &get, op)
+    unsafe { pairwise::<L, R>(0, n, &get, op) }
 }
 
 /// `out = op(out, load(a, b))` for every element of `shape`. Strides count elements; those of `out`
@@ -248,10 +267,13 @@ unsafe fn extreme_of<T: Reduce>(
         let get = |i: usize| get(from + i);
         macro_rules! row {
             ($op:expr) => {
-                if T::FLOAT {
-                    combine::<16, T>(len, get, &$op)
-                } else {
-                    combine::<1, T>(len, get, &$op)
+                // SAFETY: `get` reads the array, which nothing writes.
+                unsafe {
+                    if T::FLOAT {
+                        combine::<16, T>(len, get, &$op)
+                    } else {
+                        combine::<1, T>(len, get, &$op)
+                    }
                 }
             };
         }
@@ -261,7 +283,8 @@ unsafe fn extreme_of<T: Reduce>(
         };
         if T::FLOAT {
             let nan = |i: usize| T::mask(get(i) != get(i));
-            if combine::<1, _>(len, nan, &T::Mask::bitwise_or).truthy() {
+            // SAFETY: as above.
+            if unsafe { combine::<1, _>(len, nan, &T::Mask::bitwise_or) }.truthy() {
                 let i = (0..len).position(|i| nan(i).truthy()).unwrap_or(0);
                 return (get(i), from + i);
             }

@@ -39,6 +39,7 @@ mod index;
 mod linalg;
 mod math;
 mod ops;
+mod par;
 mod reduce;
 mod shape;
 mod sort;

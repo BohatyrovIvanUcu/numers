@@ -271,7 +271,7 @@ impl<T, A: AsView<T>> AsView<T> for &A {
 
 impl<T: Copy> View<'_, T> {
     /// A new array with `f` applied to every element.
-    pub fn map<U>(&self, f: impl Fn(T) -> U) -> Array<U> {
+    pub fn map<U>(&self, f: impl Fn(T) -> U + Sync) -> Array<U> {
         let strides = self.layout.strides();
         // SAFETY: `a` comes from a valid view, `out` is fresh memory of the same shape.
         unsafe {
@@ -306,7 +306,7 @@ impl<T: Copy> Array<T> {
     /// assert_eq!(a.map(|x| x * x + 1).as_slice(), &[2, 5, 10]);
     /// # Ok::<(), numers::Error>(())
     /// ```
-    pub fn map<U>(&self, f: impl Fn(T) -> U) -> Array<U> {
+    pub fn map<U>(&self, f: impl Fn(T) -> U + Sync) -> Array<U> {
         self.view().map(f)
     }
 

@@ -59,7 +59,7 @@ unsafe fn run<A: Element, T: Element>(
     mut x: [Operand; 3],
     kinds: [Kind; 3],
     type_num: i32,
-    f: impl Fn(A, T, T) -> T,
+    f: impl Fn(A, T, T) -> T + Sync,
 ) -> Option<*mut PyObject> {
     unsafe {
         let (shape, ndim) = broadcast_shape(x[0].shape(), x[1].shape()).ok()?;

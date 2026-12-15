@@ -261,13 +261,17 @@ def test_matplotlib():
 
 
 def test_works_after_fork_and_spawn():
+    # The parent's threads are busy before the fork; a child has none of them and works alone.
     code = ("import numers as np, multiprocessing as mp\n"
+            "big = np.arange(1 << 20) * 0.5\n"
+            "def work(n): return float(np.sum(np.tanh(big[:n] + 1)))\n"
             "if __name__ == '__main__':\n"
+            "  want = [work(1 << 20), work(1 << 19)]\n"
             "  for how in {'fork', 'spawn'} & set(mp.get_all_start_methods()):\n"
-            "    with mp.get_context(how).Pool(2) as p: print(p.map(np.sum, [np.arange(3), np.arange(4)]))")
+            "    with mp.get_context(how).Pool(2) as p: print(p.map(work, [1 << 20, 1 << 19]) == want)")
     import pathlib, tempfile
     with tempfile.TemporaryDirectory() as d:
         path = pathlib.Path(d, "main.py")
         path.write_text(code)
         out = subprocess.run([sys.executable, str(path)], capture_output=True, text=True, timeout=60)
-    assert out.stdout.count("[np.int64(3), np.int64(6)]") == len({"fork", "spawn"} & set(mp.get_all_start_methods())), out.stderr
+    assert out.stdout.count("True") == len({"fork", "spawn"} & set(mp.get_all_start_methods())), out.stdout + out.stderr

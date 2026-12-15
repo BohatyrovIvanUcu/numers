@@ -86,60 +86,126 @@ pub fn axis_order(ndim: usize, strides: &[&[isize]]) -> [usize; MAX_NDIM] {
 pub(crate) fn walk<const N: usize>(
     shape: &[usize],
     strides: [&[isize]; N],
-    mut run: impl FnMut([isize; N], usize, [isize; N]),
+    run: impl FnMut([isize; N], usize, [isize; N]),
 ) {
-    if shape.contains(&0) {
+    if let Some(plan) = Plan::new(shape, strides) {
+        plan.range(0, plan.len(), run);
+    }
+}
+
+/// Elements per thread, at least: fewer take longer to hand over than to compute.
+const GRAIN: usize = 1 << 16;
+
+/// [`walk`], with pieces of large arrays on several threads, unless the first array, which is
+/// written, has the same element in several places.
+///
+/// # Safety
+/// `run` may be called from several threads at once, for different elements.
+#[inline]
+pub(crate) unsafe fn walk_par<const N: usize>(
+    shape: &[usize],
+    strides: [&[isize]; N],
+    run: impl Fn([isize; N], usize, [isize; N]),
+) {
+    let Some(plan) = Plan::new(shape, strides) else {
         return;
+    };
+    let n = plan.len();
+    if (0..=plan.inner).any(|axis| plan.dims[axis] > 1 && plan.steps[axis][0] == 0) {
+        return plan.range(0, n, run);
     }
-    // The stride of an axis of length 1 means nothing and must not influence the order.
-    let mut used = [[0; MAX_NDIM]; N];
-    for (used, s) in used.iter_mut().zip(strides) {
-        for i in (0..shape.len()).filter(|&i| shape[i] != 1) {
-            used[i] = s[i];
+    // SAFETY: as the caller promises.
+    unsafe { crate::par::pieces(n, GRAIN, |from, to| plan.range(from, to, &run)) };
+}
+
+/// The axes of a walk, outermost first: in the order that walks memory best, without those of
+/// length 1, and with neighbours that are contiguous in memory merged.
+struct Plan<const N: usize> {
+    dims: [usize; MAX_NDIM],
+    steps: [[isize; N]; MAX_NDIM],
+    /// The last axis, which runs are along.
+    inner: usize,
+}
+
+impl<const N: usize> Plan<N> {
+    fn new(shape: &[usize], strides: [&[isize]; N]) -> Option<Self> {
+        if shape.contains(&0) {
+            return None;
         }
-    }
-    let strides = used.each_ref().map(|s| &s[..shape.len()]);
-    // Reorder the axes, drop those of length 1 and merge neighbours that are contiguous in memory.
-    let mut dims = [1usize; MAX_NDIM];
-    let mut steps = [[0isize; N]; MAX_NDIM];
-    let mut n = 0;
-    for &axis in &axis_order(shape.len(), &strides)[..shape.len()] {
-        let (len, step) = (shape[axis], strides.map(|s| s[axis]));
-        if len == 1 {
-            continue;
+        // The stride of an axis of length 1 means nothing and must not influence the order.
+        let mut used = [[0; MAX_NDIM]; N];
+        for (used, s) in used.iter_mut().zip(strides) {
+            for i in (0..shape.len()).filter(|&i| shape[i] != 1) {
+                used[i] = s[i];
+            }
         }
-        if n > 0 && (0..N).all(|k| steps[n - 1][k] == step[k] * len as isize) {
-            dims[n - 1] *= len;
-            steps[n - 1] = step;
-        } else {
-            dims[n] = len;
-            steps[n] = step;
-            n += 1;
+        let strides = used.each_ref().map(|s| &s[..shape.len()]);
+        let mut dims = [1usize; MAX_NDIM];
+        let mut steps = [[0isize; N]; MAX_NDIM];
+        let mut n = 0;
+        for &axis in &axis_order(shape.len(), &strides)[..shape.len()] {
+            let (len, step) = (shape[axis], strides.map(|s| s[axis]));
+            if len == 1 {
+                continue;
+            }
+            if n > 0 && (0..N).all(|k| steps[n - 1][k] == step[k] * len as isize) {
+                dims[n - 1] *= len;
+                steps[n - 1] = step;
+            } else {
+                dims[n] = len;
+                steps[n] = step;
+                n += 1;
+            }
         }
+        let inner = n.saturating_sub(1);
+        Some(Plan { dims, steps, inner })
     }
 
-    let outer = n.saturating_sub(1);
-    let mut index = [0usize; MAX_NDIM];
-    let mut at = [0isize; N];
-    loop {
-        run(at, dims[outer], steps[outer]);
-        let mut axis = outer;
-        loop {
-            if axis == 0 {
+    fn len(&self) -> usize {
+        self.dims[..=self.inner].iter().product()
+    }
+
+    /// Calls `run` for the elements from number `from` to before `to`, in the order of the walk.
+    fn range(&self, from: usize, to: usize, mut run: impl FnMut([isize; N], usize, [isize; N])) {
+        let (dims, steps, inner) = (&self.dims, &self.steps, self.inner);
+        let mut index = [0usize; MAX_NDIM];
+        let mut at = [0isize; N];
+        let mut rest = from;
+        for axis in (0..=inner).rev() {
+            index[axis] = rest % dims[axis];
+            rest /= dims[axis];
+            for k in 0..N {
+                at[k] += steps[axis][k] * index[axis] as isize;
+            }
+        }
+        let mut left = to - from;
+        while left > 0 {
+            let len = (dims[inner] - index[inner]).min(left);
+            run(at, len, steps[inner]);
+            left -= len;
+            if left == 0 {
                 return;
             }
-            axis -= 1;
-            index[axis] += 1;
             for k in 0..N {
-                at[k] += steps[axis][k];
+                at[k] -= steps[inner][k] * index[inner] as isize;
             }
-            if index[axis] < dims[axis] {
-                break;
+            index[inner] = 0;
+            // The next row: there is one, as elements are left.
+            let mut axis = inner;
+            loop {
+                axis -= 1;
+                index[axis] += 1;
+                for k in 0..N {
+                    at[k] += steps[axis][k];
+                }
+                if index[axis] < dims[axis] {
+                    break;
+                }
+                for k in 0..N {
+                    at[k] -= steps[axis][k] * dims[axis] as isize;
+                }
+                index[axis] = 0;
             }
-            for k in 0..N {
-                at[k] -= steps[axis][k] * dims[axis] as isize;
-            }
-            index[axis] = 0;
         }
     }
 }
@@ -255,21 +321,25 @@ unsafe fn avx512<R>(f: impl FnOnce() -> R) -> R {
 /// # Safety
 /// All strides must have the length of `shape`. Every element they reach must be aligned and valid
 /// for reads (`a`) or writes (`out`, which may be uninitialized). `out` must not overlap `a`, except
-/// that it may be the very same elements of the same size, visited in the same order.
+/// that it may be the very same elements of the same size, visited in the same order. Large arrays
+/// are split between threads, so no element of `out` may be visited twice.
 #[inline]
 pub unsafe fn unary<A: Copy, O>(
     shape: &[usize],
     a: (*const A, &[isize]),
     out: (*mut O, &[isize]),
-    f: impl Fn(A) -> O,
+    f: impl Fn(A) -> O + Sync,
 ) {
-    walk(shape, [out.1, a.1], |at, len, step| unsafe {
-        let (o, a) = (out.0.offset(at[0]), a.0.offset(at[1]));
-        simd(
-            #[inline(always)]
-            || unary_run(o, a, len, step, &f),
-        )
-    });
+    // SAFETY: the caller's promises; `f` is `Sync`.
+    unsafe {
+        walk_par(shape, [out.1, a.1], |at, len, step| {
+            let (o, a) = (out.0.offset(at[0]), a.0.offset(at[1]));
+            simd(
+                #[inline(always)]
+                || unary_run(o, a, len, step, &f),
+            )
+        })
+    }
 }
 
 #[inline(always)]
@@ -313,15 +383,18 @@ pub unsafe fn binary<A: Copy, B: Copy, O>(
     a: (*const A, &[isize]),
     b: (*const B, &[isize]),
     out: (*mut O, &[isize]),
-    f: impl Fn(A, B) -> O,
+    f: impl Fn(A, B) -> O + Sync,
 ) {
-    walk(shape, [out.1, a.1, b.1], |at, len, step| unsafe {
-        let (o, a, b) = (out.0.offset(at[0]), a.0.offset(at[1]), b.0.offset(at[2]));
-        simd(
-            #[inline(always)]
-            || binary_run(o, a, b, len, step, &f),
-        )
-    });
+    // SAFETY: the caller's promises; `f` is `Sync`.
+    unsafe {
+        walk_par(shape, [out.1, a.1, b.1], |at, len, step| {
+            let (o, a, b) = (out.0.offset(at[0]), a.0.offset(at[1]), b.0.offset(at[2]));
+            simd(
+                #[inline(always)]
+                || binary_run(o, a, b, len, step, &f),
+            )
+        })
+    }
 }
 
 #[inline(always)]
@@ -386,16 +459,19 @@ pub unsafe fn ternary<A: Copy, B: Copy, C: Copy, O>(
     b: (*const B, &[isize]),
     c: (*const C, &[isize]),
     out: (*mut O, &[isize]),
-    f: impl Fn(A, B, C) -> O,
+    f: impl Fn(A, B, C) -> O + Sync,
 ) {
-    walk(shape, [out.1, a.1, b.1, c.1], |at, len, step| unsafe {
-        let inputs = (a.0.offset(at[1]), b.0.offset(at[2]), c.0.offset(at[3]));
-        let o = out.0.offset(at[0]);
-        simd(
-            #[inline(always)]
-            || ternary_run(o, inputs, len, step, &f),
-        )
-    });
+    // SAFETY: the caller's promises; `f` is `Sync`.
+    unsafe {
+        walk_par(shape, [out.1, a.1, b.1, c.1], |at, len, step| {
+            let inputs = (a.0.offset(at[1]), b.0.offset(at[2]), c.0.offset(at[3]));
+            let o = out.0.offset(at[0]);
+            simd(
+                #[inline(always)]
+                || ternary_run(o, inputs, len, step, &f),
+            )
+        })
+    }
 }
 
 #[inline(always)]

@@ -1,9 +1,9 @@
 //! Elementwise operations: which loop runs, where the result goes, and what NumPy has to do.
 
-use std::cell::Cell;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::mem::{size_of, transmute};
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use numers::raw::{self, RawBool, axis_order, broadcast_shape, broadcast_strides};
 use numers::{Bits, Element, Float, Integer, MAX_NDIM, Number};
@@ -42,7 +42,7 @@ enum Out {
     Bool,
 }
 
-unsafe fn unary<A: Copy, O>(c: &Call, f: impl Fn(A) -> O) -> bool {
+unsafe fn unary<A: Copy, O>(c: &Call, f: impl Fn(A) -> O + Sync) -> bool {
     let n = c.shape.len();
     unsafe {
         raw::unary(
@@ -55,7 +55,7 @@ unsafe fn unary<A: Copy, O>(c: &Call, f: impl Fn(A) -> O) -> bool {
     true
 }
 
-unsafe fn binary<A: Copy, O>(c: &Call, f: impl Fn(A, A) -> O) -> bool {
+unsafe fn binary<A: Copy, O>(c: &Call, f: impl Fn(A, A) -> O + Sync) -> bool {
     let n = c.shape.len();
     unsafe {
         raw::binary(
@@ -70,17 +70,21 @@ unsafe fn binary<A: Copy, O>(c: &Call, f: impl Fn(A, A) -> O) -> bool {
 }
 
 /// A binary loop that stops counting on its result once `fails` is true for some element.
-unsafe fn checked<A: Copy>(c: &Call, fails: impl Fn(A, A) -> bool, f: impl Fn(A, A) -> A) -> bool {
-    let failed = Cell::new(false);
+unsafe fn checked<A: Copy>(
+    c: &Call,
+    fails: impl Fn(A, A) -> bool + Sync,
+    f: impl Fn(A, A) -> A + Sync,
+) -> bool {
+    let failed = AtomicBool::new(false);
     unsafe {
         binary(c, |a, b| {
             if fails(a, b) {
-                failed.set(true);
+                failed.store(true, Ordering::Relaxed);
             }
             f(a, b)
         })
     };
-    !failed.get()
+    !failed.into_inner()
 }
 
 macro_rules! ops {

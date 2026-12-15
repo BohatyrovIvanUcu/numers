@@ -329,7 +329,7 @@ mod tests {
         /// The floating point errors, as `FE_*` bits without inexact, that `f` raises for `x` in
         /// the middle of a long array and at its end: the first is in the vector part of the loop,
         /// which even 64 elements may not reach, the second in the scalar code after it.
-        fn errors<T: Copy + From<i8>>(f: impl Fn(T) -> T + Copy, x: T) -> i32 {
+        fn errors<T: Copy + From<i8>>(f: impl Fn(T) -> T + Copy + Sync, x: T) -> i32 {
             let mut a = [T::from(2); 1000];
             a[500] = x;
             a[999] = x;

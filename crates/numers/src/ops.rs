@@ -3,7 +3,7 @@ use std::ops;
 use crate::walk::{self, broadcast_shape, broadcast_strides};
 use crate::{Array, AsView, Bits, Element, Float, Integer, Number, Result, View};
 
-fn zip<T: Copy, U>(a: View<T>, b: View<T>, f: impl Fn(T, T) -> U) -> Result<Array<U>> {
+fn zip<T: Copy, U>(a: View<T>, b: View<T>, f: impl Fn(T, T) -> U + Sync) -> Result<Array<U>> {
     let (shape, ndim) = broadcast_shape(a.shape(), b.shape())?;
     let shape = &shape[..ndim];
     let sa = broadcast_strides(a.shape(), a.layout.strides(), shape)?;
@@ -26,7 +26,7 @@ fn zip3<A: Copy, T: Copy>(
     a: View<A>,
     b: View<T>,
     c: View<T>,
-    f: impl Fn(A, T, T) -> T,
+    f: impl Fn(A, T, T) -> T + Sync,
 ) -> Result<Array<T>> {
     let (shape, ndim) = broadcast_shape(a.shape(), b.shape())?;
     let (shape, ndim) = broadcast_shape(&shape[..ndim], c.shape())?;
@@ -79,7 +79,7 @@ pub fn clip<T: Element>(
     zip3(a.as_view(), low.as_view(), high.as_view(), T::clip)
 }
 
-fn zip_assign<T: Copy>(a: &mut Array<T>, b: View<T>, f: impl Fn(T, T) -> T) -> Result<()> {
+fn zip_assign<T: Copy>(a: &mut Array<T>, b: View<T>, f: impl Fn(T, T) -> T + Sync) -> Result<()> {
     let sb = broadcast_strides(b.shape(), b.layout.strides(), a.shape())?;
     let shape = a.shape().to_vec();
     let strides = a.view().layout.strides().to_vec();
