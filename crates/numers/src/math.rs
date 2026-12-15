@@ -135,8 +135,7 @@ pub fn exp_f32(x: f32) -> f32 {
 }
 
 /// `ln x`, within 1 ULP: fdlibm's method, `x = 2^k (1 + f)` and a polynomial in `f / (2 + f)`.
-/// Zero gives -inf and the divide error, negative numbers NaN and the invalid error. Subnormal
-/// and huge numbers raise errors that NumPy does not; NumPy then repeats the work itself.
+/// Zero gives -inf and the divide error, negative numbers NaN and the invalid error.
 #[inline(always)]
 pub fn log(x: f64) -> f64 {
     const LN2_HI: f64 = f64::from_bits(0x3fe6_2e42_fee0_0000);
@@ -154,16 +153,21 @@ pub fn log(x: f64) -> f64 {
     let bits = x.to_bits();
     // Zero, negative, infinite or NaN; on the bits, since comparisons raise errors for NaN.
     let special = bits.wrapping_sub(1) >= f64::MAX.to_bits();
+    let zero = bits << 1 == 0;
+    // A subnormal x is its mantissa times 2^-1074. The mantissa is converted from an integer, which
+    // raises no errors on any lane: float arithmetic on it would, as the compiler runs it on
+    // every lane, also on huge numbers.
     let subnormal = bits < f64::MIN_POSITIVE.to_bits();
-    let y = if special { 1.0 } else { x };
-    let scaled = (if subnormal { y } else { 1.0 }) * f64::from_bits(0x4350_0000_0000_0000); // 2^54
-    let y = if subnormal { scaled } else { y };
-    // y = 2^k m with m in [sqrt(2)/2, sqrt(2)).
-    let hi = y.to_bits() + ((0x3ff0_0000 - 0x3fe6_a09e) << 32);
-    let m = f64::from_bits((hi & 0x000f_ffff_ffff_ffff) + (0x3fe6_a09e << 32));
+    const MANTISSA: u64 = 0x000f_ffff_ffff_ffff;
+    let whole = (bits & MANTISSA) as f64;
+    let y = if subnormal { whole.to_bits() } else { bits };
+    // y = 2^k m with m in [sqrt(2)/2, sqrt(2)), whatever the bits of x.
+    let hi = y.wrapping_add((0x3ff0_0000 - 0x3fe6_a09e) << 32);
+    let m = f64::from_bits((hi & MANTISSA) + (0x3fe6_a09e << 32));
     // The exponent field as a float, without an integer conversion, which AVX2 lacks.
-    let field = f64::from_bits((hi >> 52) | 0x4330_0000_0000_0000) - 4503599627370496.0;
-    let k = field - if subnormal { 1023.0 + 54.0 } else { 1023.0 };
+    const TWO52: u64 = 0x4330_0000_0000_0000;
+    let field = f64::from_bits((hi >> 52) | TWO52) - f64::from_bits(TWO52);
+    let k = field - if subnormal { 1023.0 + 1074.0 } else { 1023.0 };
     let f = m - 1.0;
     let hfsq = 0.5 * f * f;
     let s = f / (2.0 + f);
@@ -174,8 +178,9 @@ pub fn log(x: f64) -> f64 {
     let r = t2 + t1;
     let v = s * (hfsq + r) + k * LN2_LO - hfsq + f + k * LN2_HI;
     // ln(±0) = -inf with the divide error, ln of a negative NaN with the invalid error,
-    // ln(inf) = inf, ln(NaN) = NaN. Every lane computes it: the errors must come from x.
-    let edge = -1.0 / x.abs() + x.sqrt();
+    // ln(inf) = inf, ln(NaN) = NaN. Every lane computes it; the others on m, which is harmless
+    // and, unlike a constant, keeps the compiler from computing it on x.
+    let edge = -1.0 / (if zero { x.abs() } else { m }) + (if special { x } else { m }).sqrt();
     if special { edge } else { v }
 }
 
@@ -192,14 +197,16 @@ pub fn log_f32(x: f32) -> f32 {
     ];
     let bits = x.to_bits();
     let special = bits.wrapping_sub(1) >= f32::MAX.to_bits();
+    let zero = bits << 1 == 0;
     let subnormal = bits < f32::MIN_POSITIVE.to_bits();
-    let y = if special { 1.0 } else { x };
-    let scaled = (if subnormal { y } else { 1.0 }) * 33554432.0; // 2^25
-    let y = if subnormal { scaled } else { y };
-    let hi = y.to_bits() + (0x3f80_0000 - 0x3f35_04f3);
-    let m = f32::from_bits((hi & 0x007f_ffff) + 0x3f35_04f3);
-    let field = f32::from_bits((hi >> 23) | 0x4b00_0000) - 8388608.0;
-    let k = field - if subnormal { 127.0 + 25.0 } else { 127.0 };
+    const MANTISSA: u32 = 0x007f_ffff;
+    let whole = (bits & MANTISSA) as f32;
+    let y = if subnormal { whole.to_bits() } else { bits };
+    let hi = y.wrapping_add(0x3f80_0000 - 0x3f35_04f3);
+    let m = f32::from_bits((hi & MANTISSA) + 0x3f35_04f3);
+    const TWO23: u32 = 0x4b00_0000;
+    let field = f32::from_bits((hi >> 23) | TWO23) - f32::from_bits(TWO23);
+    let k = field - if subnormal { 127.0 + 149.0 } else { 127.0 };
     let f = m - 1.0;
     let s = f / (2.0 + f);
     let z = s * s;
@@ -209,12 +216,68 @@ pub fn log_f32(x: f32) -> f32 {
     let r = t2 + t1;
     let hfsq = 0.5 * f * f;
     let v = s * (hfsq + r) + k * LN2_LO - hfsq + f + k * LN2_HI;
-    let edge = -1.0 / x.abs() + x.sqrt();
+    let edge = -1.0 / (if zero { x.abs() } else { m }) + (if special { x } else { m }).sqrt();
     if special { edge } else { v }
 }
 
 #[cfg(test)]
 mod tests {
+    unsafe extern "C" {
+        fn feclearexcept(e: i32) -> i32;
+        fn fetestexcept(e: i32) -> i32;
+    }
+
+    /// The floating point errors that the vector loop raises, as `FE_*` bits without inexact.
+    fn errors<T: Copy + From<i8>>(f: impl Fn(T) -> T + Copy, x: T) -> i32 {
+        let mut a = [T::from(2); 9];
+        a[4] = x;
+        let mut o = a;
+        unsafe {
+            feclearexcept(0x3d);
+            crate::walk::unary(&[9], (a.as_ptr(), &[1]), (o.as_mut_ptr(), &[1]), f);
+            fetestexcept(0x1d)
+        }
+    }
+
+    /// Only zero (divide) and negative numbers (invalid) raise errors, as in the C library.
+    #[test]
+    fn log_errors() {
+        const INVALID: i32 = 1;
+        const DIVIDE: i32 = 4;
+        for x in [
+            1e308,
+            1.7e308,
+            f64::MAX,
+            5e-324,
+            1e-310,
+            f64::MIN_POSITIVE,
+            3.0,
+            f64::INFINITY,
+            f64::NAN,
+            -f64::NAN,
+        ] {
+            assert_eq!(errors(super::log, x), 0, "{x:e}");
+        }
+        for x in [
+            3e38,
+            f32::MAX,
+            1e-45,
+            1e-40,
+            f32::MIN_POSITIVE,
+            3.0,
+            f32::INFINITY,
+            f32::NAN,
+        ] {
+            assert_eq!(errors(super::log_f32, x), 0, "{x:e}");
+        }
+        assert_eq!(errors(super::log, 0.0), DIVIDE);
+        assert_eq!(errors(super::log, -0.0), DIVIDE);
+        assert_eq!(errors(super::log, -1.0), INVALID);
+        assert_eq!(errors(super::log, f64::NEG_INFINITY), INVALID);
+        assert_eq!(errors(super::log_f32, 0.0), DIVIDE);
+        assert_eq!(errors(super::log_f32, -1e-45), INVALID);
+    }
+
     #[test]
     fn log_is_within_one_ulp() {
         let mut seed = 0x9E3779B97F4A7C15u64;

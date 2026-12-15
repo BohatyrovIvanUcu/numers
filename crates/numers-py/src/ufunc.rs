@@ -228,9 +228,9 @@ impl Op {
     }
 
     /// Whether NumPy may have to repeat the work: integers fail here, and floats can raise flags
-    /// that NumPy does not, because comparisons with NaN do, and so does `log` of tiny numbers.
+    /// that NumPy does not, because comparisons with NaN do.
     fn may_repeat(self) -> bool {
-        matches!(self, Op::FloorDivide | Op::Remainder | Op::Power | Op::Log)
+        matches!(self, Op::FloorDivide | Op::Remainder | Op::Power)
     }
 
     fn find(self, kind: Kind) -> Option<(Loop, Out)> {
