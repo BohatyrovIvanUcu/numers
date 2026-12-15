@@ -178,10 +178,12 @@ pub(crate) fn lines<const N: usize>(
     }
 }
 
-/// Whether to take the loops that are compiled for AVX2. They give the same results, only faster.
+/// Whether to take the loops that are compiled for AVX2 and FMA. They give the same results, only
+/// faster: the compiler never fuses `a * b + c` by itself, only `mul_add` does.
 pub(crate) fn has_avx2() -> bool {
     #[cfg(target_arch = "x86_64")]
-    return std::arch::is_x86_feature_detected!("avx2");
+    return std::arch::is_x86_feature_detected!("avx2")
+        && std::arch::is_x86_feature_detected!("fma");
     #[cfg(not(target_arch = "x86_64"))]
     false
 }
@@ -212,7 +214,7 @@ pub unsafe fn unary<A: Copy, O>(
 }
 
 #[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
+#[target_feature(enable = "avx2,fma")]
 unsafe fn unary_avx2<A: Copy, O>(
     o: *mut O,
     a: *const A,
@@ -237,17 +239,17 @@ unsafe fn unary_run<A: Copy, O>(
             [1, 1] if o.cast_const().cast() == a => {
                 for i in 0..len {
                     let p = o.add(i);
-                    p.write(f(p.cast::<A>().read()));
+                    p.write((*f)(p.cast::<A>().read()));
                 }
             }
             [1, 1] => {
                 for i in 0..len {
-                    o.add(i).write(f(*a.add(i)));
+                    o.add(i).write((*f)(*a.add(i)));
                 }
             }
             [so, sa] => {
                 for i in 0..len as isize {
-                    o.offset(i * so).write(f(*a.offset(i * sa)));
+                    o.offset(i * so).write((*f)(*a.offset(i * sa)));
                 }
             }
         }
@@ -279,7 +281,7 @@ pub unsafe fn binary<A: Copy, B: Copy, O>(
 }
 
 #[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
+#[target_feature(enable = "avx2,fma")]
 unsafe fn binary_avx2<A: Copy, B: Copy, O>(
     o: *mut O,
     a: *const A,
@@ -305,37 +307,37 @@ unsafe fn binary_run<A: Copy, B: Copy, O>(
             [1, 1, 1] if o.cast_const().cast() == a => {
                 for i in 0..len {
                     let p = o.add(i);
-                    p.write(f(p.cast::<A>().read(), *b.add(i)));
+                    p.write((*f)(p.cast::<A>().read(), *b.add(i)));
                 }
             }
             [1, 1, 0] if o.cast_const().cast() == a => {
                 let y = *b;
                 for i in 0..len {
                     let p = o.add(i);
-                    p.write(f(p.cast::<A>().read(), y));
+                    p.write((*f)(p.cast::<A>().read(), y));
                 }
             }
             [1, 1, 1] => {
                 for i in 0..len {
-                    o.add(i).write(f(*a.add(i), *b.add(i)));
+                    o.add(i).write((*f)(*a.add(i), *b.add(i)));
                 }
             }
             [1, 0, 1] => {
                 let x = *a;
                 for i in 0..len {
-                    o.add(i).write(f(x, *b.add(i)));
+                    o.add(i).write((*f)(x, *b.add(i)));
                 }
             }
             [1, 1, 0] => {
                 let y = *b;
                 for i in 0..len {
-                    o.add(i).write(f(*a.add(i), y));
+                    o.add(i).write((*f)(*a.add(i), y));
                 }
             }
             [so, sa, sb] => {
                 for i in 0..len as isize {
                     o.offset(i * so)
-                        .write(f(*a.offset(i * sa), *b.offset(i * sb)));
+                        .write((*f)(*a.offset(i * sa), *b.offset(i * sb)));
                 }
             }
         }
@@ -369,7 +371,7 @@ pub unsafe fn ternary<A: Copy, B: Copy, C: Copy, O>(
 }
 
 #[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
+#[target_feature(enable = "avx2,fma")]
 unsafe fn ternary_avx2<A: Copy, B: Copy, C: Copy, O>(
     o: *mut O,
     inputs: (*const A, *const B, *const C),
@@ -393,7 +395,7 @@ unsafe fn ternary_run<A: Copy, B: Copy, C: Copy, O>(
         ($so:expr, $sa:expr, $sb:expr, $sc:expr) => {
             for i in 0..len as isize {
                 unsafe {
-                    let x = f(*a.offset(i * $sa), *b.offset(i * $sb), *c.offset(i * $sc));
+                    let x = (*f)(*a.offset(i * $sa), *b.offset(i * $sb), *c.offset(i * $sc));
                     o.offset(i * $so).write(x);
                 }
             }

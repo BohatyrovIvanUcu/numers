@@ -31,7 +31,7 @@ macro_rules! pairwise {
 pairwise!(pairwise);
 #[cfg(target_arch = "x86_64")]
 pairwise!(
-    #[target_feature(enable = "avx2")]
+    #[target_feature(enable = "avx2,fma")]
     pairwise_avx2
 );
 
@@ -107,7 +107,7 @@ pub unsafe fn fold<const L: usize, A: Copy, B: Copy, R: Copy>(
 }
 
 #[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
+#[target_feature(enable = "avx2,fma")]
 unsafe fn fold_avx2<const L: usize, A: Copy, B: Copy, R: Copy>(
     p: (*mut R, *const A, *const B),
     len: usize,
@@ -321,7 +321,7 @@ pub unsafe fn extreme<T: Reduce>(
 }
 
 #[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
+#[target_feature(enable = "avx2,fma")]
 unsafe fn extreme_avx2<T: Reduce>(
     o: *mut T,
     a: *const T,
@@ -400,7 +400,7 @@ pub unsafe fn arg<T: Reduce>(
 }
 
 #[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
+#[target_feature(enable = "avx2,fma")]
 unsafe fn arg_avx2<T: Reduce>(a: *const T, n: usize, step: isize, what: Extreme) -> usize {
     unsafe { arg_run::<true, T>(a, n, step, what) }
 }

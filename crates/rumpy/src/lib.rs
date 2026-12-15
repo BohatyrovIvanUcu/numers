@@ -37,6 +37,7 @@ mod decompose;
 mod element;
 mod index;
 mod linalg;
+mod math;
 mod ops;
 mod reduce;
 mod shape;
