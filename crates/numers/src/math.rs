@@ -51,9 +51,12 @@ pub fn exp(x: f64) -> f64 {
     const LN2_LO: f64 = 1.9082149292705877e-10;
     let special = !finite(x);
     // Beyond these the result is 0 or infinity anyway, with the same errors.
-    let y = if special { 0.0 } else { x.clamp(-746.0, 710.0) };
+    // Clamped after the select: max and min raise the invalid flag even for a quiet NaN.
+    let y = (if special { 0.0 } else { x }).clamp(-746.0, 710.0);
     let k = (y * LOG2E + SHIFT) - SHIFT;
-    let r = (y - k * LN2_HI) - k * LN2_LO;
+    let r_hi = y - k * LN2_HI; // exact
+    let r_lo = -k * LN2_LO;
+    let r = r_hi + r_lo;
     // e^r = 1 + r + r^2 q(r) for |r| <= ln(2) / 2, where q is the Taylor series up to r^13,
     // exact to well under 1 ULP. Estrin's scheme: short chains that run side by side.
     const Q: [f64; 12] = [
@@ -78,7 +81,11 @@ pub fn exp(x: f64) -> f64 {
     let (d, e, f) = (pair(6), pair(8), pair(10));
     let q = r4.mul_add(d.mul_add(r2, c), b.mul_add(r2, a));
     let q = (r4 * r4).mul_add(f.mul_add(r2, e), q);
-    let p = 1.0 + r2.mul_add(q, r);
+    // 1 + r_hi exactly as h + l (|r_hi| < 1), then the small terms, so that only the last
+    // addition rounds: nearly always the correctly rounded result, like the C library.
+    let h = 1.0 + r_hi;
+    let l = (1.0 - h) + r_hi;
+    let p = h + (l + r2.mul_add(q, r_lo));
     // 2^k in two steps, each a normal number, so that only the last step rounds.
     let half = (k * 0.5 + SHIFT) - SHIFT;
     let e = p * pow2(half) * pow2(k - half);
@@ -100,7 +107,7 @@ pub fn exp_f32(x: f32) -> f32 {
     const LN2_LO: f32 = -2.121_944_4e-4;
     let pow2 = |k: f32| f32::from_bits(((k + SHIFT).to_bits().wrapping_add(127)) << 23);
     let special = x.to_bits() & EXPONENT == EXPONENT;
-    let y = if special { 0.0 } else { x.clamp(-104.0, 89.0) };
+    let y = (if special { 0.0 } else { x }).clamp(-104.0, 89.0);
     let k = (y * std::f32::consts::LOG2_E + SHIFT) - SHIFT;
     let r = k.mul_add(-LN2_LO, k.mul_add(-LN2_HI, y));
     // The Taylor series up to r^7 for |r| <= ln(2) / 2.
@@ -173,7 +180,7 @@ mod tests {
     #[test]
     fn exp_is_within_one_ulp() {
         let mut seed = 0x2545F4914F6CDD1Du64;
-        let mut worst = 0;
+        let (mut worst, mut off) = (0, 0);
         for i in 0..2_000_000 {
             seed ^= seed << 13;
             seed ^= seed >> 7;
@@ -183,8 +190,13 @@ mod tests {
                 0 => f64::from_bits(seed),
                 _ => (seed >> 11) as f64 / (1u64 << 53) as f64 * 1460.0 - 750.0,
             };
-            worst = worst.max(ulp(super::exp(x), x.exp()));
+            let d = ulp(super::exp(x), x.exp());
+            worst = worst.max(d);
+            off += (d > 0) as u32;
         }
+        // Nearly always the same as the C library, which is nearly always correctly rounded.
+        assert!(off < 20_000, "{off} differ");
+        assert_eq!(super::exp(1.0), std::f64::consts::E);
         for x in [
             0.0,
             -0.0,
