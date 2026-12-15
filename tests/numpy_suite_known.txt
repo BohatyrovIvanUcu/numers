@@ -16,7 +16,6 @@ suite.linalg.test_linalg.TestPinvHermitian::test_herm_cases
 suite.linalg.test_linalg.TestLstsq::test_sq_cases
 suite._core.test_umath.TestSpecialMethods::test_priority
 suite._core.test_umath.TestOut::test_out_wrap_subok
-suite._core.test_multiarray.TestSubscripting::test_test_zero_rank
 suite._core.test_ufunc.TestUfunc::test_array_wrap_array_priority
 suite._core.test_numeric.TestNonzero::test_return_type
 suite._core.test_numeric.TestRequire::test_ensure_array

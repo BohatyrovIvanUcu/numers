@@ -12,6 +12,7 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::PyType;
 
+use crate::function;
 use crate::linalg;
 use crate::ops;
 use crate::reduce;
@@ -34,6 +35,8 @@ pub struct Types {
     pub clip: *mut PyObject,
     /// `numpy.matmul`
     pub matmul: *mut PyObject,
+    /// Those that `crate::function` overrides.
+    pub others: function::Replaced,
     /// `numpy.ndarray.dot`
     pub dot: *mut PyObject,
     /// Turns floating point errors into what `numpy.errstate` asks for.
@@ -60,6 +63,8 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
         let (base_methods, mut methods) = reduce::methods(&base_type)?;
         let (dot, our_dot) = reduce::replace(&base_type, c"dot", linalg::dot_method)?;
         methods.push(our_dot);
+        let (others, our_others) = function::methods(&base_type)?;
+        methods.extend(our_others);
         methods.extend([
             ffi::PyMethodDef {
                 ml_name: c"__array_wrap__".as_ptr(),
@@ -128,6 +133,7 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
             ndarray,
             slots: base,
             methods: base_methods,
+            others,
             scalars,
             ufuncs,
             clip,

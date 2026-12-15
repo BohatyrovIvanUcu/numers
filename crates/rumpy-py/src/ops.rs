@@ -9,10 +9,12 @@ use std::ffi::{c_int, c_void};
 use std::mem::transmute;
 use std::ptr::null_mut;
 
+use numpy::npyffi::PyArrayObject;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
 use crate::array::{adopt_all, fields, plain, types};
+use crate::index;
 use crate::linalg::{Product, product, product_into};
 use crate::operand::Kind;
 use crate::ufunc::{Op, call};
@@ -83,6 +85,9 @@ macro_rules! operators {
              Py_nb_inplace_matrix_multiply as ffi::binaryfunc as *mut c_void),
             (ffi::Py_nb_power, Py_nb_power as ffi::ternaryfunc as *mut c_void),
             (ffi::Py_tp_richcompare, Py_tp_richcompare as ffi::richcmpfunc as *mut c_void),
+            (ffi::Py_mp_subscript, Py_mp_subscript as ffi::binaryfunc as *mut c_void),
+            (ffi::Py_mp_ass_subscript,
+             Py_mp_ass_subscript as ffi::objobjargproc as *mut c_void),
         ];
     };
 }
@@ -136,6 +141,47 @@ unsafe extern "C" fn Py_nb_inplace_matrix_multiply(
         }
         let slot = t.slots[ffi::Py_nb_inplace_matrix_multiply as usize];
         transmute::<*mut c_void, ffi::binaryfunc>(slot)(a, b)
+    }
+}
+
+unsafe extern "C" fn Py_mp_subscript(a: *mut PyObject, key: *mut PyObject) -> *mut PyObject {
+    // SAFETY: as above.
+    unsafe {
+        let py = Python::assume_attached();
+        let t = types(py);
+        if let Some(result) = index::get(py, t, a, key) {
+            return result;
+        }
+        let slot = t.slots[ffi::Py_mp_subscript as usize];
+        let result = transmute::<*mut c_void, ffi::binaryfunc>(slot)(a, key);
+        // A view with no axes, which is a plain `ndarray` with NumPy.
+        if !result.is_null()
+            && ffi::Py_TYPE(result) == t.array
+            && ffi::Py_REFCNT(result) == 1
+            && (*result.cast::<PyArrayObject>()).fields.nd == 0
+        {
+            (*result).ob_type = t.ndarray;
+            ffi::Py_DECREF(t.array.cast()); // instances of heap types own a reference to them
+        }
+        result
+    }
+}
+
+/// `value` is null for `del a[key]`.
+unsafe extern "C" fn Py_mp_ass_subscript(
+    a: *mut PyObject,
+    key: *mut PyObject,
+    value: *mut PyObject,
+) -> c_int {
+    // SAFETY: as above.
+    unsafe {
+        let py = Python::assume_attached();
+        let t = types(py);
+        if !value.is_null() && index::fill(py, t, a, key, value).is_some() {
+            return 0;
+        }
+        let slot = t.slots[ffi::Py_mp_ass_subscript as usize];
+        transmute::<*mut c_void, ffi::objobjargproc>(slot)(a, key, value)
     }
 }
 

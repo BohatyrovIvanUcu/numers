@@ -2,11 +2,13 @@
 
 mod array;
 mod function;
+mod index;
 mod linalg;
 mod operand;
 mod ops;
 mod reduce;
 mod select;
+mod sort;
 mod ufunc;
 
 use pyo3::prelude::*;

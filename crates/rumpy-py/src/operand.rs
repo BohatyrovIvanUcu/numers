@@ -304,9 +304,28 @@ impl Operand {
     ///
     /// ponytail: converts the whole array at once, in blocks it would need less memory.
     pub unsafe fn convert(&mut self, to: Kind) {
-        if self.kind == to {
-            return;
+        if self.kind != to {
+            unsafe { self.copy(to) }
         }
+    }
+
+    /// Turns the operand into one row of its elements in row-major order.
+    pub unsafe fn flatten(&mut self) {
+        let size = self.kind.size() as isize;
+        let (mut count, mut contiguous) = (1, true);
+        for i in (0..self.ndim).rev() {
+            contiguous &= self.shape[i] == 1 || self.strides[i] == size * count as isize;
+            count *= self.shape[i];
+        }
+        if !contiguous && count > 0 {
+            unsafe { self.copy(self.kind) }
+        }
+        (self.ndim, self.shape, self.strides) = (1, [1; MAX_NDIM], [0; MAX_NDIM]);
+        (self.shape[0], self.strides[0]) = (count, size);
+    }
+
+    /// Copies the elements, with another type, to a buffer in row-major order.
+    unsafe fn copy(&mut self, to: Kind) {
         let shape = self.shape();
         let count: usize = shape.iter().product();
         let mut strides = [0isize; MAX_NDIM];

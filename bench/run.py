@@ -77,6 +77,25 @@ def main():
         cases.append((name, (f, count, "dfl" if "@" not in name else "df", 0)))
     cases.append(("np.cross(a, b)", (lambda a, b: lib(a).cross(a, b), 2, "dfl", 0)))
     cases.append(("stack of 4x4 @", (lambda a: a @ a, 1, "dfl", 0)))
+    for name, f in [
+        ("np.sort(a)", lambda a: lib(a).sort(a)),
+        ("np.argsort(a)", lambda a: lib(a).argsort(a)),
+        ("np.sort(a, axis=0)", lambda a: lib(a).sort(a, axis=0)),
+        ("np.partition(a, k)", lambda a: lib(a).partition(a, len(a) // 2)),
+        ("np.median(a)", lambda a: lib(a).median(a)),
+        ("np.percentile(a, 90)", lambda a: lib(a).percentile(a, 90)),
+        ("np.cumsum(a)", lambda a: lib(a).cumsum(a)),
+        ("np.searchsorted(s, a)", lambda a: lib(a).searchsorted(a[:: max(1, len(a) // 1000)], a)),
+        ("np.unique(a)", lambda a: lib(a).unique(a)),
+        ("np.unique(a, counts)", lambda a: lib(a).unique(a, return_counts=True)),
+        ("np.histogram(a, 50)", lambda a: lib(a).histogram(a, 50)),
+        ("np.bincount(i)", lambda a: lib(a).bincount((a * 100).astype(int))),
+        ("a[a > 0.5]", lambda a: a[a > 0.5]),
+        ("a[i]", lambda a: a[(a * len(a)).astype(int) % len(a)]),
+        ("a[m] = 0", lambda a: a.copy().__setitem__(a > 0.5, 0)),
+        ("np.nonzero(a > 0.5)", lambda a: lib(a).nonzero(a > 0.5)),
+    ]:
+        cases.append((name, (f, 1, "dfl" if "bincount" not in name else "d", 0)))
     wanted = sys.argv[1:]
     for name, (f, count, dtypes, _) in cases:
         if wanted and not any(w in name for w in wanted):

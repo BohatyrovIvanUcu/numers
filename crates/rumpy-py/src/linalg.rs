@@ -28,7 +28,7 @@ const UNDERFLOW: c_int = 4;
 
 /// Runs `f` and returns the floating point errors that it caused. Other Python threads may run
 /// meanwhile if there is a lot of `work`.
-unsafe fn watched(py: Python<'_>, kind: Kind, work: usize, f: impl FnOnce()) -> c_int {
+pub unsafe fn watched(py: Python<'_>, kind: Kind, work: usize, f: impl FnOnce()) -> c_int {
     unsafe {
         if kind.is_float() {
             PY_UFUNC_API.PyUFunc_clearfperr(py);

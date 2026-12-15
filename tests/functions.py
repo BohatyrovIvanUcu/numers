@@ -57,6 +57,10 @@ for _op, _ufunc in OPERATORS.items():
 # Methods of arrays and, with the same name, functions: what they reduce in Rust, with any axis and keepdims.
 REDUCTIONS = dict.fromkeys("sum prod max min mean var std any all argmax argmin".split(), NUMBERS)
 
+# Functions, and methods of the same name, that run in Rust for the common arguments.
+SORTING = ("sort argsort partition argpartition cumsum cumprod searchsorted median percentile quantile unique take nonzero "
+           "flatnonzero count_nonzero bincount histogram").split()
+
 # Never ported. NumPy keeps serving these in Python.
 LEGACY = {"char", "strings", "ma", "rec", "matrix", "bmat", "asmatrix", "recarray", "record", "memmap",
           "datetime_as_string", "datetime_data", "busday_count", "busday_offset", "is_busday",
@@ -74,7 +78,8 @@ def status():
               "eq ne lt le gt ge neg pos abs invert getitem setitem".split()}
     rust = {p.function for p in PORTED.values()}  # np.abs is np.absolute
     others = {*REDUCTIONS, *(f"ndarray.{n}" for n in REDUCTIONS), "amax", "amin", "where", "clip", "ndarray.clip",
-              "matmul", "dot", "inner", "vdot", "outer", "cross", "linalg.norm", "ndarray.dot", "ndarray.__matmul__"}
+              "matmul", "dot", "inner", "vdot", "outer", "cross", "linalg.norm", "ndarray.dot", "ndarray.__matmul__",
+              *SORTING, *(f"ndarray.{n}" for n in SORTING if hasattr(numpy.ndarray, n)), "ndarray.__getitem__", "ndarray.__setitem__"}
 
     def kind(name):
         if name in PORTED or name in others or ("." not in name and getattr(numpy, name) in rust):

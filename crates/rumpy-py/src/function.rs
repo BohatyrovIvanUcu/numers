@@ -1,14 +1,18 @@
 //! NumPy functions, made to return `Array`s.
 
+use std::ffi::CStr;
+use std::ptr::null_mut;
+
 use pyo3::exceptions::PyAttributeError;
-use pyo3::ffi::PyObject;
+use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
 use crate::array::{Types, adopt_all, types};
-use crate::linalg::{Product, cross, outer, product, product_into};
-use crate::reduce::norm;
+use crate::linalg::{Product, cross, outer, product, product_into, via_method};
+use crate::reduce::{norm, replace};
 use crate::select;
+use crate::{index, sort};
 
 /// Calls a NumPy function and turns the new arrays it returns into `Array`s.
 #[pyclass(frozen, dict, weakref, module = "rumpy")]
@@ -21,48 +25,153 @@ pub struct Function {
     rust: Option<Rust>,
 }
 
-type Rust = unsafe fn(
-    Python<'_>,
-    &Types,
-    &[*mut PyObject],
-    Option<&Bound<'_, PyDict>>,
-) -> Option<*mut PyObject>;
+/// The names and values of the keyword arguments.
+pub type Named = [(*mut PyObject, *mut PyObject)];
+
+/// Gets the positional arguments, for a method with the array in front, and the named ones.
+pub type Rust = unsafe fn(Python<'_>, &Types, &[*mut PyObject], &Named) -> Option<*mut PyObject>;
+
+/// The values of `names`, null for those that are not given. The first `positional` of them may be
+/// given without their name. `None` if there are others.
+pub unsafe fn arguments<const N: usize>(
+    names: [&CStr; N],
+    positional: usize,
+    args: &[*mut PyObject],
+    named: &Named,
+) -> Option<[*mut PyObject; N]> {
+    let mut values = [null_mut(); N];
+    values[..positional]
+        .get_mut(..args.len())?
+        .copy_from_slice(args);
+    for &(name, value) in named {
+        let is =
+            |n: &&CStr| unsafe { ffi::PyUnicode_CompareWithASCIIString(name, n.as_ptr()) == 0 };
+        let slot = &mut values[names.iter().position(is)?];
+        if !slot.is_null() {
+            return None; // given twice
+        }
+        *slot = value;
+    }
+    Some(values)
+}
 
 /// Where `numpy` keeps a function, and what replaces it. `None` means that NumPy has to do it.
 const PORTED: &[(&str, &str, Rust)] = &[
-    ("numpy", "where", |py, t, args, kwargs| unsafe {
-        kwargs.is_none().then(|| select::where_(py, t, args))?
+    ("numpy", "where", |py, t, args, named| unsafe {
+        named.is_empty().then(|| select::where_(py, t, args))?
     }),
-    ("numpy", "dot", |py, t, args, kwargs| unsafe {
-        let out = match (args.get(2), kwargs) {
-            (Some(&out), None) => Some(out),
-            (None, Some(k)) if k.len() == 1 => Some(k.get_item("out").ok()??.as_ptr()),
-            (None, None) => None,
-            _ => return None,
-        };
-        match out {
-            Some(out) => product_into(py, t, Product::Dot, args.get(..2)?, out),
-            None => product(py, t, Product::Dot, args),
+    ("numpy", "dot", |py, t, args, named| unsafe {
+        let [a, b, out] = arguments([c"a", c"b", c"out"], 3, args, named)?;
+        if a.is_null() || b.is_null() {
+            return None;
         }
+        if out.is_null() {
+            return product(py, t, Product::Dot, &[a, b]);
+        }
+        product_into(py, t, Product::Dot, &[a, b], out)
     }),
-    ("numpy", "inner", |py, t, args, kwargs| unsafe {
-        kwargs
-            .is_none()
+    ("numpy", "inner", |py, t, args, named| unsafe {
+        named
+            .is_empty()
             .then(|| product(py, t, Product::Inner, args))?
     }),
-    ("numpy", "vdot", |py, t, args, kwargs| unsafe {
-        kwargs
-            .is_none()
+    ("numpy", "vdot", |py, t, args, named| unsafe {
+        named
+            .is_empty()
             .then(|| product(py, t, Product::Vdot, args))?
     }),
-    ("numpy", "outer", |py, t, args, kwargs| unsafe {
-        kwargs.is_none().then(|| outer(py, t, args))?
+    ("numpy", "outer", |py, t, args, named| unsafe {
+        named.is_empty().then(|| outer(py, t, args))?
     }),
-    ("numpy", "cross", |py, t, args, kwargs| unsafe {
-        kwargs.is_none().then(|| cross(py, t, args))?
+    ("numpy", "cross", |py, t, args, named| unsafe {
+        named.is_empty().then(|| cross(py, t, args))?
     }),
     ("numpy.linalg", "norm", norm),
+    ("numpy", "sort", sort::sorted),
+    ("numpy", "argsort", sort::argsort),
+    ("numpy", "partition", sort::partitioned),
+    ("numpy", "argpartition", sort::argpartition),
+    ("numpy", "cumsum", sort::cumsum),
+    ("numpy", "cumprod", sort::cumprod),
+    ("numpy", "searchsorted", sort::searchsorted),
+    ("numpy", "median", sort::median),
+    ("numpy", "percentile", sort::percentile),
+    ("numpy", "quantile", sort::quantile),
+    ("numpy", "unique", sort::unique),
+    ("numpy", "take", index::take),
+    ("numpy", "nonzero", index::nonzero),
+    ("numpy", "flatnonzero", index::flatnonzero),
+    ("numpy", "count_nonzero", index::count_nonzero),
+    ("numpy", "bincount", index::bincount),
+    ("numpy", "histogram", index::histogram),
 ];
+
+/// Methods with the same parameters as the function, and `sort` and `partition`, which work in
+/// place.
+const METHODS: [(&CStr, Rust); 9] = [
+    (c"sort", sort::sort),
+    (c"argsort", sort::argsort),
+    (c"partition", sort::partition),
+    (c"argpartition", sort::argpartition),
+    (c"cumsum", sort::cumsum),
+    (c"cumprod", sort::cumprod),
+    (c"searchsorted", sort::searchsorted),
+    (c"take", index::take),
+    (c"nonzero", index::nonzero),
+];
+
+/// The methods of `numpy.ndarray` that `METHODS` replaces.
+pub type Replaced = [*mut PyObject; METHODS.len()];
+
+unsafe extern "C" fn method<const M: usize>(
+    this: *mut PyObject,
+    args: *const *mut PyObject,
+    nargs: ffi::Py_ssize_t,
+    names: *mut PyObject,
+) -> *mut PyObject {
+    // SAFETY: Python calls methods while attached, `args` holds `nargs` positional arguments and
+    // then one for each of the `names`.
+    unsafe {
+        let py = Python::assume_attached();
+        let t = types(py);
+        let mut all = vec![this];
+        all.extend((0..nargs).map(|i| *args.offset(i)));
+        let count = match names.is_null() {
+            true => 0,
+            false => ffi::PyTuple_Size(names),
+        };
+        let named: Vec<_> = (0..count)
+            .map(|i| (ffi::PyTuple_GetItem(names, i), *args.offset(nargs + i)))
+            .collect();
+        match METHODS[M].1(py, t, &all, &named) {
+            Some(result) => result,
+            None => via_method(py, t, t.others[M], this, args, nargs, names),
+        }
+    }
+}
+
+/// The unbound methods of `numpy.ndarray`, and ours to put in their place.
+pub fn methods(ndarray: &Bound<'_, PyAny>) -> PyResult<(Replaced, Vec<ffi::PyMethodDef>)> {
+    let functions: [ffi::PyCFunctionFastWithKeywords; METHODS.len()] = [
+        method::<0>,
+        method::<1>,
+        method::<2>,
+        method::<3>,
+        method::<4>,
+        method::<5>,
+        method::<6>,
+        method::<7>,
+        method::<8>,
+    ];
+    let mut base = [null_mut(); METHODS.len()];
+    let mut ours = Vec::new();
+    for (i, (name, _)) in METHODS.iter().enumerate() {
+        let (method, def) = replace(ndarray, name, functions[i])?;
+        base[i] = method;
+        ours.push(def);
+    }
+    Ok((base, ours))
+}
 
 #[pymethods]
 impl Function {
@@ -172,9 +281,14 @@ impl Function {
         let py = args.py();
         let rust = self.rust?;
         let args: Vec<_> = args.iter_borrowed().map(|x| x.as_ptr()).collect();
+        let kwargs: Vec<_> = kwargs.into_iter().flatten().collect();
+        let named: Vec<_> = kwargs
+            .iter()
+            .map(|(k, v)| (k.as_ptr(), v.as_ptr()))
+            .collect();
         // SAFETY: `args` holds valid objects; a non-null result is a reference we own.
         unsafe {
-            let result = rust(py, types(py), &args, kwargs)?;
+            let result = rust(py, types(py), &args, &named)?;
             Some(Bound::from_owned_ptr_or_err(py, result))
         }
     }

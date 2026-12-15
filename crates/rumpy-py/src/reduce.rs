@@ -7,11 +7,11 @@ use numpy::npyffi::{PY_ARRAY_API, PY_UFUNC_API, PyArray_Descr, PyArrayObject};
 use pyo3::exceptions::PyTypeError;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
 use rumpy::raw::{self, Extreme, RawBool};
 use rumpy::{Cast, Element, Float, MAX_NDIM, Number, Reduce};
 
 use crate::array::{Types, fields, types};
+use crate::function::{Named, arguments};
 use crate::linalg::via_method;
 use crate::operand::{Kind, Operand, with_type};
 use crate::ufunc::{DETACH_FROM, Op, memory_order, new_array, new_scalar};
@@ -173,8 +173,18 @@ impl Param {
     }
 }
 
+/// The value of exactly a `bool`, or false if it is not given.
+pub unsafe fn flag(x: *mut PyObject) -> Option<bool> {
+    unsafe {
+        match x {
+            _ if x.is_null() || x == ffi::Py_False() => Some(false),
+            _ => (x == ffi::Py_True()).then_some(true),
+        }
+    }
+}
+
 /// The value of exactly an `int`.
-unsafe fn integer(x: *mut PyObject) -> Option<i64> {
+pub unsafe fn integer(x: *mut PyObject) -> Option<i64> {
     unsafe {
         if ffi::PyLong_CheckExact(x) == 0 {
             return None;
@@ -345,7 +355,7 @@ pub unsafe fn reduce(
     }
 }
 
-unsafe fn is_dtype(py: Python<'_>, x: *mut PyObject, type_num: c_int) -> bool {
+pub unsafe fn is_dtype(py: Python<'_>, x: *mut PyObject, type_num: c_int) -> bool {
     unsafe {
         let descr = PY_ARRAY_API.PyArray_DescrFromType(py, type_num);
         // The ones that NumPy uses for native types are singletons.
@@ -601,31 +611,27 @@ pub fn replace(
     Ok((method.into_ptr(), def))
 }
 
-/// `numpy.linalg.norm(x, axis=None, keepdims=False)`. `None` means that NumPy has to do it.
+/// `numpy.linalg.norm(x, ord=None, axis=None, keepdims=False)`. `None` means that NumPy has to do it.
 pub unsafe fn norm(
     py: Python<'_>,
     t: &Types,
     args: &[*mut PyObject],
-    kwargs: Option<&Bound<'_, PyDict>>,
+    named: &Named,
 ) -> Option<*mut PyObject> {
     unsafe {
-        let [x] = *args else { return None };
-        let mut p = Params {
-            axis: null_mut(),
+        let names = [c"x", c"ord", c"axis", c"keepdims"];
+        let given = arguments(names, 4, args, named)?;
+        let none = ffi::Py_None();
+        let [x, ord, axis, keepdims] = given.map(|v| if v == none { null_mut() } else { v });
+        if x.is_null() || !ord.is_null() {
+            return None;
+        }
+        let p = Params {
+            axis,
             dtype: null_mut(),
-            keepdims: false,
+            keepdims: flag(keepdims)?,
             ddof: 0,
         };
-        for (name, value) in kwargs.into_iter().flatten() {
-            match name.extract::<&str>().ok()? {
-                "ord" if value.is_none() => {}
-                "axis" if value.is_none() => {}
-                "axis" => p.axis = value.as_ptr(),
-                "keepdims" if value.as_ptr() == ffi::Py_True() => p.keepdims = true,
-                "keepdims" if value.as_ptr() == ffi::Py_False() => {}
-                _ => return None,
-            }
-        }
         // A pair of axes is a matrix, more are a mistake.
         let one_axis = !p.axis.is_null() && ffi::PyLong_CheckExact(p.axis) != 0;
         let pair = !p.axis.is_null() && !one_axis && ffi::PyTuple_CheckExact(p.axis) != 0;

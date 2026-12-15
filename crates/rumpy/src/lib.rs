@@ -22,6 +22,9 @@
 //! - `a.slice(s![1..3, 0])?`, `t`, `permute` and `broadcast_to` give a [`View`] without copying;
 //!   `reshape`, `assign`, [`concatenate`] and [`stack`] work on arrays.
 //! - `matmul(&a, &b)?`, `vdot`, `outer`, `cross` and `a.norm()` are the products of matrices and vectors.
+//! - `a.sort()`, `argsort`, `searchsorted`, `unique`, `median`, `quantile`, `cumsum` and their
+//!   `_axis` versions sort and search; `take`, `select` (a mask), `nonzero`, `histogram` and
+//!   [`bincount`] pick and count.
 //! - The operators `+ - * / % & | ^ - !` and `+=` etc. take arrays and scalars. They panic if the
 //!   shapes do not fit. `/` is only for floats; convert integers with `a.cast::<f64>()`.
 //!   A number on the left needs its type: `1.0_f64 - &a`.
@@ -53,8 +56,8 @@ pub mod raw {
     pub use crate::linalg::{cross_raw, matmul_raw};
     pub use crate::reduce::{Extreme, any, arg, extreme, fold};
     pub use crate::sort::{
-        accumulate, argpartition_rows, argsort_rows, distinct, distinct_all, lerp, partition_rows,
-        quantile_at, quantile_rows, rows, search, sort_rows,
+        accumulate, argpartition_rows, argsort_rows, distinct, distinct_all, distinct_counts, lerp,
+        partition_rows, quantile_at, quantile_rows, rows, search, sort_rows,
     };
     pub use crate::walk::{axis_order, binary, broadcast_shape, broadcast_strides, ternary, unary};
 }

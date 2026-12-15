@@ -111,6 +111,9 @@ fn rank<T: Reduce>(pairs: &mut Vec<(T::Mask, usize)>, n: usize, get: impl Fn(usi
 /// Moves the elements that a sorted row has at `positions`, which ascend, to these positions. All
 /// before them are not larger, all after them not smaller.
 pub fn select<K: Ord>(row: &mut [K], positions: &[usize]) {
+    if row.len() <= 16 {
+        return row.sort_unstable(); // as fast, and the same result whatever the positions are
+    }
     let mut from = 0;
     for &p in positions {
         if p >= from {
@@ -220,30 +223,25 @@ pub unsafe fn search<T: Reduce>(
     v: (*const T, &[isize]),
     out: (*mut usize, &[isize]),
 ) {
-    // NumPy's algorithm: ascending `v` are found faster, and unsorted rows give the same nonsense.
-    let right = |y: T::Mask, x: T::Mask| match side {
+    let before = |y: T::Mask, x: T::Mask| match side {
         Side::Left => y < x,
         Side::Right => y <= x,
     };
-    let (mut low, mut high, mut last) = (0, n, None);
+    // NumPy's search without branches, which gives the same results for rows that are not sorted.
     let find = |x: T| {
         let x = x.rank();
-        if last.is_some_and(|last| right(last, x)) {
-            high = n;
-        } else {
-            low = 0;
-            high = if high < n { high + 1 } else { n };
+        if n == 0 {
+            return 0;
         }
-        last = Some(x);
-        while low < high {
-            let middle = low + (high - low) / 2;
-            if right(get(middle).rank(), x) {
-                low = middle + 1;
-            } else {
-                high = middle;
+        let (mut base, mut len) = (0, n);
+        while len > 1 {
+            let half = len / 2;
+            if before(get(base + half).rank(), x) {
+                base += half;
             }
+            len -= half;
         }
-        low
+        base + before(get(base).rank(), x) as usize
     };
     unsafe { in_order(shape, v, out, find) }
 }
@@ -253,7 +251,7 @@ unsafe fn in_order<A: Copy, O>(
     shape: &[usize],
     a: (*const A, &[isize]),
     out: (*mut O, &[isize]),
-    mut f: impl FnMut(A) -> O,
+    f: impl Fn(A) -> O,
 ) {
     let n = shape.last().map_or(1, |&n| n as isize);
     let last = |s: &[isize]| s.last().copied().unwrap_or(0);
@@ -336,6 +334,17 @@ pub fn distinct<T: Reduce>(mut keys: Vec<T::Mask>) -> Vec<T> {
     sort_keys(&mut keys);
     keys.dedup();
     keys.into_iter().map(T::from_key).collect()
+}
+
+/// The sorted distinct elements and how often each of them occurs.
+pub fn distinct_counts<T: Reduce>(mut keys: Vec<T::Mask>) -> (Vec<T>, Vec<usize>) {
+    sort_keys(&mut keys);
+    let (mut values, mut counts) = (Vec::new(), Vec::new());
+    for run in keys.chunk_by(|a, b| a == b) {
+        values.push(T::from_key(run[0]));
+        counts.push(run.len());
+    }
+    (values, counts)
 }
 
 /// What [`Unique`] holds, as plain vectors.
