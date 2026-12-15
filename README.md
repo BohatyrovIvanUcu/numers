@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/numpy-2.x-013243" alt="NumPy 2">
   <img src="https://img.shields.io/badge/rust-1.88%2B-b7410e" alt="Rust 1.88+">
   <img src="https://img.shields.io/badge/status-alpha-orange" alt="Early alpha">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <a href="https://github.com/partum55/numers/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
 ```python
@@ -59,7 +59,7 @@ with each result checked against NumPy before it is timed.
   thread for now, while NumPy's `a @ b` uses every core through OpenBLAS: at 512×512 that is
   0.32×, and 0.89× with NumPy on one thread too.
 
-All numbers, including the matrix functions, are in [`bench/results.md`](bench/results.md).
+All numbers, including the matrix functions, are in [`bench/results.md`](https://github.com/partum55/numers/blob/main/bench/results.md).
 They come from a 4-thread Intel Xeon at 2.1 GHz in a cloud VM, so yours will differ. To measure
 on your machine and redraw the charts:
 
@@ -73,13 +73,14 @@ python bench/charts.py          # redraws docs/assets/bench-*.svg and bench/resu
 
 ## Install
 
-numers is not on PyPI yet. Until the first release, build it from GitHub (this needs Rust 1.88+):
-
 ```bash
-uv add git+https://github.com/partum55/numers
+pip install numers
 # or
-pip install git+https://github.com/partum55/numers
+uv add numers
 ```
+
+Wheels are built for Linux (x86_64, aarch64), Windows (x64) and macOS (Intel, Apple silicon). Elsewhere
+pip builds from source, which needs Rust 1.88+. For Rust: `cargo add numers`.
 
 ## Rust
 
