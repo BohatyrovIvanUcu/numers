@@ -226,6 +226,7 @@ macro_rules! float_trait {
             fn arctanh(self) -> Self;
             fn exp(self) -> Self;
             fn log(self) -> Self;
+            fn tanh(self) -> Self;
             $(fn $name(self) -> Self;)*
             $(fn $odd(self) -> Self;)*
         }
@@ -250,6 +251,7 @@ macro_rules! float_trait {
             fn arctanh(self) -> Self { if float_trait!(@tiny $t self) { self } else { unsafe { atanh(self as f64) as $t } } }
             #[inline(always)] fn exp(self) -> Self { crate::math::Vector::exp_vector(self) }
             #[inline(always)] fn log(self) -> Self { crate::math::Vector::log_vector(self) }
+            #[inline(always)] fn tanh(self) -> Self { crate::math::Vector::tanh_vector(self) }
             $(#[inline(always)] fn $name(self) -> Self { float_trait!(@call $t self $name $($rust)?) })*
             $(#[inline(always)] fn $odd(self) -> Self {
                 if float_trait!(@tiny $t self) { self } else { float_trait!(@call $t self $odd $($odd_rust)?) }
@@ -280,7 +282,7 @@ float_trait! {
     ;
     // f(x) = x for zero and subnormal x: these give x itself there. The C library raises the
     // underflow error for them, NumPy does not.
-    expm1 = exp_m1, log1p = ln_1p, tan, arcsin = asin, arctan = atan, sinh, tanh,
+    expm1 = exp_m1, log1p = ln_1p, tan, arcsin = asin, arctan = atan, sinh,
 }
 
 macro_rules! floats {

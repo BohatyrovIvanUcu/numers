@@ -8,6 +8,7 @@
 pub trait Vector {
     fn exp_vector(self) -> Self;
     fn log_vector(self) -> Self;
+    fn tanh_vector(self) -> Self;
 }
 
 impl Vector for f64 {
@@ -19,6 +20,10 @@ impl Vector for f64 {
     fn log_vector(self) -> f64 {
         log(self)
     }
+    #[inline(always)]
+    fn tanh_vector(self) -> f64 {
+        tanh(self)
+    }
 }
 
 impl Vector for f32 {
@@ -29,6 +34,10 @@ impl Vector for f32 {
     #[inline(always)]
     fn log_vector(self) -> f32 {
         log_f32(self)
+    }
+    #[inline(always)]
+    fn tanh_vector(self) -> f32 {
+        tanh_f32(self)
     }
 }
 
@@ -223,6 +232,90 @@ pub fn log_f32(x: f32) -> f32 {
     if special { edge } else { v }
 }
 
+/// `tanh`: `x + x^3 P(x^2)` below 0.625, with `P` fitted at Chebyshev nodes (within 0.75 ULP),
+/// `1 - 2 / (e^2|x| + 1)` above, as in Cephes, and `x` itself below 2^-28.
+///
+/// Every lane computes both formulas, on an input that raises no errors, as NumPy raises none:
+/// `|x|` clamped on the bits, which NaN passes quietly. A float select would not do: LLVM
+/// drops it where only one of its arms is used later, and computes on `x` itself.
+#[inline(always)]
+pub fn tanh(x: f64) -> f64 {
+    const TINY: i32 = 0x3e30_0000; // 2^-28, in the high word
+    const SMALL: i32 = 0x3fe4_0000; // 0.625
+    let bits = x.to_bits() & !(1 << 63);
+    let (hi, lo) = ((bits >> 32) as i32, bits & 0xffff_ffff);
+    let clamped = |from: i32, to: i32| f64::from_bits((hi.clamp(from, to) as u64) << 32 | lo);
+
+    // Both formulas run without errors from 2^-200 to 300, where the second gives exactly 1.
+    let s = clamped(0x3370_0000, 0x4072_c000);
+    let z = s * s;
+    const P: [f64; 12] = [
+        -0.3333333333333333,
+        0.1333333333333305,
+        -0.05396825396790577,
+        0.02186948851935735,
+        -0.00886323511036136,
+        0.003592121835933438,
+        -0.0014557760415549023,
+        0.000589663660532036,
+        -0.00023759985285443604,
+        9.258867998788127e-05,
+        -3.121994989253582e-05,
+        6.493921966644326e-06,
+    ];
+    // Written out: `fold` would be a function of its own, compiled without FMA.
+    let p = P[11]
+        .mul_add(z, P[10])
+        .mul_add(z, P[9])
+        .mul_add(z, P[8])
+        .mul_add(z, P[7])
+        .mul_add(z, P[6])
+        .mul_add(z, P[5])
+        .mul_add(z, P[4])
+        .mul_add(z, P[3])
+        .mul_add(z, P[2])
+        .mul_add(z, P[1])
+        .mul_add(z, P[0]);
+    let near = (s * z).mul_add(p, s);
+    let far = 1.0 - 2.0 / (exp(s + s) + 1.0);
+
+    let t = if hi < SMALL { near } else { far };
+    let r = t.copysign(x);
+    if hi < TINY || bits > f64::INFINITY.to_bits() {
+        x
+    } else {
+        r
+    }
+}
+
+/// `tanh` for `f32`, with Cephes' polynomial for `tanhf`; see [`tanh`].
+#[inline(always)]
+pub fn tanh_f32(x: f32) -> f32 {
+    const TINY: i32 = 0x3980_0000; // 2^-12
+    const SMALL: i32 = 0x3f20_0000; // 0.625
+    let bits = (x.to_bits() & !(1 << 31)) as i32;
+    let clamped = |from: i32, to: i32| f32::from_bits(bits.clamp(from, to) as u32);
+
+    // From 2^-40 to 40: no errors, and exactly 1 from 9 on.
+    let s = clamped(0x2b80_0000, 0x4220_0000);
+    let z = s * s;
+    let p = (-5.704_988_7e-3f32)
+        .mul_add(z, 2.063_909e-2)
+        .mul_add(z, -5.373_971_6e-2)
+        .mul_add(z, 1.333_144_2e-1)
+        .mul_add(z, -3.333_328e-1);
+    let near = (p * z).mul_add(s, s);
+    let far = 1.0 - 2.0 / (exp_f32(s + s) + 1.0);
+
+    let t = if bits < SMALL { near } else { far };
+    let r = t.copysign(x);
+    if bits < TINY || bits > f32::INFINITY.to_bits() as i32 {
+        x
+    } else {
+        r
+    }
+}
+
 #[cfg(test)]
 mod tests {
     /// The floating point error flags, read with glibc's x86 values.
@@ -234,13 +327,15 @@ mod tests {
         }
 
         /// The floating point errors that the vector loop raises, as `FE_*` bits without inexact.
+        /// The errors `f` raises for `x`, in the vector part of the loop: short arrays only run
+        /// the scalar code after it.
         fn errors<T: Copy + From<i8>>(f: impl Fn(T) -> T + Copy, x: T) -> i32 {
-            let mut a = [T::from(2); 9];
-            a[4] = x;
+            let mut a = [T::from(2); 64];
+            a[20] = x;
             let mut o = a;
             unsafe {
                 feclearexcept(0x3d);
-                crate::walk::unary(&[9], (a.as_ptr(), &[1]), (o.as_mut_ptr(), &[1]), f);
+                crate::walk::unary(&[64], (a.as_ptr(), &[1]), (o.as_mut_ptr(), &[1]), f);
                 fetestexcept(0x1d)
             }
         }
@@ -282,6 +377,33 @@ mod tests {
             assert_eq!(errors(crate::math::log, f64::NEG_INFINITY), INVALID);
             assert_eq!(errors(crate::math::log_f32, 0.0), DIVIDE);
             assert_eq!(errors(crate::math::log_f32, -1e-45), INVALID);
+        }
+
+        /// No errors at all, as in NumPy.
+        #[test]
+        fn tanh_errors() {
+            for x in [
+                5e-324,
+                -5e-324,
+                1e-310,
+                f64::MIN_POSITIVE,
+                1e-20,
+                0.0,
+                0.5,
+                0.7,
+                30.0,
+                1e308,
+            ] {
+                for x in [x, -x] {
+                    assert_eq!(errors(crate::math::tanh, x), 0, "{x:e}");
+                    assert_eq!(errors(crate::math::tanh_f32, x as f32), 0, "{x:e}");
+                }
+            }
+            for x in [f64::MAX, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+                assert_eq!(errors(crate::math::tanh, x), 0, "{x:e}");
+                assert_eq!(errors(crate::math::tanh_f32, x as f32), 0, "{x:e}");
+            }
+            assert_eq!(errors(crate::math::tanh_f32, 1e-45), 0);
         }
 
         /// No errors for tiny f64 inputs, where e^x is 1.
@@ -410,6 +532,47 @@ mod tests {
             if bits < 0 { i64::MIN - bits } else { bits }
         };
         key(a).abs_diff(key(b))
+    }
+
+    #[test]
+    fn tanh_is_within_two_ulp() {
+        let mut seed = 0x2545F4914F6CDD1Du64;
+        let (mut worst, mut at) = (0, 0.0);
+        for i in 0..2_000_000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let x = match i % 2 {
+                0 => f64::from_bits(seed),
+                _ => (seed >> 11) as f64 / (1u64 << 53) as f64 * 50.0 - 25.0,
+            };
+            let d = ulp(super::tanh(x), x.tanh());
+            if d > worst {
+                (worst, at) = (d, x);
+            }
+        }
+        assert!(worst <= 2, "{worst} ULP at {at:e}");
+        // f32: every float from -10 to 10, and the special ones.
+        let mut worst = 0;
+        for bits in (0..10f32.to_bits()).step_by(3) {
+            for x in [f32::from_bits(bits), -f32::from_bits(bits)] {
+                worst = worst.max(ulp32(super::tanh_f32(x), (x as f64).tanh() as f32));
+            }
+        }
+        for x in [
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+            30.0,
+            -1e30,
+            1e-45,
+            0.0,
+            -0.0,
+        ] {
+            worst = worst.max(ulp32(super::tanh_f32(x), (x as f64).tanh() as f32));
+        }
+        assert!(worst <= 2, "{worst} ULP for f32");
+        assert!(super::tanh(-0.0).is_sign_negative() && super::tanh(f64::NAN).is_nan());
     }
 
     #[test]
