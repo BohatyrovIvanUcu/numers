@@ -55,9 +55,16 @@ pub(crate) unsafe fn parse_dtype(
             return None;
         }
         let type_num = (*descr).fields.type_num;
+        // Only the builtin dtype of its type: byte-swapped, structured or with metadata it is not.
+        let builtin = PY_ARRAY_API.PyArray_DescrFromType(py, type_num);
+        let plain = builtin == descr;
+        ffi::Py_XDECREF(builtin.cast());
         ffi::Py_DECREF(descr.cast());
+        if builtin.is_null() {
+            ffi::PyErr_Clear();
+        }
         let kind = Kind::from_type_num(type_num)?;
-        Some((kind, type_num))
+        plain.then_some((kind, type_num))
     }
 }
 
@@ -194,6 +201,21 @@ unsafe fn fill_one(ptr: *mut u8, count: usize, kind: Kind) {
     }
 }
 
+/// The order of a new array like `a` with `shape`. K keeps the order of `a` only if the number of
+/// axes stays, else it is C, as in NumPy.
+unsafe fn like_order(order_obj: *mut PyObject, a: &Operand, shape: &[usize]) -> Option<c_int> {
+    unsafe {
+        match parse_order(order_obj, true)? {
+            -1 if shape.len() != a.ndim => Some(0),
+            -1 => {
+                let sa = a.elements(a.shape());
+                memory_order(a.shape(), &[&sa[..a.ndim]])
+            }
+            o => Some(o),
+        }
+    }
+}
+
 unsafe fn like_filled(
     py: Python<'_>,
     t: &Types,
@@ -227,13 +249,7 @@ unsafe fn like_filled(
             parse_shape(shape_obj)?
         };
         let (kind, type_num) = parse_dtype(py, dtype_obj, (a.kind, a.type_num))?;
-        let order = match parse_order(order_obj, true)? {
-            -1 => {
-                let sa = a.elements(a.shape());
-                memory_order(a.shape(), &[&sa[..a.ndim]])?
-            }
-            o => o,
-        };
+        let order = like_order(order_obj, &a, &shape)?;
         let new = new_array(py, t, type_num, &shape, order);
         if new.is_null() {
             return Some(new);
@@ -373,13 +389,7 @@ pub unsafe fn full_like(
             parse_shape(shape_obj)?
         };
         let (kind, type_num) = parse_dtype(py, dtype_obj, (a.kind, a.type_num))?;
-        let order = match parse_order(order_obj, true)? {
-            -1 => {
-                let sa = a.elements(a.shape());
-                memory_order(a.shape(), &[&sa[..a.ndim]])?
-            }
-            o => o,
-        };
+        let order = like_order(order_obj, &a, &shape)?;
         let mut val = Operand::new(py, t, fill_obj)?;
         if val.ndim != 0 {
             return None;

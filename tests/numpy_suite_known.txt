@@ -40,3 +40,10 @@ suite._core.test_multiarray.TestBinop::test_ufunc_binop_interaction
 
 # Replaces the C loop inside numpy.negative. We do not use that loop.
 suite._core.test_umath.TestReplaceLoopBySignature::test_replace_loop
+
+# On AVX-512 CPUs NumPy's float64 power uses SVML, which can differ from libm pow in the last bit.
+# numers uses libm pow everywhere; these compare NumPy's logspace with ours exactly.
+suite._core.test_function_base.TestLogspace::test_physical_quantities
+suite._core.test_function_base.TestLogspace::test_subclass
+suite._core.test_function_base.TestGeomspace::test_physical_quantities
+suite._core.test_function_base.TestGeomspace::test_subclass

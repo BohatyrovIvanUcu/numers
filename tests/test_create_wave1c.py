@@ -231,3 +231,50 @@ def test_meshgrid_indices_and_windows():
     for mlen in (-1, 0, 1, 5, 12):
         assert numers.kaiser._in_rust(mlen, 4.5)
         check_call("kaiser", [mlen, 4.5], ulp=4)
+
+
+def test_creation_keeps_dtype_and_raises_like_numpy():
+    # Byte order and fields of the dtype are kept: NumPy makes those arrays.
+    for make in (lambda d: numers.arange(3, dtype=d), lambda d: numers.zeros(3, d),
+                 lambda d: numers.array([1, 2, 3], dtype=d), lambda d: numers.arange(3.0).astype(d)):
+        assert make(">i4").dtype == numpy.dtype(">i4")
+        assert make(">f8").dtype == numpy.dtype(">f8")
+    assert numers.zeros(2, ("i4", [("a", "<i2"), ("b", "<i2")])).dtype.names == ("a", "b")
+    a = numers.arange(4, dtype="i2")
+    assert numers.array(a, dtype=numpy.dtype("i2").newbyteorder(), copy=None) is not a
+    b = numers.arange(4, dtype="l")
+    assert numers.array(b, dtype="q", copy=None).base is b
+
+    # Lists are read into the dtype asked for, without a detour through float64 or wrapping.
+    big = [9923372036854775807, 104783749223640]
+    assert numers.array(big, dtype=numpy.uint64).tolist() == big
+    for value in (128, -129):
+        with pytest.raises(OverflowError):
+            numers.array([value], dtype=numpy.int8)
+    with pytest.raises(OverflowError):
+        numers.array(300, dtype=numpy.int8, ndmin=1)
+    with pytest.raises(OverflowError):
+        numers.array([numpy.uint64(2**64 - 1)], dtype=numpy.int64)
+
+    # Errors from reading a list stand, instead of being read again by NumPy. Here the item
+    # changes the list while it is read, which NumPy reports once.
+    obj = []
+
+    class Bad:
+        def __len__(self):
+            obj[0][0] = 2
+            raise ValueError("not a sequence")
+
+        def __getitem__(self, i):
+            pass
+
+    obj.append([numpy.array(2), Bad()])
+    with pytest.raises(RuntimeError):
+        numers.array(obj)
+
+    # A like function with a shape of another length is in C order, as in NumPy.
+    f = numpy.arange(6).reshape((2, 3), order="F")
+    for like in ("zeros_like", "ones_like", "empty_like"):
+        assert getattr(numers, like)(f, shape=(5, 6, 7)).flags.c_contiguous
+        assert getattr(numers, like)(f, shape=(5, 6)).flags.f_contiguous
+    assert numers.full_like(f, 1, shape=(5, 6, 7)).flags.c_contiguous
