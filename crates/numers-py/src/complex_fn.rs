@@ -301,7 +301,7 @@ pub unsafe fn real(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
         }
         let f = fields(t, val)?;
         let op = Operand::from_array(f)?;
-        if ffi::Py_TYPE(val) == t.array || op.ndim == 0 {
+        if ffi::Py_TYPE(val) == t.array || ffi::Py_TYPE(val) == t.native_type || op.ndim == 0 {
             return Some(ffi::Py_NewRef(val));
         }
         view_from(
@@ -410,7 +410,7 @@ pub unsafe fn real_if_close(
                     c.writeable,
                 );
             }
-            if ffi::Py_TYPE(a) == t.array {
+            if ffi::Py_TYPE(a) == t.array || ffi::Py_TYPE(a) == t.native_type {
                 return Some(ffi::Py_NewRef(a));
             }
             return view_from(
@@ -425,7 +425,7 @@ pub unsafe fn real_if_close(
             );
         }
         let op = array(t, a)?;
-        if ffi::Py_TYPE(a) == t.array {
+        if ffi::Py_TYPE(a) == t.array || ffi::Py_TYPE(a) == t.native_type {
             return Some(ffi::Py_NewRef(a));
         }
         let f = fields(t, a)?;

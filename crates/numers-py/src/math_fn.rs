@@ -269,7 +269,7 @@ pub unsafe fn nan_to_num(
         let a = array(t, x)?;
         if !do_copy {
             let f = fields(t, x)?;
-            if ffi::Py_TYPE(x) != t.array
+            if (ffi::Py_TYPE(x) != t.array && ffi::Py_TYPE(x) != t.native_type)
                 || f.flags & (NPY_ARRAY_WRITEABLE | WARN_ON_WRITE) != NPY_ARRAY_WRITEABLE
             {
                 return None;
