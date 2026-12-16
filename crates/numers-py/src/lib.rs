@@ -13,6 +13,7 @@ mod linalg_fn;
 mod manip_fn;
 mod math_fn;
 mod nan_fn;
+mod native;
 mod operand;
 mod ops;
 mod random_fn;
@@ -28,6 +29,10 @@ use pyo3::prelude::*;
 fn _numers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("Array", array::create_type(m.py())?)?;
     m.add_class::<function::Function>()?;
+    // Not `add_class`: that would name it `Array` here, which is the ndarray subclass.
+    m.add("NativeArray", m.py().get_type::<native::NativeArray>())?;
+    m.add("dtype", m.py().get_type::<native::PyDType>())?;
+    m.add_function(wrap_pyfunction!(native::_wrap, m)?)?;
     m.add_class::<random_fn::PyGenerator>()?;
     m.add_class::<random_fn::PyPcg64>()?;
     m.add_class::<random_fn::PySeedSequence>()?;

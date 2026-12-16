@@ -1,0 +1,100 @@
+"""numers.native.Array: numers' own array, seen by NumPy without copies."""
+
+import copy
+import pickle
+
+import numpy
+import pytest
+
+import numers
+import numers.native as nn
+
+
+def test_type_and_dtype():
+    a = nn.arange(12.0).reshape(3, 4)
+    assert type(a) is nn.Array and not isinstance(a, numpy.ndarray)
+    assert nn.ndarray is nn.Array
+    assert a.dtype == numpy.float64 and a.dtype == "f8" and a.dtype == nn.dtype("float64")
+    assert a.dtype != "f4" and hash(a.dtype) == hash(numpy.dtype("float64"))
+    assert (a.shape, a.ndim, a.size, a.itemsize, a.nbytes, a.strides) == ((3, 4), 2, 12, 8, 96, (32, 8))
+    assert repr(nn.dtype("int32")) == "dtype('int32')" and nn.dtype("int32").type is numpy.int32
+    assert pickle.loads(pickle.dumps(nn.dtype("u2"))) == "uint16"
+    with pytest.raises(TypeError):
+        nn.dtype("U3")
+
+
+def test_numpy_sees_the_same_memory():
+    a = nn.zeros((2, 3))
+    v = a.to_numpy()
+    assert type(v) is numpy.ndarray and numpy.shares_memory(v, numpy.asarray(a))
+    v[1, 2] = 5.0
+    assert a[1, 2] == 5.0
+    m = memoryview(a)
+    assert (m.format, m.shape, m.strides, m.readonly) == ("d", (2, 3), (24, 8), False)
+    b = nn.asarray(v)  # back without a copy
+    b[0, 0] = 7.0
+    assert v[0, 0] == 7.0 and a[0, 0] == 7.0
+
+
+def test_views_and_writes():
+    a = nn.arange(12.0).reshape(3, 4)
+    b = a[:, 1::2]
+    assert type(b) is nn.Array and b.shape == (3, 2) and not b.c_contiguous
+    b[0, 0] = 100.0
+    assert a[0, 1] == 100.0
+    del a
+    assert b.sum() == 100.0 + 3 + 5 + 7 + 9 + 11  # the view keeps the memory alive
+    t = nn.ones((2, 3)).T
+    assert t.f_contiguous and t.shape == (3, 2)
+
+
+def test_results_are_ours():
+    a = nn.arange(6.0)
+    for r in (a + 1, -a, a[a > 2], numpy.sin(a), numpy.mean(a.reshape(2, 3), axis=0), nn.linalg.inv(nn.eye(3)),
+              nn.random.default_rng(1).normal(size=3), nn.fft.fft(a), nn.add.accumulate(a), a.copy()):
+        assert type(r) is nn.Array, type(r)
+    assert type(a.sum()) is numpy.float64
+    assert type(nn.linalg.svd(nn.eye(2)).S) is nn.Array
+    assert type(nn.array(["x"])) is numpy.ndarray  # strings stay NumPy's for now
+    assert repr(nn.arange(3)) == "array([0, 1, 2])"
+
+
+def test_in_place_and_out():
+    a = nn.ones(4)
+    same = a
+    a += 1
+    assert a is same and (a.to_numpy() == 2).all()
+    out = nn.empty(4)
+    assert nn.add(a, 1, out=out) is out and out[0] == 3
+    a.sort()
+
+
+def test_read_only():
+    a = nn.arange(3.0)
+    a.writeable = False
+    with pytest.raises(ValueError):
+        a[0] = 1
+    assert memoryview(a).readonly and not numpy.frombuffer(a, dtype="u1").flags.writeable
+    with pytest.raises(ValueError):
+        a.writeable = True
+    assert not a.to_numpy().flags.writeable
+
+
+def test_copies():
+    a = nn.arange(6).reshape(2, 3)
+    for c in (copy.copy(a), copy.deepcopy(a), pickle.loads(pickle.dumps(a)), a.copy(), a.copy("F")):
+        assert type(c) is nn.Array and (c.to_numpy() == a.to_numpy()).all()
+        assert not numpy.shares_memory(c.to_numpy(), a.to_numpy())
+    assert a.copy("F").f_contiguous
+
+
+def test_old_type_untouched():
+    a = numers.arange(3.0)
+    assert type(a) is numers.Array and isinstance(a, numpy.ndarray)
+    assert pickle.loads(pickle.dumps(a)).tolist() == [0.0, 1.0, 2.0]
+
+
+def test_libraries():
+    pd = pytest.importorskip("pandas")
+    a = nn.arange(6.0).reshape(3, 2)
+    assert pd.DataFrame(a).shape == (3, 2)
