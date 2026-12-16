@@ -19,7 +19,7 @@ use pyo3::types::PyTuple;
 use crate::array::{Types, adopt_all, fields, plain, types};
 use crate::linalg::{Product, product, product_into};
 use crate::linalg_fn::{matvec_impl, vecdot_impl, vecmat_impl};
-use crate::operand::{Kind, Operand, Weight};
+use crate::operand::{Kind, Operand, Weight, common_number};
 use crate::reduce::ufunc_reduce;
 use crate::select;
 
@@ -285,15 +285,16 @@ pub fn common(op: Op, args: &[Operand]) -> Option<(Kind, c_int)> {
             true => kind.as_float().max(x.kind.as_float()),
             false => kind.promote(x.kind),
         };
-        // `long long` next to another type may stay `long long`, although `long` is the same.
-        if x.type_num != x.kind.type_num() || type_num != kind.type_num() {
+        let number = common_number((kind, type_num), (x.kind, x.type_num), both)?;
+        // `long long` next to a narrower type stays `long long` in some ufuncs and becomes `long` in others.
+        if number != both.type_num() {
             return None;
         }
         // NumPy compares int64 and uint64 without rounding them to floats.
         if op.compares() && both.is_float() && !kind.is_float() && !x.kind.is_float() {
             return None;
         }
-        (kind, type_num) = (both, both.type_num());
+        (kind, type_num) = (both, number);
     }
     for x in args {
         if x.weight != Weight::Typed && type_num != kind.type_num() {

@@ -44,6 +44,22 @@ pub(crate) use with_type;
 
 const LONG_IS_64: bool = size_of::<c_long>() == 8;
 
+/// NumPy's type number for `both`, the common type of `a` and `b`: the wider one keeps its own
+/// number (`long long` stays `long long`, `long` stays `long` on Windows), a type neither has gets
+/// the usual one. `None` for one type under two numbers, where NumPy has rules of its own.
+pub fn common_number(
+    (k1, n1): (Kind, c_int),
+    (k2, n2): (Kind, c_int),
+    both: Kind,
+) -> Option<c_int> {
+    match (both == k1, both == k2) {
+        (true, true) => (n1 == n2).then_some(n1),
+        (true, false) => Some(n1),
+        (false, true) => Some(n2),
+        (false, false) => Some(both.type_num()),
+    }
+}
+
 impl Kind {
     /// The type of positions, `numpy.intp`.
     pub const POSITION: Kind = if size_of::<usize>() == 8 { I64 } else { I32 };

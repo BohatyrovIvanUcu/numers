@@ -68,7 +68,24 @@ unsafe fn view_of<T>(op: &Operand) -> Option<View<'_, T>> {
 }
 
 /// Creates a Python `Array` (or 0-D `ndarray` / NumPy scalar) from a `numers::Array<T>`.
+/// Takes the GIL back first: it is called inside `watched`, which lets it go for large work.
 unsafe fn to_py<T: Copy>(
+    py: Python<'_>,
+    t: &Types,
+    type_num: c_int,
+    arr: Array<T>,
+    scalar_if_0d: bool,
+    order: c_int,
+) -> Output {
+    unsafe {
+        let gil = ffi::PyGILState_Ensure();
+        let out = to_py_held(py, t, type_num, arr, scalar_if_0d, order);
+        ffi::PyGILState_Release(gil);
+        out
+    }
+}
+
+unsafe fn to_py_held<T: Copy>(
     py: Python<'_>,
     t: &Types,
     type_num: c_int,

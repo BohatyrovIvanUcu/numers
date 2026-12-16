@@ -378,3 +378,11 @@ def test_refcounts_and_order():
     assert f_res.flags.f_contiguous
     numpy.testing.assert_allclose(numpy.asarray(f_res), numpy.asarray(a) @ numpy.asarray(b))
 
+
+
+def test_large_work_without_the_gil():
+    # Large enough for `watched` to let the GIL go; the result used to be made without it.
+    a = numpy.arange(160 * 160 * 120).reshape(1, 1, 1, 160, 160, 120)
+    b = numpy.arange(160 * 160 * 120 * 3).reshape(160, 160, 120, 3)
+    want = numpy.einsum("...lmn,lmno->...o", a, b)
+    numpy.testing.assert_array_equal(numers.einsum("...lmn,lmno->...o", a.view(numers.Array), b), want)

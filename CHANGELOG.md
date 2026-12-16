@@ -23,6 +23,10 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the 
   `count_nonzero` and stable `sort` give arrays in the same order as NumPy again.
 - `ptp` of floats with NaN runs in Rust instead of going back to NumPy.
 - `gradient` with coordinates no longer warns about an overflow that did not happen.
+- `einsum`, `kron`, `tensordot` and other linalg functions no longer crash on large
+  inputs: they made their result while the GIL was released.
+- On Windows, `numpy.int32` arrays (C `long` there) run in Rust next to other types,
+  and `frexp` and `spacing` of inf and NaN give what NumPy gives there.
 
 ## [0.1.6] - 2026-12-15
 

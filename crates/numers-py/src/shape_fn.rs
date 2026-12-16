@@ -21,7 +21,7 @@ use pyo3::prelude::*;
 
 use crate::array::{Types, fields};
 use crate::function::{Named, arguments};
-use crate::operand::{Operand, Weight};
+use crate::operand::{Operand, Weight, common_number};
 use crate::reduce::{flag, integer};
 use crate::sort::{array, none_is_null, position, target, tuple};
 use crate::ufunc::new_array;
@@ -1143,10 +1143,10 @@ unsafe fn join_impl(
         for op in &ops[1..] {
             if op.type_num != type_num {
                 let both = kind.promote(op.kind);
-                if op.type_num != op.kind.type_num() || type_num != kind.type_num() {
-                    return None;
-                }
-                (kind, type_num) = (both, both.type_num());
+                (kind, type_num) = (
+                    both,
+                    common_number((kind, type_num), (op.kind, op.type_num), both)?,
+                );
             }
         }
         for op in &mut ops {

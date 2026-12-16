@@ -18,7 +18,7 @@ use pyo3::types::{PyList, PyTuple};
 use crate::array::Types;
 use crate::function::{Named, arguments};
 use crate::linalg::watched;
-use crate::operand::{Kind, Operand, Weight, with_type};
+use crate::operand::{Kind, Operand, Weight, common_number, with_type};
 use crate::reduce::{flag, integer, is_dtype};
 use crate::sort::{array, is_text, items, none_is_null, position, row, target, tuple};
 use crate::ufunc::{Op, common, memory_order, new_array, new_scalar};
@@ -362,11 +362,9 @@ pub unsafe fn diff(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
         let mut kind = a.kind;
         let mut type_num = a.type_num;
         for part in pre.iter().chain(app.iter()) {
-            if part.type_num != part.kind.type_num() || type_num != kind.type_num() {
-                return None;
-            }
-            kind = kind.promote(part.kind);
-            type_num = kind.type_num();
+            let both = kind.promote(part.kind);
+            type_num = common_number((kind, type_num), (part.kind, part.type_num), both)?;
+            kind = both;
         }
 
         let a_shape = a.shape().to_vec();

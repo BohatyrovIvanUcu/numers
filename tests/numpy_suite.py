@@ -22,8 +22,10 @@ MODULES = ["test_numeric", "test_umath", "test_ufunc", "test_multiarray", "test_
 
 def run(root, paths):
     report = root / "report.xml"
-    subprocess.run([sys.executable, "-m", "pytest", "-q", "--continue-on-collection-errors", "-p", "no:cacheprovider", "-p", "no:randomly",
-                    f"--junitxml={report}", "-o", "junit_family=xunit1", *map(str, paths)], cwd=root, capture_output=True)
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "--continue-on-collection-errors", "-p", "no:cacheprovider", "-p", "no:randomly",
+                           f"--junitxml={report}", "-o", "junit_family=xunit1", *map(str, paths)], cwd=root, capture_output=True, text=True)
+    if not report.exists():
+        sys.exit(f"pytest in {root.name} left no report (exit {done.returncode}):\n{done.stdout[-3000:]}{done.stderr[-3000:]}")
     results = {}
     for case in ET.parse(report).iter("testcase"):
         bad = case.find("failure") if case.find("failure") is not None else case.find("error")

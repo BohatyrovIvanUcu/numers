@@ -350,6 +350,11 @@ macro_rules! float_trait {
             #[inline]
             fn spacing(self) -> Self {
                 if !self.is_finite() {
+                    // NumPy's spacing goes through the C library, and Windows' warns of NaN too.
+                    if cfg!(windows) && self.is_nan() {
+                        let inf = std::hint::black_box(<$t>::INFINITY);
+                        std::hint::black_box(inf - inf);
+                    }
                     return <$t>::NAN;
                 }
                 if self == 0.0 {
@@ -371,8 +376,11 @@ macro_rules! float_trait {
             }
             #[inline]
             fn frexp(self) -> (Self, i32) {
-                if !self.is_finite() || self == 0.0 {
+                if self == 0.0 {
                     (self, 0)
+                } else if !self.is_finite() {
+                    // What the C library gives, so what NumPy gives: Windows' frexp says -1.
+                    (self, if cfg!(windows) { -1 } else { 0 })
                 } else {
                     float_trait!(@frexp $t self)
                 }
