@@ -43,7 +43,7 @@ def check_one(got, want, check_flags=False):
         assert type(got) is type(want), f"{type(got)} != {type(want)}"
         assert got == want
         return
-    assert type(got) is (numers.Array if want.ndim else numpy.ndarray)
+    assert type(got) is (numers.Array if want.ndim or numers._NATIVE else numpy.ndarray)  # native 0-d: numers' own
     assert (got.dtype, got.dtype.char, got.shape) == (want.dtype, want.dtype.char, want.shape)
     if check_flags:
         for flag in ("c_contiguous", "f_contiguous", "writeable", "aligned"):

@@ -345,23 +345,47 @@ pub unsafe fn via_method(
     names: *mut PyObject,
 ) -> *mut PyObject {
     unsafe {
-        let native = ffi::Py_TYPE(this) == t.native_type;
-        let this = plain(py, t, this);
-        if this.is_null() {
-            return this;
-        }
         let keywords = if names.is_null() {
             0
         } else {
             ffi::PyTuple_Size(names)
         };
+        let args = std::slice::from_raw_parts(args, (nargs + keywords) as usize);
+        if ffi::Py_TYPE(this) == t.native_type {
+            // NumPy's views for all numers arrays, also out=, which comes back as itself.
+            let mut seen = Vec::new();
+            let all = std::iter::once(&this)
+                .chain(args)
+                .map(|&x| crate::native::to_numpy(py, &Bound::from_borrowed_ptr(py, x), &mut seen))
+                .collect::<PyResult<Vec<_>>>();
+            let all = match all {
+                Ok(all) => all,
+                Err(e) => {
+                    e.restore(py);
+                    return null_mut();
+                }
+            };
+            let all: Vec<_> = all.iter().map(|x| x.as_ptr()).collect();
+            let result = ffi::PyObject_Vectorcall(method, all.as_ptr(), nargs as usize + 1, names);
+            let Some(result) = Bound::from_owned_ptr_or_opt(py, result) else {
+                return null_mut();
+            };
+            return crate::native::from_numpy(py, &result, &seen).map_or_else(
+                |e| {
+                    e.restore(py);
+                    null_mut()
+                },
+                Bound::into_ptr,
+            );
+        }
+        let this = plain(py, t, this);
+        if this.is_null() {
+            return this;
+        }
         let mut all = vec![this];
-        all.extend((0..(nargs + keywords) as usize).map(|i| *args.add(i)));
+        all.extend(args);
         let result = ffi::PyObject_Vectorcall(method, all.as_ptr(), nargs as usize + 1, names);
         ffi::Py_DECREF(this);
-        if native {
-            return crate::native::ours(py, result);
-        }
         adopt(t, result)
     }
 }

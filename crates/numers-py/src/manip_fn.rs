@@ -2399,6 +2399,7 @@ pub unsafe fn piecewise(
             let first = seq_item(cond_o, ct, 0);
             let items: Vec<_> = if ffi::PyList_Check(first) == 0
                 && ffi::PyObject_TypeCheck(first, t.ndarray) == 0
+                && ffi::Py_TYPE(first) != t.native_type
             {
                 vec![cond_o]
             } else {

@@ -123,7 +123,11 @@ unsafe fn take_from(
 pub unsafe fn get(py: Python<'_>, t: &Types, obj: *mut PyObject, key: *mut PyObject) -> Output {
     unsafe {
         let is_array = fields(t, key).is_some();
-        let fancy = |x| ffi::PyList_Check(x) != 0 || numpy::npyffi::PyArray_Check(py, x) != 0;
+        let fancy = |x| {
+            ffi::PyList_Check(x) != 0
+                || numpy::npyffi::PyArray_Check(py, x) != 0
+                || ffi::Py_TYPE(x) == t.native_type
+        };
         let parts = || items(key).into_iter().flatten();
         if !fancy(key) && !(ffi::PyTuple_CheckExact(key) != 0 && parts().any(fancy)) {
             return None;
@@ -143,7 +147,20 @@ pub unsafe fn get(py: Python<'_>, t: &Types, obj: *mut PyObject, key: *mut PyObj
         if plain.is_null() {
             return Some(plain);
         }
-        let result = ffi::PyObject_GetItem(plain, key);
+        // NumPy's views for numers arrays in the key, which NumPy would not see as arrays.
+        let key = match crate::native::to_numpy(
+            py,
+            &Bound::from_borrowed_ptr(py, key),
+            &mut Vec::new(),
+        ) {
+            Ok(key) => key,
+            Err(e) => {
+                ffi::Py_DECREF(plain);
+                e.restore(py);
+                return Some(null_mut());
+            }
+        };
+        let result = ffi::PyObject_GetItem(plain, key.as_ptr());
         ffi::Py_DECREF(plain);
         Some(adopt(t, result))
     }
@@ -413,7 +430,12 @@ pub unsafe fn histogram(
                 true => 10i64.into_pyobject(py)?.into_any(),
                 false => Bound::from_borrowed_ptr(py, bins),
             };
-            let a = Bound::from_borrowed_ptr(py, obj);
+            // NumPy's view, which NumPy does not hand back to numers.
+            let a = crate::native::numpy_of(py, obj);
+            if a.is_null() {
+                return Err(PyErr::fetch(py));
+            }
+            let a = Bound::from_borrowed_ptr(py, a);
             py.import("numpy")?
                 .getattr("histogram_bin_edges")?
                 .call1((a, bins, optional(range)))

@@ -28,7 +28,7 @@ def same(got, want, flags=True, zero_signs=False):
             return
         numpy.testing.assert_equal(got, want)
         return
-    assert type(got) is (numers.Array if want.ndim else numpy.ndarray)
+    assert type(got) is (numers.Array if want.ndim or numers._NATIVE else numpy.ndarray)  # native 0-d: numers' own
     assert got.dtype.char == want.dtype.char
     if flags:
         assert str(got.flags) == str(want.flags)
