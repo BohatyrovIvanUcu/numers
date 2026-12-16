@@ -232,3 +232,14 @@ def test_indices_packbits_and_conversions():
     check_call(numpy.asarray, numers.asarray, [[[1, 2], [3, 4]]])
     assert numers.asanyarray._in_rust(ours(src))
     check_call(numpy.asanyarray, numers.asanyarray, [src])
+
+
+def test_non_native_byte_order_is_kept():
+    # A dtype in the other byte order goes to NumPy, which keeps it.
+    swapped = numpy.dtype(numpy.float64).newbyteorder()
+    a = ours(numpy.arange(4.0))
+    assert not numers.astype._in_rust(a, swapped)
+    assert a.astype(swapped).dtype == swapped
+    assert numers.empty(4, dtype=swapped).dtype == swapped
+    assert numers.concatenate((a, a), dtype=swapped).dtype == swapped
+    assert numers.astype._in_rust(a, numpy.dtype("<f8" if numpy.little_endian else ">f8"))

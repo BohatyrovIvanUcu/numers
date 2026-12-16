@@ -1243,28 +1243,77 @@ fn intern_char_label(
     }
 }
 
-/// Computes a contraction path and summary report for `spec`.
+/// Computes a contraction path and summary report for `spec`, as NumPy's `einsum_path` does.
 pub fn einsum_path(spec: &EinsumSpec, optimize: EinsumOptimize) -> EinsumPath {
     let n = spec.inputs.len();
-    if n == 1 || optimize == EinsumOptimize::None {
-        let steps = if n > 1 {
-            vec![(0..n).collect()]
-        } else {
-            vec![vec![0]]
-        };
-        let naive_flops = estimate_total_flops(&spec.inputs, &spec.dim_sizes);
-        let report = format_path_report(spec, &steps, naive_flops, naive_flops, 1);
-        return EinsumPath { steps, report };
-    }
-
-    let steps = match optimize {
-        EinsumOptimize::Optimal if n <= 6 => optimal_path(spec),
-        _ => greedy_path(spec),
+    let sets: Vec<Labels> = spec
+        .inputs
+        .iter()
+        .map(|x| x.iter().copied().collect())
+        .collect();
+    let output: Labels = spec.output.iter().copied().collect();
+    let all: Labels = sets.iter().flatten().copied().collect();
+    // The largest operand or output, counting a repeated label each time, bounds intermediates.
+    let limit = spec
+        .inputs
+        .iter()
+        .chain([&spec.output])
+        .map(|x| size_of_labels(x, &spec.dim_sizes))
+        .max()
+        .unwrap_or(1);
+    let steps = if optimize == EinsumOptimize::None || n <= 2 || all == output {
+        vec![(0..n).collect()]
+    } else if optimize == EinsumOptimize::Optimal {
+        optimal_path(sets, &output, &spec.dim_sizes, limit)
+    } else {
+        greedy_path(sets, &output, &spec.dim_sizes, limit)
     };
     let naive_flops = estimate_total_flops(&spec.inputs, &spec.dim_sizes);
-    let (opt_flops, largest) = eval_path_cost(spec, &steps);
+    let (opt_flops, largest) = if steps.len() == 1 {
+        (naive_flops, 1)
+    } else {
+        eval_path_cost(spec, &steps)
+    };
     let report = format_path_report(spec, &steps, naive_flops, opt_flops, largest);
     EinsumPath { steps, report }
+}
+
+type Labels = BTreeSet<usize>;
+
+fn size_of_labels<'a>(labels: impl IntoIterator<Item = &'a usize>, dims: &[usize]) -> u128 {
+    labels
+        .into_iter()
+        .fold(1, |n, &x| n.saturating_mul(dims[x] as u128))
+}
+
+/// NumPy's `_flop_count`.
+fn flop_count(contracted: &Labels, inner: bool, terms: usize, dims: &[usize]) -> u128 {
+    let factor = terms.saturating_sub(1).max(1) as u128 + inner as u128;
+    size_of_labels(contracted, dims).saturating_mul(factor)
+}
+
+/// NumPy's `_find_contraction`: the labels of the result, the operands left with the result at
+/// the end, whether any label goes away, and all labels of the contracted operands.
+fn find_contraction(
+    positions: &[usize],
+    sets: &[Labels],
+    output: &Labels,
+) -> (Labels, Vec<Labels>, bool, Labels) {
+    let mut contracted = Labels::new();
+    let mut remain = output.clone();
+    let mut rest = Vec::with_capacity(sets.len() + 1 - positions.len());
+    for (i, set) in sets.iter().enumerate() {
+        if positions.contains(&i) {
+            contracted.extend(set);
+        } else {
+            remain.extend(set);
+            rest.push(set.clone());
+        }
+    }
+    let result: Labels = contracted.intersection(&remain).copied().collect();
+    let removed = result.len() < contracted.len();
+    rest.push(result.clone());
+    (result, rest, removed, contracted)
 }
 
 fn estimate_total_flops(inputs: &[Vec<usize>], dim_sizes: &[usize]) -> f64 {
@@ -1317,58 +1366,113 @@ fn pair_cost(
     (flops, size, res)
 }
 
-fn greedy_path(spec: &EinsumSpec) -> Vec<Vec<usize>> {
-    let mut active = spec.inputs.clone();
-    let mut steps = Vec::with_capacity(active.len().saturating_sub(1));
-    while active.len() > 1 {
-        let mut best = (0usize, 1usize, f64::INFINITY, usize::MAX, Vec::new());
-        for i in 0..active.len() {
-            for j in i + 1..active.len() {
-                let (flops, size, res) = pair_cost(&active, &spec.output, &spec.dim_sizes, i, j);
-                if flops < best.2 || (flops == best.2 && size < best.3) {
-                    best = (i, j, flops, size, res);
-                }
+/// A pair that `greedy_path` may contract: its sort key, positions and the operands after it.
+type Candidate = ((i128, u128), (usize, usize), Vec<Labels>);
+
+/// NumPy's `_greedy_path`, step for step, so ties fall the same way.
+fn greedy_path(
+    mut sets: Vec<Labels>,
+    output: &Labels,
+    dims: &[usize],
+    limit: u128,
+) -> Vec<Vec<usize>> {
+    let n = sets.len();
+    let everything: Vec<usize> = (0..n).collect();
+    let (_, _, removed, contracted) = find_contraction(&everything, &sets, output);
+    let naive = flop_count(&contracted, removed, n, dims);
+    let parse = |(x, y): (usize, usize), sets: &[Labels], path_cost: u128| -> Option<Candidate> {
+        let (result, rest, removed, contracted) = find_contraction(&[x, y], sets, output);
+        let new_size = size_of_labels(&result, dims);
+        if new_size > limit {
+            return None;
+        }
+        let old = size_of_labels(&sets[x], dims) + size_of_labels(&sets[y], dims);
+        let cost = flop_count(&contracted, removed, 2, dims);
+        if path_cost + cost > naive {
+            return None;
+        }
+        Some(((new_size as i128 - old as i128, cost), (x, y), rest))
+    };
+    let pairs = |n: usize| (0..n).flat_map(move |x| (x + 1..n).map(move |y| (x, y)));
+    let mut todo: Vec<(usize, usize)> = pairs(n).collect();
+    let mut known: Vec<Candidate> = Vec::new();
+    let (mut path, mut path_cost) = (Vec::new(), 0);
+    for _ in 1..n {
+        for &(x, y) in &todo {
+            // Outer products only when nothing else is left.
+            if !sets[x].is_disjoint(&sets[y])
+                && let Some(c) = parse((x, y), &sets, path_cost)
+            {
+                known.push(c);
             }
         }
-        let (i, j, _, _, res) = best;
-        active.remove(j);
-        active.remove(i);
-        active.push(res);
-        steps.push(vec![i, j]);
+        if known.is_empty() {
+            known.extend(pairs(sets.len()).filter_map(|p| parse(p, &sets, path_cost)));
+            if known.is_empty() {
+                path.push((0..sets.len()).collect());
+                break;
+            }
+        }
+        let best = known.iter().min_by_key(|c| c.0).expect("not empty").clone();
+        let (bx, by) = best.1;
+        let result = best.2.last().expect("has the result").clone();
+        // Keep the other candidates, renumbered for the operands after `best`.
+        known = known
+            .into_iter()
+            .filter(|c| ![bx, by].contains(&c.1.0) && ![bx, by].contains(&c.1.1))
+            .map(|(key, (x, y), mut rest)| {
+                let at = |b: usize| b - (b > x) as usize - (b > y) as usize;
+                rest.remove(at(by));
+                rest.remove(at(bx));
+                rest.insert(rest.len() - 1, result.clone());
+                let at = |p: usize| p - (p > bx) as usize - (p > by) as usize;
+                (key, (at(x), at(y)), rest)
+            })
+            .collect();
+        sets = best.2;
+        let last = sets.len() - 1;
+        todo = (0..last).map(|i| (i, last)).collect();
+        path.push(vec![bx, by]);
+        path_cost += best.0.1;
     }
-    steps
+    path
 }
 
-fn optimal_path(spec: &EinsumSpec) -> Vec<Vec<usize>> {
-    fn search(
-        active: &[Vec<usize>],
-        output: &[usize],
-        dim_sizes: &[usize],
-    ) -> (f64, Vec<Vec<usize>>) {
-        if active.len() <= 1 {
-            return (0.0, Vec::new());
-        }
-        let mut best_cost = f64::INFINITY;
-        let mut best_steps = Vec::new();
-        for i in 0..active.len() {
-            for j in i + 1..active.len() {
-                let (flops, _, res) = pair_cost(active, output, dim_sizes, i, j);
-                let mut next = active.to_vec();
-                next.remove(j);
-                next.remove(i);
-                next.push(res);
-                let (rest_cost, mut rest_steps) = search(&next, output, dim_sizes);
-                let total = flops + rest_cost;
-                if total < best_cost {
-                    best_cost = total;
-                    best_steps = vec![vec![i, j]];
-                    best_steps.append(&mut rest_steps);
+/// NumPy's `_optimal_path`: every order of pairs whose intermediates fit in `limit`.
+fn optimal_path(
+    sets: Vec<Labels>,
+    output: &Labels,
+    dims: &[usize],
+    limit: u128,
+) -> Vec<Vec<usize>> {
+    let n = sets.len();
+    let mut full: Vec<(u128, Vec<Vec<usize>>, Vec<Labels>)> = vec![(0, Vec::new(), sets)];
+    for done in 0..n - 1 {
+        let left = n - done;
+        let mut next = Vec::new();
+        for (cost, positions, rest) in &full {
+            for x in 0..left {
+                for y in x + 1..left {
+                    let (result, after, removed, contracted) =
+                        find_contraction(&[x, y], rest, output);
+                    if size_of_labels(&result, dims) > limit {
+                        continue;
+                    }
+                    let total = cost + flop_count(&contracted, removed, 2, dims);
+                    let mut steps = positions.clone();
+                    steps.push(vec![x, y]);
+                    next.push((total, steps, after));
                 }
             }
         }
-        (best_cost, best_steps)
+        if next.is_empty() {
+            let mut path = full.into_iter().min_by_key(|r| r.0).expect("not empty").1;
+            path.push((0..left).collect());
+            return path;
+        }
+        full = next;
     }
-    search(&spec.inputs, &spec.output, &spec.dim_sizes).1
+    full.into_iter().min_by_key(|r| r.0).expect("not empty").1
 }
 
 fn eval_path_cost(spec: &EinsumSpec, steps: &[Vec<usize>]) -> (f64, usize) {
@@ -1428,29 +1532,24 @@ pub fn einsum<T: Reduce>(
         active.push(clean);
     }
 
-    // If optimize == None and more than 2 inputs, contract left-to-right pairwise.
-    let pairwise_steps: Vec<(usize, usize)> =
-        if optimize == EinsumOptimize::None && active.len() > 2 {
-            (0..active.len() - 1).map(|_| (0, 1)).collect()
-        } else if active.len() > 1 {
-            path.steps.iter().map(|s| (s[0], s[1])).collect()
-        } else {
-            Vec::new()
-        };
-
-    for (i_raw, j_raw) in pairwise_steps {
-        let (i, j) = (i_raw.min(j_raw), i_raw.max(j_raw));
-        let mut keep = BTreeSet::new();
-        for (k, (_, lbls)) in active.iter().enumerate() {
-            if k != i && k != j {
-                keep.extend(lbls);
-            }
+    for step in &path.steps {
+        // The operands of a step go out, their contraction comes in at the end.
+        let mut at = step.clone();
+        at.sort_unstable_by(|a, b| b.cmp(a));
+        let mut group: Vec<_> = at.iter().map(|&i| active.remove(i)).collect();
+        group.reverse();
+        while group.len() > 1 {
+            let b = group.remove(1);
+            let a = group.remove(0);
+            let mut keep: BTreeSet<usize> = active
+                .iter()
+                .chain(&group)
+                .flat_map(|x| x.1.iter().copied())
+                .collect();
+            keep.extend(&spec.output);
+            group.insert(0, contract_pair(a, b, &keep)?);
         }
-        keep.extend(&spec.output);
-        let b = active.remove(j);
-        let a = active.remove(i);
-        let c = contract_pair(a, b, &keep)?;
-        active.push(c);
+        active.extend(group);
     }
 
     let (arr, labels) = active.pop().expect("non-empty operands");

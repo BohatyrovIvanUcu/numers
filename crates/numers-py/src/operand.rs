@@ -44,6 +44,13 @@ pub(crate) use with_type;
 
 const LONG_IS_64: bool = size_of::<c_long>() == 8;
 
+/// The byte order mark of a non-native dtype.
+pub const SWAPPED: u8 = if cfg!(target_endian = "little") {
+    b'>'
+} else {
+    b'<'
+};
+
 /// NumPy's type number for `both`, the common type of `a` and `b`: the wider one keeps its own
 /// number (`long long` stays `long long`, `long` stays `long` on Windows), a type neither has gets
 /// the usual one. `None` for one type under two numbers, where NumPy has rules of its own.
@@ -219,11 +226,6 @@ impl Operand {
     }
 
     pub unsafe fn from_array(f: &PyArrayObject_fields) -> Option<Operand> {
-        const SWAPPED: u8 = if cfg!(target_endian = "little") {
-            b'>'
-        } else {
-            b'<'
-        };
         unsafe {
             let descr = &(*f.descr).fields;
             let ndim = f.nd as usize;

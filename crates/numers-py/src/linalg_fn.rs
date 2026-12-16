@@ -5,16 +5,17 @@
 //! `matmul`, `matrix_norm`, `matrix_power`, `matrix_transpose`, `multi_dot`, `outer`, `tensordot`,
 //! `tensorinv`, `tensorsolve`, `trace`, `vecdot`, `vector_norm`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, c_int};
 use std::mem::size_of;
 use std::ptr::null_mut;
 
-use numers::raw::{RawBool, broadcast_shape, cross_raw};
-use numers::{Array, EinsumOptimize, EinsumSpec, MAX_NDIM, MatrixNormOrd, View, parse_subscripts};
+use numers::raw::{RawBool, axis_order, broadcast_shape, cross_raw};
+use numers::{
+    Array, EinsumOptimize, EinsumSpec, Element, MAX_NDIM, MatrixNormOrd, View, parse_subscripts,
+};
 use numpy::npyffi::{
-    NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_WRITEABLE, NPY_TYPES, PY_ARRAY_API,
-    PyArrayObject,
+    NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_WRITEABLE, NPY_TYPES, PY_ARRAY_API, PyArrayObject, npy_intp,
 };
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
@@ -681,6 +682,10 @@ unsafe fn parse_einsum_args(
                     saw_ell = true;
                 } else {
                     let v = integer(item)?;
+                    // NumPy has 52 labels, a-z and A-Z, and raises for the rest.
+                    if !(0..52).contains(&v) {
+                        return None;
+                    }
                     if saw_ell {
                         right.push(v);
                     } else {
@@ -858,6 +863,92 @@ unsafe fn parse_optimize(obj: *mut PyObject, default: EinsumOptimize) -> Option<
     }
 }
 
+/// NumPy's order "K" for the output of `einsum`: the order in which its iterator over the output
+/// labels and then the summed ones walks the operands best.
+fn keep_order(spec: &EinsumSpec, ops: &[Operand]) -> Vec<usize> {
+    let n_out = spec.output.len();
+    let mut labels = spec.output.clone();
+    let summed: BTreeSet<usize> = spec.inputs.iter().flatten().copied().collect();
+    labels.extend(summed.into_iter().filter(|l| !spec.output.contains(l)));
+    if labels.len() > MAX_NDIM {
+        return (0..n_out).collect();
+    }
+    let strides: Vec<Vec<isize>> = ops
+        .iter()
+        .zip(&spec.inputs)
+        .map(|(op, input)| {
+            let mut s = vec![0; labels.len()];
+            for ((l, &n), &stride) in input.iter().zip(op.shape()).zip(&op.strides) {
+                // A repeated label walks the diagonal, a length of 1 does not move.
+                if n != 1 {
+                    s[labels.iter().position(|x| x == l).expect("a label")] += stride;
+                }
+            }
+            s
+        })
+        .collect();
+    let strides: Vec<&[isize]> = strides.iter().map(Vec::as_slice).collect();
+    let order = axis_order(labels.len(), &strides);
+    order[..labels.len()]
+        .iter()
+        .copied()
+        .filter(|&a| a < n_out)
+        .collect()
+}
+
+fn f_contiguous(op: &Operand) -> bool {
+    let mut step = op.kind.size() as isize;
+    op.shape().contains(&0)
+        || op.shape().iter().zip(&op.strides).all(|(&n, &s)| {
+            let fits = n == 1 || s == step;
+            step *= n as isize;
+            fits
+        })
+}
+
+/// `to_py` for an array whose axes lie in memory in the order `axes`, outermost first.
+unsafe fn to_py_laid<T: Element>(
+    py: Python<'_>,
+    t: &Types,
+    type_num: c_int,
+    arr: Array<T>,
+    scalar_if_0d: bool,
+    axes: &[usize],
+) -> Output {
+    unsafe {
+        if axes.is_sorted() {
+            return to_py(py, t, type_num, arr, scalar_if_0d, 0);
+        }
+        // In memory the elements follow the array with its axes moved to `axes`.
+        let laid = arr.view().permute(axes).ok()?.to_array();
+        let shape = arr.shape();
+        let mut strides = [0 as npy_intp; MAX_NDIM];
+        let mut step = size_of::<T>() as npy_intp;
+        for &axis in axes.iter().rev() {
+            strides[axis] = step;
+            step *= shape[axis].max(1) as npy_intp;
+        }
+        let gil = ffi::PyGILState_Ensure();
+        let new = PY_ARRAY_API.PyArray_NewFromDescr(
+            py,
+            t.array,
+            PY_ARRAY_API.PyArray_DescrFromType(py, type_num), // stolen
+            shape.len() as c_int,
+            shape.as_ptr() as *mut npy_intp,
+            strides.as_mut_ptr(),
+            null_mut(),
+            0,
+            null_mut(),
+        );
+        if !new.is_null() {
+            let src = laid.as_slice();
+            std::ptr::copy_nonoverlapping(src.as_ptr(), target::<T>(new).0, src.len());
+        }
+        ffi::PyGILState_Release(gil);
+        Some(new)
+    }
+}
+
 /// `numpy.einsum(*operands, out=None, optimize=False, ...)`
 pub unsafe fn einsum(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
@@ -885,19 +976,30 @@ pub unsafe fn einsum(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         out_o = none_is_null(out_o);
         let opt = parse_optimize(opt_o, EinsumOptimize::None)?;
         let casting = parse_casting(casting_o, Casting::Safe)?;
-        let order_flag =
-            if order_o.is_null() || is_text(order_o, &[c"K", c"k", c"A", c"a", c"C", c"c"]) {
-                0
-            } else if is_text(order_o, &[c"F", c"f"]) {
-                NPY_ARRAY_F_CONTIGUOUS
-            } else {
-                return None;
-            };
+        let order = if order_o.is_null() || is_text(order_o, &[c"K", c"k"]) {
+            b'K'
+        } else if is_text(order_o, &[c"A", c"a"]) {
+            b'A'
+        } else if is_text(order_o, &[c"C", c"c"]) {
+            b'C'
+        } else if is_text(order_o, &[c"F", c"f"]) {
+            b'F'
+        } else {
+            return None;
+        };
 
         let (spec, mut ops) = parse_einsum_args(py, t, args)?;
-        if spec.output.len() > MAX_NDIM {
+        let n_out = spec.output.len();
+        if n_out > MAX_NDIM {
             return None;
         }
+        // The output axes as they lie in memory, outermost first.
+        let axes: Vec<usize> = match order {
+            b'K' => keep_order(&spec, &ops),
+            b'C' => (0..n_out).collect(),
+            b'A' if !ops.iter().all(f_contiguous) => (0..n_out).collect(),
+            _ => (0..n_out).rev().collect(),
+        };
         let (common_kind, common_type) = common(Op::Multiply, &ops)?;
         let (target_kind, target_type) = if !none_is_null(dtype_o).is_null() {
             let (tk, tt) = parse_dtype(py, dtype_o, (common_kind, common_type))?;
@@ -935,7 +1037,7 @@ pub unsafe fn einsum(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
                 }
                 res = numers::einsum(&spec, &views, opt)
                     .ok()
-                    .map(|arr| to_py(py, t, target_type, arr, scalar_if_0d, order_flag));
+                    .map(|arr| to_py_laid(py, t, target_type, arr, scalar_if_0d, &axes));
             });
         });
         let obj = finish_watched(errors, res)?;
