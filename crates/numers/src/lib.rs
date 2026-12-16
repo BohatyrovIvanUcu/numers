@@ -55,6 +55,7 @@ mod random_dist;
 mod reduce;
 mod shape;
 mod sort;
+pub mod ufunc;
 mod walk;
 
 pub use array::{Array, AsView, Error, MAX_NDIM, Result, View};

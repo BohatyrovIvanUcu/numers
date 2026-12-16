@@ -1,0 +1,710 @@
+//! NumPy's ufuncs on [`DynArray`]s of any numeric type: which loop runs, the type of the result,
+//! broadcasting and `out`, all checked.
+//!
+//! ```
+//! use numers::ufunc::{Arg, Ufunc, call};
+//! use numers::{DType, DynArray};
+//!
+//! let a = DynArray::from_vec(vec![1i32, 2, 3], &[3])?;
+//! let done = call(Ufunc::Add, &[Arg::Array(&a), Arg::Float(0.5)], None)?;
+//! assert_eq!(done.array.dtype(), DType::F64); // a Python float next to integers
+//! assert_eq!(done.array.to_vec::<f64>(), Some(vec![1.5, 2.5, 3.5]));
+//! # Ok::<(), numers::Error>(())
+//! ```
+
+use std::ffi::CStr;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::array::{Error, MAX_NDIM, Result};
+use crate::dtype_rules::{Casting, can_cast, promote_types};
+use crate::dyn_array::{DType, DynArray, Item, Order};
+use crate::element::{Bits, Cast, Element, Float, Integer, Number, RawBool};
+use crate::walk::{axis_order, binary, broadcast_shape, broadcast_strides, unary};
+
+/// An input: an array, or a Python number, which takes the type of the arrays next to it (NEP 50).
+#[derive(Clone, Copy, Debug)]
+pub enum Arg<'a> {
+    Array(&'a DynArray),
+    Int(i64),
+    Float(f64),
+}
+
+/// A result, and whether a check failed on the way: integer division by zero or overflow, or a
+/// negative integer power. NumPy warns or raises for those, and the values are NumPy's anyway.
+#[derive(Debug)]
+pub struct Done {
+    pub array: DynArray,
+    pub failed: bool,
+}
+
+/// What a loop gets. Strides count elements.
+struct Call<'a> {
+    shape: &'a [usize],
+    a: (*const u8, &'a [isize]),
+    b: (*const u8, &'a [isize]),
+    out: (*mut u8, &'a [isize]),
+}
+
+/// Returns false if a check failed for some element.
+type Loop = unsafe fn(&Call) -> bool;
+
+#[derive(Clone, Copy)]
+enum Out {
+    Same,
+    Bool,
+    U8,
+}
+
+unsafe fn one<A: Copy, O>(c: &Call, f: impl Fn(A) -> O + Sync) -> bool {
+    // SAFETY: [`call`] checked the arrays and made the strides for this shape.
+    unsafe {
+        unary(
+            c.shape,
+            (c.a.0.cast(), c.a.1),
+            (c.out.0.cast::<O>(), c.out.1),
+            f,
+        )
+    };
+    true
+}
+
+unsafe fn two<A: Copy, O>(c: &Call, f: impl Fn(A, A) -> O + Sync) -> bool {
+    // SAFETY: as above.
+    unsafe {
+        binary(
+            c.shape,
+            (c.a.0.cast(), c.a.1),
+            (c.b.0.cast(), c.b.1),
+            (c.out.0.cast::<O>(), c.out.1),
+            f,
+        )
+    };
+    true
+}
+
+/// A binary loop that notes whether `fails` is true for some element.
+unsafe fn checked<A: Copy>(
+    c: &Call,
+    fails: impl Fn(A, A) -> bool + Sync,
+    f: impl Fn(A, A) -> A + Sync,
+) -> bool {
+    let failed = AtomicBool::new(false);
+    // SAFETY: as above.
+    unsafe {
+        two(c, |a, b| {
+            if fails(a, b) {
+                failed.store(true, Ordering::Relaxed);
+            }
+            f(a, b)
+        })
+    };
+    !failed.into_inner()
+}
+
+macro_rules! ufuncs {
+    ($(
+        $trait:ident $of:ident {
+            $($op:ident = $name:literal $arity:ident $out:ident $(, $flag:ident)*: $f:expr;)*
+        }
+    )*) => {
+        /// The ufuncs that numers computes, by their NumPy names.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Ufunc { $($($op,)*)* }
+
+        impl Ufunc {
+            /// All of them.
+            pub const ALL: &[Ufunc] = &[$($(Ufunc::$op,)*)*];
+
+            /// NumPy's name for it.
+            pub fn name(self) -> &'static CStr {
+                match self { $($(Ufunc::$op => $name,)*)* }
+            }
+
+            /// How many inputs it takes.
+            pub fn inputs(self) -> usize {
+                match self { $($(Ufunc::$op => ufuncs!(@inputs $arity),)*)* }
+            }
+
+            /// Integers are converted to floats first.
+            pub fn wants_float(self) -> bool {
+                match self { $($(Ufunc::$op => ufuncs!(@has float $($flag)*),)*)* }
+            }
+
+            /// NumPy reports the floating point errors of this one, as `numpy.errstate` says.
+            pub fn reports(self) -> bool {
+                match self { $($(Ufunc::$op => ufuncs!(@has reports $($flag)*),)*)* }
+            }
+        }
+
+        $(fn $of<T: $trait>(op: Ufunc) -> Option<(Loop, Out)> {
+            Some(match op {
+                $(Ufunc::$op => (ufuncs!(@loop $arity $f), Out::$out),)*
+                _ => return None,
+            })
+        })*
+    };
+    (@inputs one) => { 1 };
+    (@inputs $two:ident) => { 2 };
+    (@loop one $f:expr) => { |c| unsafe { one::<T, _>(c, $f) } };
+    (@loop two $f:expr) => { |c| unsafe { two::<T, _>(c, $f) } };
+    (@loop division $f:expr) => { |c| unsafe { checked::<T>(c, T::division_fails, $f) } };
+    (@loop fmod $f:expr) => { |c| unsafe { checked::<T>(c, T::fmod_fails, $f) } };
+    (@loop power $f:expr) => { |c| unsafe { checked::<T>(c, |_, b| T::power_fails(b), $f) } };
+    (@has $flag:ident) => { false };
+    (@has float float $($rest:ident)*) => { true };
+    (@has reports reports $($rest:ident)*) => { true };
+    (@has $flag:ident $other:ident $($rest:ident)*) => { ufuncs!(@has $flag $($rest)*) };
+}
+
+ufuncs! {
+    Element element {
+        Add = c"add" two Same, reports: T::add;
+        Multiply = c"multiply" two Same, reports: T::multiply;
+        Maximum = c"maximum" two Same: T::maximum;
+        Minimum = c"minimum" two Same: T::minimum;
+        Fmax = c"fmax" two Same: T::fmax;
+        Fmin = c"fmin" two Same: T::fmin;
+        Equal = c"equal" two Bool: |a, b| RawBool::from(a == b);
+        NotEqual = c"not_equal" two Bool: |a, b| RawBool::from(a != b);
+        Less = c"less" two Bool: |a, b| RawBool::from(a < b);
+        LessEqual = c"less_equal" two Bool: |a, b| RawBool::from(a <= b);
+        Greater = c"greater" two Bool: |a, b| RawBool::from(a > b);
+        GreaterEqual = c"greater_equal" two Bool: |a, b| RawBool::from(a >= b);
+        LogicalAnd = c"logical_and" two Bool: |a, b| RawBool::from(a.truthy() & b.truthy());
+        LogicalOr = c"logical_or" two Bool: |a, b| RawBool::from(a.truthy() | b.truthy());
+        LogicalXor = c"logical_xor" two Bool: |a, b| RawBool::from(a.truthy() ^ b.truthy());
+        LogicalNot = c"logical_not" one Bool: |x| RawBool::from(!x.truthy());
+    }
+    Number number {
+        Subtract = c"subtract" two Same, reports: T::subtract;
+        FloorDivide = c"floor_divide" division Same, reports: T::floor_divide;
+        Remainder = c"remainder" division Same, reports: T::remainder;
+        Fmod = c"fmod" fmod Same, reports: T::fmod;
+        Power = c"power" power Same, reports: T::power;
+        Negative = c"negative" one Same: T::negative;
+        Positive = c"positive" one Same: |x| x;
+        Conjugate = c"conjugate" one Same: |x| x;
+        Absolute = c"absolute" one Same: T::absolute;
+        Sign = c"sign" one Same: T::sign;
+        Square = c"square" one Same, reports: |x| x.multiply(x);
+    }
+    Bits bits {
+        BitwiseAnd = c"bitwise_and" two Same: T::bitwise_and;
+        BitwiseOr = c"bitwise_or" two Same: T::bitwise_or;
+        BitwiseXor = c"bitwise_xor" two Same: T::bitwise_xor;
+        Invert = c"invert" one Same: T::invert;
+    }
+    Integer integer {
+        LeftShift = c"left_shift" two Same: T::left_shift;
+        RightShift = c"right_shift" two Same: T::right_shift;
+        Gcd = c"gcd" two Same: T::gcd;
+        Lcm = c"lcm" two Same: T::lcm;
+        BitwiseCount = c"bitwise_count" one U8: T::bitwise_count;
+    }
+    Float float {
+        Divide = c"divide" two Same, float, reports: T::divide;
+        FloatPower = c"float_power" two Same, float, reports: T::power;
+        Arctan2 = c"arctan2" two Same, float, reports: T::arctan2;
+        Hypot = c"hypot" two Same, float, reports: T::hypot;
+        Copysign = c"copysign" two Same, float: T::copysign;
+        Heaviside = c"heaviside" two Same, float: T::heaviside;
+        Logaddexp = c"logaddexp" two Same, float, reports: T::logaddexp;
+        Logaddexp2 = c"logaddexp2" two Same, float, reports: T::logaddexp2;
+        Nextafter = c"nextafter" two Same, float, reports: T::nextafter;
+        Spacing = c"spacing" one Same, float, reports: T::spacing;
+        Sqrt = c"sqrt" one Same, float, reports: T::sqrt;
+        Cbrt = c"cbrt" one Same, float, reports: T::cbrt;
+        Exp = c"exp" one Same, float, reports: T::exp;
+        Exp2 = c"exp2" one Same, float, reports: T::exp2;
+        Expm1 = c"expm1" one Same, float, reports: T::expm1;
+        Log = c"log" one Same, float, reports: T::log;
+        Log2 = c"log2" one Same, float, reports: T::log2;
+        Log10 = c"log10" one Same, float, reports: T::log10;
+        Log1p = c"log1p" one Same, float, reports: T::log1p;
+        Sin = c"sin" one Same, float, reports: T::sin;
+        Cos = c"cos" one Same, float, reports: T::cos;
+        Tan = c"tan" one Same, float, reports: T::tan;
+        Arcsin = c"arcsin" one Same, float, reports: T::arcsin;
+        Arccos = c"arccos" one Same, float, reports: T::arccos;
+        Arctan = c"arctan" one Same, float, reports: T::arctan;
+        Sinh = c"sinh" one Same, float, reports: T::sinh;
+        Cosh = c"cosh" one Same, float, reports: T::cosh;
+        Tanh = c"tanh" one Same, float, reports: T::tanh;
+        Arcsinh = c"arcsinh" one Same, float, reports: T::arcsinh;
+        Arccosh = c"arccosh" one Same, float, reports: T::arccosh;
+        Arctanh = c"arctanh" one Same, float, reports: T::arctanh;
+        Deg2rad = c"deg2rad" one Same, float, reports: T::radians;
+        Radians = c"radians" one Same, float, reports: T::radians;
+        Rad2deg = c"rad2deg" one Same, float, reports: T::degrees;
+        Degrees = c"degrees" one Same, float, reports: T::degrees;
+        Fabs = c"fabs" one Same, float: T::absolute;
+        Signbit = c"signbit" one Bool, float: |x| RawBool::from(x.signbit());
+        Reciprocal = c"reciprocal" one Same, reports: T::reciprocal;
+        Floor = c"floor" one Same: T::floor;
+        Ceil = c"ceil" one Same: T::ceil;
+        Trunc = c"trunc" one Same: T::trunc;
+        Rint = c"rint" one Same: T::rint;
+        Isnan = c"isnan" one Bool: |x| RawBool::from(x.isnan());
+        Isinf = c"isinf" one Bool: |x| RawBool::from(x.isinf());
+        Isfinite = c"isfinite" one Bool: |x| RawBool::from(x.isfinite());
+    }
+}
+
+/// Evaluates `$body` with `$t` as the Rust type of `$dtype`, one of the real types.
+macro_rules! with_real {
+    ($dtype:expr, $t:ident => $body:expr, $else:expr) => {
+        match $dtype {
+            DType::Bool => {
+                type $t = RawBool;
+                $body
+            }
+            DType::I8 => {
+                type $t = i8;
+                $body
+            }
+            DType::U8 => {
+                type $t = u8;
+                $body
+            }
+            DType::I16 => {
+                type $t = i16;
+                $body
+            }
+            DType::U16 => {
+                type $t = u16;
+                $body
+            }
+            DType::I32 => {
+                type $t = i32;
+                $body
+            }
+            DType::U32 => {
+                type $t = u32;
+                $body
+            }
+            DType::I64 => {
+                type $t = i64;
+                $body
+            }
+            DType::U64 => {
+                type $t = u64;
+                $body
+            }
+            DType::F32 => {
+                type $t = f32;
+                $body
+            }
+            DType::F64 => {
+                type $t = f64;
+                $body
+            }
+            _ => $else,
+        }
+    };
+}
+
+impl Ufunc {
+    /// Whether it compares its inputs.
+    pub fn compares(self) -> bool {
+        use Ufunc::*;
+        matches!(
+            self,
+            Equal | NotEqual | Less | LessEqual | Greater | GreaterEqual
+        )
+    }
+
+    fn find(self, dtype: DType) -> Option<(Loop, Out)> {
+        macro_rules! any {
+            ($t:ty: $($f:ident)*) => { None$(.or_else(|| $f::<$t>(self)))* };
+        }
+        match dtype {
+            DType::Bool => any!(RawBool: element bits),
+            DType::I8 => any!(i8: element number bits integer),
+            DType::U8 => any!(u8: element number bits integer),
+            DType::I16 => any!(i16: element number bits integer),
+            DType::U16 => any!(u16: element number bits integer),
+            DType::I32 => any!(i32: element number bits integer),
+            DType::U32 => any!(u32: element number bits integer),
+            DType::I64 => any!(i64: element number bits integer),
+            DType::U64 => any!(u64: element number bits integer),
+            DType::F32 => any!(f32: element number float),
+            DType::F64 => any!(f64: element number float),
+            _ => None,
+        }
+    }
+
+    /// The type the loop runs in and the type of the result, for inputs of these types, or
+    /// `None` where numers has no loop or NumPy has rules of its own.
+    pub fn types(self, args: &[Arg]) -> Option<(DType, DType)> {
+        let common = common(self, args)?;
+        let typed = || {
+            args.iter().filter_map(|a| match a {
+                Arg::Array(a) => Some(a.dtype()),
+                _ => None,
+            })
+        };
+        let run = if !self.wants_float() || is_float(common) {
+            common
+        } else if self == Ufunc::Divide {
+            DType::F64
+        } else {
+            // Each integer type has its own float: uint16 and int16 give float32.
+            typed().filter_map(to_float).max_by_key(|d| rank(*d))?
+        };
+        let (_, out) = self.find(run)?;
+        Some((
+            run,
+            match out {
+                Out::Same => run,
+                Out::Bool => DType::Bool,
+                Out::U8 => DType::U8,
+            },
+        ))
+    }
+}
+
+/// The order of the real types in NumPy's promotion: narrower and unsigned first.
+fn rank(d: DType) -> u8 {
+    match d {
+        DType::Bool => 0,
+        DType::U8 => 1,
+        DType::I8 => 2,
+        DType::U16 => 3,
+        DType::I16 => 4,
+        DType::U32 => 5,
+        DType::I32 => 6,
+        DType::U64 => 7,
+        DType::I64 => 8,
+        DType::F32 => 9,
+        DType::F64 => 10,
+        _ => u8::MAX,
+    }
+}
+
+fn is_float(d: DType) -> bool {
+    matches!(d, DType::F32 | DType::F64)
+}
+
+/// The float in which NumPy computes `sqrt` and the like. `None` stands for `float16`.
+fn to_float(d: DType) -> Option<DType> {
+    match d {
+        DType::Bool | DType::I8 | DType::U8 => None,
+        DType::I16 | DType::U16 | DType::F32 => Some(DType::F32),
+        _ => Some(DType::F64),
+    }
+}
+
+/// The common type of the inputs. `None` without an array, for types numers has no loops for,
+/// and where NumPy has rules of its own.
+fn common(op: Ufunc, args: &[Arg]) -> Option<DType> {
+    let typed: Vec<DType> = args
+        .iter()
+        .filter_map(|a| match a {
+            Arg::Array(a) => Some(a.dtype()),
+            _ => None,
+        })
+        .collect();
+    if typed.iter().any(|&d| rank(d) == u8::MAX) {
+        return None;
+    }
+    let mut dtype = *typed.first()?;
+    // Next to a float, each integer becomes a float on its own: uint16, int8 and float32 give
+    // float32, although uint16 and int8 alone give int32.
+    let floats = typed.iter().any(|&d| is_float(d));
+    for &x in &typed[1..] {
+        if x == dtype {
+            continue;
+        }
+        let both = if floats {
+            let f = |d| to_float(d).unwrap_or(DType::F32);
+            if rank(f(dtype)) >= rank(f(x)) {
+                f(dtype)
+            } else {
+                f(x)
+            }
+        } else {
+            promote_types(dtype, x).ok()?
+        };
+        // NumPy compares int64 and uint64 without rounding them to floats.
+        if op.compares() && is_float(both) && !is_float(dtype) && !is_float(x) {
+            return None;
+        }
+        dtype = both;
+    }
+    for a in args {
+        dtype = match a {
+            Arg::Float(_) if !is_float(dtype) => DType::F64,
+            Arg::Int(_) if dtype == DType::Bool => DType::I64,
+            _ => continue,
+        };
+    }
+    Some(dtype)
+}
+
+/// A 0-d array of `dtype` with the value of a Python number. An error if an `int` does not fit,
+/// as NumPy's `OverflowError`.
+fn scalar(arg: Arg, dtype: DType) -> Result<DynArray> {
+    fn one<T: Item>(x: T) -> Result<DynArray> {
+        DynArray::from_vec(vec![x], &[])
+    }
+    match arg {
+        Arg::Array(a) => Ok(a.clone()),
+        Arg::Float(x) => {
+            with_real!(dtype, T => one::<T>(Cast::<T>::cast(x)), Err(Error::InvalidValue))
+        }
+        Arg::Int(x) => with_real!(dtype, T => {
+            let v: T = Cast::<T>::cast(x);
+            // NumPy refuses Python ints that its type cannot hold; floats hold them roughly.
+            let unsigned = matches!(dtype, DType::U8 | DType::U16 | DType::U32 | DType::U64);
+            if !is_float(dtype) && (Cast::<i64>::cast(v) != x || (unsigned && x < 0)) {
+                return Err(Error::InvalidValue);
+            }
+            one::<T>(v)
+        }, Err(Error::InvalidValue)),
+    }
+}
+
+impl DynArray {
+    /// The elements as `dtype`, copied with the rules of `as` (`numpy.astype` with
+    /// `casting="unsafe"`). The same array if it has that type already.
+    pub fn astype(&self, dtype: DType) -> Result<DynArray> {
+        if dtype == self.dtype() {
+            return Ok(self.clone());
+        }
+        let out = DynArray::zeros(dtype, self.shape(), Order::C)?;
+        assign(&out, self)?;
+        Ok(out)
+    }
+}
+
+/// Copies `src` into `dst`, of the same shape, casting each element with the rules of `as`.
+fn assign(dst: &DynArray, src: &DynArray) -> Result<()> {
+    if dst.shape() != src.shape() {
+        return Err(Error::ShapeMismatch);
+    }
+    if !dst.is_writeable() {
+        return Err(Error::InvalidValue);
+    }
+    let n = dst.ndim();
+    let (sd, ss) = (dst.element_strides(), src.element_strides());
+    with_real!(dst.dtype(), O => with_real!(src.dtype(), I => {
+        // SAFETY: both arrays were checked when made; `dst` is writeable and does not overlap
+        // `src` in another order (callers copy overlapping ones first).
+        unsafe {
+            unary(
+                dst.shape(),
+                (src.as_ptr().cast_const().cast::<I>(), &ss[..n]),
+                (dst.as_ptr().cast::<O>(), &sd[..n]),
+                |x: I| -> O { Cast::<O>::cast(x) },
+            )
+        };
+        Ok(())
+    }, Err(Error::InvalidValue)), Err(Error::InvalidValue))
+}
+
+/// Whether `a` and `b` are the same elements in the same order: in-place is safe then.
+fn same(a: &DynArray, b: &DynArray) -> bool {
+    a.as_ptr() == b.as_ptr() && a.shape() == b.shape() && a.strides() == b.strides()
+}
+
+/// Whether `a` and `b` are on the same storage, so they may overlap.
+fn shares(a: &DynArray, b: &DynArray) -> bool {
+    std::sync::Arc::ptr_eq(a.storage(), b.storage())
+}
+
+/// `op(*args)`, into `out` if it is given, as NumPy's ufunc call.
+///
+/// Errors: shapes that do not broadcast, an `out` of another shape, a read-only `out`, or one
+/// that the result cannot be cast to with `casting="same_kind"`, Python ints out of range, and
+/// [`Error::InvalidValue`] for types numers has no loop for (see [`Ufunc::types`]).
+pub fn call(op: Ufunc, args: &[Arg], out: Option<&DynArray>) -> Result<Done> {
+    if args.len() != op.inputs() {
+        return Err(Error::InvalidValue);
+    }
+    let (run, result) = op.types(args).ok_or(Error::InvalidValue)?;
+    let (f, _) = op.find(run).ok_or(Error::InvalidValue)?;
+    let inputs = args
+        .iter()
+        .map(|&a| match a {
+            Arg::Array(a) => a.astype(run),
+            _ => scalar(a, run),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let last = inputs.len() - 1;
+    let (shape, ndim) = broadcast_shape(inputs[0].shape(), inputs[last].shape())?;
+    let shape = &shape[..ndim];
+    let mut strides = [[0isize; MAX_NDIM]; 2];
+    for (s, x) in strides.iter_mut().zip(&inputs) {
+        let b = broadcast_strides(x.shape(), &x.element_strides()[..x.ndim()], shape)?;
+        *s = b;
+    }
+
+    if let Some(out) = out {
+        if out.shape() != shape {
+            return Err(Error::ShapeMismatch);
+        }
+        if !out.is_writeable() || !can_cast(result, out.dtype(), Casting::SameKind) {
+            return Err(Error::InvalidValue);
+        }
+        // Straight into `out` if it has the type and overlaps no input but as itself.
+        let direct =
+            out.dtype() == result && inputs.iter().all(|x| !shares(x, out) || same(x, out));
+        if !direct {
+            let done = call(op, args, None)?;
+            assign(out, &done.array)?;
+            return Ok(Done {
+                array: out.clone(),
+                failed: done.failed,
+            });
+        }
+        let so = out.element_strides();
+        let c = Call {
+            shape,
+            a: (inputs[0].as_ptr().cast_const(), &strides[0][..ndim]),
+            b: (inputs[last].as_ptr().cast_const(), &strides[last][..ndim]),
+            out: (out.as_ptr(), &so[..ndim]),
+        };
+        // SAFETY: the inputs have `run`'s type and `out` the result's; the strides fit `shape`.
+        let ok = unsafe { f(&c) };
+        return Ok(Done {
+            array: out.clone(),
+            failed: !ok,
+        });
+    }
+
+    // A new array, laid out as the inputs are (NumPy's "K" order).
+    let order = axis_order(
+        ndim,
+        &strides.each_ref().map(|s| &s[..ndim])[..inputs.len()],
+    );
+    let order = &order[..ndim];
+    let laid: Vec<usize> = order.iter().map(|&a| shape[a]).collect();
+    let mut back = [0; MAX_NDIM];
+    for (i, &a) in order.iter().enumerate() {
+        back[a] = i;
+    }
+    let new = DynArray::zeros(result, &laid, Order::C)?.permute(&back[..ndim])?;
+    let so = new.element_strides();
+    let c = Call {
+        shape,
+        a: (inputs[0].as_ptr().cast_const(), &strides[0][..ndim]),
+        b: (inputs[last].as_ptr().cast_const(), &strides[last][..ndim]),
+        out: (new.as_ptr(), &so[..ndim]),
+    };
+    // SAFETY: as above; `new` is new and nothing else sees it.
+    let ok = unsafe { f(&c) };
+    Ok(Done {
+        array: new,
+        failed: !ok,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn arr<T: Item>(v: Vec<T>, shape: &[usize]) -> DynArray {
+        DynArray::from_vec(v, shape).unwrap()
+    }
+
+    #[test]
+    fn types_follow_numpy() {
+        let i16a = arr(vec![1i16, 4], &[2]);
+        let u8a = arr(vec![1u8, 4], &[2]);
+        let f32a = arr(vec![1f32, 4.0], &[2]);
+        let b = arr(vec![RawBool(1), RawBool(0)], &[2]);
+        let t = |op: Ufunc, args: &[Arg]| op.types(args);
+        assert_eq!(
+            t(Ufunc::Sqrt, &[Arg::Array(&i16a)]),
+            Some((DType::F32, DType::F32))
+        );
+        assert_eq!(
+            t(Ufunc::Add, &[Arg::Array(&i16a), Arg::Array(&u8a)]),
+            Some((DType::I16, DType::I16))
+        );
+        assert_eq!(
+            t(Ufunc::Add, &[Arg::Array(&u8a), Arg::Int(300)]),
+            Some((DType::U8, DType::U8))
+        );
+        assert_eq!(
+            t(Ufunc::Add, &[Arg::Array(&i16a), Arg::Float(0.5)]),
+            Some((DType::F64, DType::F64))
+        );
+        assert_eq!(
+            t(Ufunc::Add, &[Arg::Array(&f32a), Arg::Float(0.5)]),
+            Some((DType::F32, DType::F32))
+        );
+        assert_eq!(
+            t(Ufunc::Add, &[Arg::Array(&b), Arg::Int(1)]),
+            Some((DType::I64, DType::I64))
+        );
+        assert_eq!(
+            t(Ufunc::Less, &[Arg::Array(&i16a), Arg::Array(&f32a)]),
+            Some((DType::F32, DType::Bool))
+        );
+        assert_eq!(
+            t(Ufunc::Divide, &[Arg::Array(&i16a), Arg::Array(&i16a)]),
+            Some((DType::F64, DType::F64))
+        );
+        assert_eq!(t(Ufunc::Sqrt, &[Arg::Array(&u8a)]), None); // float16
+    }
+
+    #[test]
+    fn computes_broadcasts_and_writes_out() {
+        let a = arr(vec![1i32, 2, 3, 4, 5, 6], &[2, 3]);
+        let b = arr(vec![10i64, 20, 30], &[3]);
+        let done = call(Ufunc::Add, &[Arg::Array(&a), Arg::Array(&b)], None).unwrap();
+        assert!(!done.failed);
+        assert_eq!(done.array.dtype(), DType::I64);
+        assert_eq!(
+            done.array.to_vec::<i64>(),
+            Some(vec![11, 22, 33, 14, 25, 36])
+        );
+
+        // In place: a += 1.
+        call(Ufunc::Add, &[Arg::Array(&a), Arg::Int(1)], Some(&a)).unwrap();
+        assert_eq!(a.to_vec::<i32>(), Some(vec![2, 3, 4, 5, 6, 7]));
+
+        // Into a wider type, and refusing a narrower kind.
+        let f = DynArray::zeros(DType::F64, &[2, 3], Order::C).unwrap();
+        call(Ufunc::Multiply, &[Arg::Array(&a), Arg::Int(2)], Some(&f)).unwrap();
+        assert_eq!(
+            f.to_vec::<f64>(),
+            Some(vec![4.0, 6.0, 8.0, 10.0, 12.0, 14.0])
+        );
+        assert!(call(Ufunc::Sqrt, &[Arg::Array(&a)], Some(&a)).is_err());
+
+        // Overlapping out: a reversed view of the input.
+        let v = arr(vec![1.0f64, 2.0, 3.0], &[3]);
+        let r = v.slice(0, 2, -1, 3).unwrap();
+        call(Ufunc::Add, &[Arg::Array(&v), Arg::Float(0.0)], Some(&r)).unwrap();
+        assert_eq!(v.to_vec::<f64>(), Some(vec![3.0, 2.0, 1.0]));
+    }
+
+    #[test]
+    fn keeps_layout_and_reports_failures() {
+        let f = arr(vec![1.0f64, 2.0, 3.0, 4.0], &[2, 2]).t();
+        let done = call(Ufunc::Negative, &[Arg::Array(&f)], None).unwrap();
+        assert!(done.array.is_f_contiguous());
+
+        let z = arr(vec![1i32, 0], &[2]);
+        let done = call(Ufunc::FloorDivide, &[Arg::Array(&z), Arg::Array(&z)], None).unwrap();
+        assert!(done.failed);
+        assert!(
+            call(
+                Ufunc::Add,
+                &[Arg::Array(&arr(vec![1u8], &[1])), Arg::Int(-1)],
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            call(
+                Ufunc::Add,
+                &[Arg::Array(&z), Arg::Array(&arr(vec![1i32; 3], &[3]))],
+                None
+            )
+            .is_err()
+        );
+    }
+}
