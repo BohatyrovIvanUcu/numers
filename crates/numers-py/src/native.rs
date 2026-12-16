@@ -314,6 +314,7 @@ impl NativeArray {
             descr: descr.unbind(),
             view: PyOnceLock::new(),
             owns,
+            base: None,
         };
         Ok(Bound::new(py, a)?.into_any())
     }

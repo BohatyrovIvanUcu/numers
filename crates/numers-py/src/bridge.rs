@@ -16,7 +16,7 @@ pub fn dyn_array(obj: &Bound<'_, PyAny>) -> Option<DynArray> {
     if let Ok(a) = obj.cast::<NativeArray>() {
         return Some(a.borrow().inner.clone());
     }
-    let ours = wrap(obj.py(), obj).ok()?;
+    let ours = wrap(obj.py(), obj, &Default::default()).ok()?;
     let a = ours.cast::<NativeArray>().ok()?;
     Some(a.borrow().inner.clone())
 }
