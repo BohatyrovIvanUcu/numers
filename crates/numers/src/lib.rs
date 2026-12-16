@@ -21,6 +21,10 @@ pub mod storage;
 
 mod kernels;
 
+pub mod complex;
+pub mod fft;
+pub mod linalg;
+pub mod random;
 // Domain modules (to be consolidated directly onto `Array` in Phase B).
 pub mod complex_dyn;
 pub mod create_dyn;
