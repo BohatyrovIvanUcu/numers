@@ -10,6 +10,7 @@ use pyo3::types::{PyDict, PyTuple};
 
 use crate::array::{Types, adopt_all, types};
 use crate::linalg::{Product, cross, outer, product, product_into, via_method};
+use crate::native::{from_numpy, to_numpy};
 use crate::reduce::{norm, replace};
 use crate::select;
 use crate::{
@@ -474,6 +475,20 @@ impl Function {
     ) -> PyResult<Bound<'py, PyAny>> {
         let py = args.py();
         let t = types(py);
+        if t.native {
+            // NumPy and the Rust code see NumPy's views; the caller gets numers arrays back.
+            let mut seen = Vec::new();
+            let args = to_numpy(py, args.as_any(), &mut seen)?.cast_into::<PyTuple>()?;
+            let kwargs = match kwargs {
+                Some(k) => Some(to_numpy(py, k.as_any(), &mut seen)?.cast_into::<PyDict>()?),
+                None => None,
+            };
+            let result = match self.run(&args, kwargs.as_ref()) {
+                Some(result) => result?,
+                None => self.func.bind(py).call(&args, kwargs.as_ref())?,
+            };
+            return from_numpy(py, &result, &seen);
+        }
         if let Some(result) = self.run(args, kwargs) {
             return result;
         }
@@ -497,7 +512,14 @@ impl Function {
         args: &Bound<'_, PyTuple>,
         kwargs: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<bool> {
-        Ok(self.run(args, kwargs).transpose()?.is_some())
+        let py = args.py();
+        let mut seen = Vec::new();
+        let args = to_numpy(py, args.as_any(), &mut seen)?.cast_into::<PyTuple>()?;
+        let kwargs = match kwargs {
+            Some(k) => Some(to_numpy(py, k.as_any(), &mut seen)?.cast_into::<PyDict>()?),
+            None => None,
+        };
+        Ok(self.run(&args, kwargs.as_ref()).transpose()?.is_some())
     }
 
     /// Everything else comes from the NumPy function. `inspect.signature` follows `__wrapped__`.

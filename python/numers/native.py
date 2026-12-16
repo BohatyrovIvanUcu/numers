@@ -218,12 +218,54 @@ for _name, _value in vars(_np.ndarray).items():
 Array.__hash__ = None
 
 
-def _array_ufunc(self, uf, method, *inputs, **kwargs):
-    return _call(getattr(uf, method), inputs, kwargs)
+class _Flags:
+    """``a.flags``: NumPy's flags of the view, except ``OWNDATA``, which is numers' own."""
+
+    __slots__ = ("_array", "_view")
+
+    def __init__(self, array):
+        object.__setattr__(self, "_array", array)
+        object.__setattr__(self, "_view", array.to_numpy().flags)
+
+    def _owndata(self):
+        return self._array._owns
+
+    def __getattr__(self, name):
+        return self._owndata() if name == "owndata" else getattr(self._view, name)
+
+    def __setattr__(self, name, value):
+        if name == "writeable":
+            self._array.writeable = value
+        else:
+            setattr(self._view, name, value)
+
+    def __getitem__(self, key):
+        return self._owndata() if key in ("OWNDATA", "O") else self._view[key]
+
+    def __setitem__(self, key, value):
+        self.__setattr__("writeable" if key in ("WRITEABLE", "W") else key.lower(), value)
+
+    def __eq__(self, other):
+        return str(self) == str(other)
+
+    def __repr__(self):
+        text = repr(self._view)
+        return text.replace(f"OWNDATA : {not self._owndata()}", f"OWNDATA : {self._owndata()}")
+
+
+Array.flags = property(_Flags)
 
 
 def _array_function(self, func, types, args, kwargs):
-    return _call(func, args, kwargs)
+    """``numpy.mean(a)`` and the rest: numers' function of that name, which runs in Rust if it can."""
+    name = getattr(func, "__module__", None) or ""
+    module = _sys.modules.get("numers" + name[len("numpy"):]) if name.startswith("numpy") else None
+    ours = getattr(module, func.__name__, None) if module is not None else None
+    from . import _NATIVE  # numers' functions take this type only in native mode
+
+    if not _NATIVE or ours is None or ours is func:
+        return _call(func, args, kwargs)
+    return ours(*args, **kwargs)
 
 
 def _from_numpy(a):
@@ -234,7 +276,6 @@ def _reduce(self):
     return _from_numpy, (self.to_numpy().copy(),)
 
 
-Array.__array_ufunc__ = _array_ufunc
 Array.__array_function__ = _array_function
 Array.__reduce__ = _reduce
 Array.__module__ = __name__

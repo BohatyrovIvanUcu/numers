@@ -13,7 +13,18 @@ import types as _types
 
 import numpy as _np
 
-from ._numers import Array, Function as _Function
+from ._numers import Function as _Function, native as _NATIVE
+
+if _NATIVE:  # NUMERS_ARRAY=native: numers' own array, which replaces the subclass in 0.2.0
+    from ._numers import NativeArray as Array, _from_numpy as _ours, _to_numpy as _theirs
+else:
+    from ._numers import Array
+
+    def _ours(x):
+        return x.view(Array) if type(x) is _np.ndarray and x.ndim else x
+
+    def _theirs(x):
+        return x
 
 __all__ = list(_np.__all__)
 
@@ -63,6 +74,8 @@ _plain_asarray = _Function(_np.asarray, "asarray")
 
 @_functools.wraps(_np.asarray)
 def asarray(a, *args, **kwargs):
+    if _NATIVE:
+        return _plain_asarray(a, *args, **kwargs)  # gives back `a` itself if nothing changes
     if type(a) is Array:
         return _np.asanyarray(a, *args, **kwargs)  # comes back as itself if nothing changes
     result = _plain_asarray(a, *args, **kwargs)
@@ -84,7 +97,10 @@ def _rebuild(func, *args):
     return _Function(func, "")(*args)
 
 
-Array.__reduce_ex__ = _reduce_ex
+if _NATIVE:
+    from . import native as _methods  # noqa: F401  the methods of ndarray, on numers.native.Array
+else:
+    Array.__reduce_ex__ = _reduce_ex
 
 
 _attach(_sys.modules[__name__])

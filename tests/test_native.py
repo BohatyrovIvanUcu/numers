@@ -55,7 +55,7 @@ def test_results_are_ours():
         assert type(r) is nn.Array, type(r)
     assert type(a.sum()) is numpy.float64
     assert type(nn.linalg.svd(nn.eye(2)).S) is nn.Array
-    assert type(nn.array(["x"])) is numpy.ndarray  # strings stay NumPy's for now
+    assert type(nn.array(["x"])) is nn.Array and nn.array(["x"]).dtype == "U1"  # NumPy's bytes, our array
     assert repr(nn.arange(3)) == "array([0, 1, 2])"
 
 

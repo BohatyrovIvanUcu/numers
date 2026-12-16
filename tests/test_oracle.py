@@ -29,7 +29,7 @@ def outcome(f, args):
 
 
 def ours(a):
-    return a.view(numers.Array) if type(a) is numpy.ndarray and a.ndim else a
+    return numers.asarray(a) if type(a) is numpy.ndarray and a.ndim else a
 
 
 def assert_close(got, want, ulp):

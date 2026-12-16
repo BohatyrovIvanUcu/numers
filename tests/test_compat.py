@@ -15,7 +15,7 @@ import numers as np
 
 def test_same_names_and_objects():
     assert set(numpy.__all__) <= set(dir(np))
-    assert np.ndarray is numpy.ndarray and np.float64 is numpy.float64 and np.sin is numpy.sin
+    assert np.float64 is numpy.float64 and np.sin is numpy.sin
     assert np.__version__ == numpy.__version__
     assert np.mean is np.mean and np.mean.__name__ == "mean" and np.mean.__doc__ == numpy.mean.__doc__
     with pytest.raises(AttributeError):
@@ -71,7 +71,7 @@ def test_expressions(expr):
             numpy.testing.assert_allclose(got, want, rtol=1e-14, atol=1e-15)
             return
         if type(want) is numpy.ndarray:
-            assert isinstance(got, numpy.ndarray) and got.dtype == want.dtype
+            assert isinstance(got, (numpy.ndarray, np.Array)) and got.dtype == want.dtype
         else:
             assert type(got) is type(want)
         if isinstance(want, (list, tuple)):

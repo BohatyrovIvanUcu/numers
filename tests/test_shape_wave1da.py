@@ -11,7 +11,7 @@ import numers
 def ours(a):
     if isinstance(a, (list, tuple)):
         return type(a)(ours(x) for x in a)
-    return a.view(numers.Array) if type(a) is numpy.ndarray and a.ndim else a
+    return numers.asarray(a) if type(a) is numpy.ndarray and a.ndim else a
 
 
 def outcome(f, args, kwargs=None):

@@ -71,7 +71,7 @@ def test_core_methods_out_choice_permutation_shuffle():
     assert type(z0) is numpy.ndarray and z0.shape == ()
 
     # out= buffer works across random, standard_normal, standard_exponential, standard_gamma, permuted.
-    buf = numpy.empty((2, 3), dtype=numpy.float64).view(numers.Array)
+    buf = numers.asarray(numpy.empty((2, 3), dtype=numpy.float64))
     ret = g.random(out=buf)
     assert ret is buf and numpy.all((numpy.asarray(buf) >= 0.0) & (numpy.asarray(buf) < 1.0))
 
@@ -84,7 +84,7 @@ def test_core_methods_out_choice_permutation_shuffle():
     p = g.permutation(10)
     assert sorted(numpy.asarray(p).tolist()) == list(range(10))
 
-    mat = numpy.arange(12).reshape(3, 4).view(numers.Array)
+    mat = numers.asarray(numpy.arange(12).reshape(3, 4))
     pm = g.permuted(mat, axis=1)
     assert type(pm) is numers.Array and pm.shape == (3, 4)
     for r in range(3):

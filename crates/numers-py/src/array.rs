@@ -53,6 +53,8 @@ pub struct Types {
     pub dot: *mut PyObject,
     /// Turns floating point errors into what `numpy.errstate` asks for.
     pub report: Report,
+    /// `NUMERS_ARRAY=native`: results are `numers.native.Array`, on numers' own memory.
+    pub native: bool,
 }
 
 // SAFETY: the pointers are set once and both types live until the interpreter exits.
@@ -180,6 +182,7 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
             vecmat,
             dot,
             report,
+            native: std::env::var_os("NUMERS_ARRAY").is_some_and(|v| v == "native"),
         })
     })?;
     // SAFETY: the type is alive, see `Types`.
@@ -205,7 +208,8 @@ pub unsafe fn adopt(t: &Types, obj: *mut PyObject) -> *mut PyObject {
 
 unsafe fn adopt_if(t: &Types, obj: *mut PyObject, max_refs: ffi::Py_ssize_t) -> *mut PyObject {
     unsafe {
-        if !obj.is_null()
+        if !t.native
+            && !obj.is_null()
             && ffi::Py_TYPE(obj) == t.ndarray
             && ffi::Py_REFCNT(obj) <= max_refs
             && (*obj.cast::<PyArrayObject>()).fields.nd > 0

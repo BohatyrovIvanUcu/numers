@@ -33,6 +33,9 @@ fn _numers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("NativeArray", m.py().get_type::<native::NativeArray>())?;
     m.add("dtype", m.py().get_type::<native::PyDType>())?;
     m.add_function(wrap_pyfunction!(native::_wrap, m)?)?;
+    m.add_function(wrap_pyfunction!(native::_to_numpy, m)?)?;
+    m.add_function(wrap_pyfunction!(native::_from_numpy, m)?)?;
+    m.add("native", array::types(m.py()).native)?;
     m.add_class::<random_fn::PyGenerator>()?;
     m.add_class::<random_fn::PyPcg64>()?;
     m.add_class::<random_fn::PySeedSequence>()?;

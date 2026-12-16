@@ -14,7 +14,7 @@ def ours(a):
         return tuple(ours(x) for x in a)
     if isinstance(a, list):
         return [ours(x) for x in a]
-    return a.view(numers.Array) if type(a) is numpy.ndarray and a.ndim else a
+    return numers.asarray(a) if type(a) is numpy.ndarray and a.ndim else a
 
 
 def outcome(f, args, kwargs=None):
@@ -410,4 +410,4 @@ def test_large_work_without_the_gil():
     a = numpy.arange(160 * 160 * 120).reshape(1, 1, 1, 160, 160, 120)
     b = numpy.arange(160 * 160 * 120 * 3).reshape(160, 160, 120, 3)
     want = numpy.einsum("...lmn,lmno->...o", a, b)
-    numpy.testing.assert_array_equal(numers.einsum("...lmn,lmno->...o", a.view(numers.Array), b), want)
+    numpy.testing.assert_array_equal(numers.einsum("...lmn,lmno->...o", numers.asarray(a), b), want)

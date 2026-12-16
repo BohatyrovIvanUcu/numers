@@ -6,7 +6,7 @@ import sys as _sys
 import numpy as _np
 
 from ._numers import Generator as _RustGenerator
-from . import Array as _Array, _Function, _attach
+from . import _Function, _attach, _ours, _theirs
 
 
 def _sync_to_bg(self):
@@ -45,17 +45,16 @@ def _arrays(cls):
             rust = getattr(self, "_rust", None)
             if rust is not None and hasattr(rust, name):
                 try:
-                    result = getattr(rust, name)(*args, **kwargs)
+                    result = getattr(rust, name)(*_theirs(args), **_theirs(kwargs))
                     if name == "spawn":
                         return [type(self)._from_rust(c) for c in result]
-                    return result
+                    return _ours(result)
                 except TypeError:
                     _sync_to_bg(self)
-                    result = method(self, *args, **kwargs)
+                    result = method(self, *_theirs(args), **_theirs(kwargs))
                     _sync_from_bg(self)
-                    return result.view(_Array) if type(result) is _np.ndarray and result.ndim else result
-            result = method(self, *args, **kwargs)
-            return result.view(_Array) if type(result) is _np.ndarray and result.ndim else result
+                    return _ours(result)
+            return _ours(method(self, *_theirs(args), **_theirs(kwargs)))
 
         return call
 

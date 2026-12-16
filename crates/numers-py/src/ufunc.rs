@@ -451,6 +451,11 @@ pub unsafe fn new_array(
     order: c_int,
 ) -> *mut PyObject {
     unsafe {
+        if t.native
+            && let Some(new) = crate::native::new_memory_array(py, type_num, shape, order != 0)
+        {
+            return new;
+        }
         PY_ARRAY_API.PyArray_NewFromDescr(
             py,
             t.array,

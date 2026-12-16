@@ -132,7 +132,12 @@ jobs:
           - { os: macos-15-intel, python: "3.14" }
           - { os: macos-latest, python: "3.14" }
           - { os: windows-latest, python: "3.14" }
+          - { os: ubuntu-latest, python: "3.14", native: true }
     runs-on: ${{ matrix.os }}
+    # numers' own array: NUMERS_ARRAY=native, until it replaces the ndarray subclass.
+    continue-on-error: ${{ matrix.native == true }}
+    env:
+      NUMERS_ARRAY: ${{ matrix.native && 'native' || '' }}
     defaults:
       run:
         shell: bash
