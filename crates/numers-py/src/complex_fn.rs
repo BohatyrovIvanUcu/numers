@@ -5,16 +5,18 @@
 use std::ffi::c_int;
 use std::ptr::null_mut;
 
+use numers::complex_dyn;
 use numers::raw::{
     self, RawBool, all_imag_close_raw, angle_complex_raw, angle_real_raw, conj_raw, iscomplex_raw,
     isreal_raw, sort_complex_rows,
 };
-use numers::{Cast, Complex, MAX_NDIM};
+use numers::{Cast, Complex, DynArray, MAX_NDIM};
 use numpy::npyffi::{NPY_ARRAY_ALIGNED, NPY_ARRAY_WRITEABLE, NPY_TYPES, PyArrayObject};
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
 use crate::array::{Types, fields};
+use crate::bridge::{operand, to_python, type_num};
 use crate::function::{Named, arguments};
 use crate::operand::{Kind, Operand, with_type};
 use crate::reduce::flag;
@@ -161,6 +163,44 @@ impl ComplexArray {
     }
 }
 
+/// The array in `obj` for the core, with NumPy's type number of its elements: numers' own arrays
+/// and NumPy arrays of the types numers knows. `None` for anything else.
+pub(crate) unsafe fn dyn_operand(py: Python<'_>, obj: *mut PyObject) -> Option<(DynArray, c_int)> {
+    if obj.is_null() {
+        return None;
+    }
+    let (a, num) = unsafe { operand(Borrowed::from_ptr(py, obj).as_any())? };
+    type_num(a.dtype())?;
+    Some((a, num))
+}
+
+/// A result of the core for Python (see [`to_python`]); null with the error set if that fails.
+pub(crate) fn to_py(
+    py: Python<'_>,
+    a: DynArray,
+    num: Option<c_int>,
+    scalar: bool,
+) -> *mut PyObject {
+    to_python(py, a, num, scalar).map_or_else(
+        |e| {
+            e.restore(py);
+            null_mut()
+        },
+        Bound::into_ptr,
+    )
+}
+
+/// `f()`, detached from Python when it works on `n` elements or more.
+pub(crate) fn run<R: Send>(py: Python<'_>, n: usize, f: impl FnOnce() -> R + Send) -> R {
+    if n >= DETACH_FROM { py.detach(f) } else { f() }
+}
+
+/// Whether `obj` is a numers array as it is: what `real`/`real_if_close` give back unchanged.
+unsafe fn ours(t: &Types, obj: *mut PyObject) -> bool {
+    let ty = unsafe { ffi::Py_TYPE(obj) };
+    ty == t.array || ty == t.native_type
+}
+
 unsafe fn float_arg(x: *mut PyObject) -> Option<f64> {
     unsafe {
         if ffi::PyFloat_CheckExact(x) != 0 {
@@ -207,6 +247,21 @@ pub(crate) unsafe fn conj_ufunc(
 ) -> Output {
     if args.len() != 1 {
         return None;
+    }
+    if t.native {
+        let (a, _) = unsafe { dyn_operand(py, args[0])? };
+        if a.ndim() == 0 {
+            return None; // NumPy gives a scalar
+        }
+        let given = match out {
+            Some(o) => Some(unsafe { dyn_operand(py, o)? }.0),
+            None => None,
+        };
+        let res = run(py, a.len(), || complex_dyn::conj(&a, given.as_ref())).ok()?;
+        return Some(match out {
+            Some(o) => unsafe { ffi::Py_NewRef(o) },
+            None => to_py(py, res, None, false),
+        });
     }
     unsafe {
         let c = ComplexArray::from_py(t, args[0])?;
@@ -263,6 +318,17 @@ pub unsafe fn ndarray_conj(
     if args.len() != 1 || !named.is_empty() {
         return None;
     }
+    if t.native {
+        let (a, _) = unsafe { dyn_operand(py, args[0])? };
+        if complex_dyn::real_dtype(a.dtype()).is_none() {
+            return (a.ndim() > 0).then(|| unsafe { ffi::Py_NewRef(args[0]) });
+        }
+        if a.ndim() == 0 {
+            return None;
+        }
+        let res = run(py, a.len(), || complex_dyn::conj(&a, None)).ok()?;
+        return Some(to_py(py, res, None, false));
+    }
     unsafe {
         if let Some(c) = ComplexArray::from_py(t, args[0]) {
             if c.ndim == 0 {
@@ -286,6 +352,15 @@ pub unsafe fn real(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
         let [val] = arguments([c"val"], 1, args, named)?;
         if val.is_null() {
             return None;
+        }
+        if t.native {
+            let (a, num) = dyn_operand(py, val)?;
+            let complex = complex_dyn::real_dtype(a.dtype()).is_some();
+            if !complex && (ours(t, val) || a.ndim() == 0) {
+                return Some(ffi::Py_NewRef(val));
+            }
+            let res = complex_dyn::real(&a).ok()?;
+            return Some(to_py(py, res, (!complex).then_some(num), false));
         }
         if let Some(c) = ComplexArray::from_py_for_view(t, val) {
             return view_from(
@@ -323,6 +398,15 @@ pub unsafe fn imag(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
         let [val] = arguments([c"val"], 1, args, named)?;
         if val.is_null() {
             return None;
+        }
+        if t.native {
+            let (a, num) = dyn_operand(py, val)?;
+            let complex = complex_dyn::real_dtype(a.dtype()).is_some();
+            if !complex && a.ndim() == 0 {
+                return None;
+            }
+            let res = complex_dyn::imag(&a).ok()?;
+            return Some(to_py(py, res, (!complex).then_some(num), false));
         }
         if let Some(c) = ComplexArray::from_py_for_view(t, val) {
             return view_from(
@@ -378,6 +462,17 @@ pub unsafe fn real_if_close(
         } else {
             float_arg(tol)?
         };
+        if t.native {
+            let (x, num) = dyn_operand(py, a)?;
+            if x.ndim() == 0 {
+                return None;
+            }
+            return match run(py, x.len(), || complex_dyn::real_if_close(&x, tol)).ok()? {
+                Some(re) => Some(to_py(py, re, None, false)),
+                None if ours(t, a) => Some(ffi::Py_NewRef(a)),
+                None => Some(to_py(py, x, Some(num), false)),
+            };
+        }
         if let Some(c) = ComplexArray::from_py(t, a) {
             if c.ndim == 0 {
                 return None;
@@ -450,6 +545,11 @@ pub unsafe fn angle(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
             return None;
         }
         let deg = flag(deg)?;
+        if t.native {
+            let (a, _) = dyn_operand(py, z)?;
+            let res = run(py, a.len(), || complex_dyn::angle(&a, deg)).ok()?;
+            return Some(to_py(py, res, None, true));
+        }
         if let Some(c) = ComplexArray::from_py(t, z) {
             if c.ndim == 0 {
                 return None;
@@ -546,6 +646,14 @@ unsafe fn is_complex_or_real(
         if x.is_null() {
             return None;
         }
+        if t.native {
+            let (a, _) = dyn_operand(py, x)?;
+            let res = run(py, a.len(), || {
+                complex_dyn::is_complex_or_real(&a, check_real)
+            })
+            .ok()?;
+            return Some(to_py(py, res, None, true));
+        }
         if let Some(c) = ComplexArray::from_py(t, x) {
             if c.ndim == 0 {
                 return None;
@@ -611,6 +719,7 @@ pub unsafe fn isreal(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
 }
 
 unsafe fn is_complex_or_real_obj(
+    py: Python<'_>,
     t: &Types,
     args: &[*mut PyObject],
     named: &Named,
@@ -621,7 +730,15 @@ unsafe fn is_complex_or_real_obj(
         if x.is_null() {
             return None;
         }
-        let is_complex = if let Some(f) = fields(t, x) {
+        let native = if t.native {
+            crate::bridge::dyn_array(Borrowed::from_ptr(py, x).as_any())
+        } else {
+            None
+        };
+        let is_complex = if let Some(a) = native {
+            type_num(a.dtype())?; // other byte orders and the like: NumPy knows
+            complex_dyn::real_dtype(a.dtype()).is_some()
+        } else if let Some(f) = fields(t, x) {
             (*f.descr).fields.kind as u8 == b'c'
         } else if ffi::PyComplex_CheckExact(x) != 0 {
             true
@@ -651,22 +768,22 @@ unsafe fn is_complex_or_real_obj(
 
 /// `numpy.iscomplexobj(x)`.
 pub unsafe fn iscomplexobj(
-    _py: Python<'_>,
+    py: Python<'_>,
     t: &Types,
     args: &[*mut PyObject],
     named: &Named,
 ) -> Output {
-    unsafe { is_complex_or_real_obj(t, args, named, false) }
+    unsafe { is_complex_or_real_obj(py, t, args, named, false) }
 }
 
 /// `numpy.isrealobj(x)`.
 pub unsafe fn isrealobj(
-    _py: Python<'_>,
+    py: Python<'_>,
     t: &Types,
     args: &[*mut PyObject],
     named: &Named,
 ) -> Output {
-    unsafe { is_complex_or_real_obj(t, args, named, true) }
+    unsafe { is_complex_or_real_obj(py, t, args, named, true) }
 }
 
 /// `numpy.sort_complex(a)`.
@@ -680,6 +797,11 @@ pub unsafe fn sort_complex(
         let [a] = arguments([c"a"], 1, args, named)?;
         if a.is_null() {
             return None;
+        }
+        if t.native {
+            let (x, _) = dyn_operand(py, a)?;
+            let res = run(py, x.len(), || complex_dyn::sort_complex(&x)).ok()?;
+            return Some(to_py(py, res, None, false));
         }
         if let Some(c) = ComplexArray::from_py(t, a) {
             if c.ndim == 0 {

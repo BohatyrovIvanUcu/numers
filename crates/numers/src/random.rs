@@ -316,40 +316,54 @@ impl Pcg64 {
     }
 
     /// Masked rejection sampler matching NumPy's `bounded_uint8` / `bounded_uint16`.
-    #[inline]
-    pub fn bounded_u16(&mut self, rng: u16) -> u16 {
-        let mask = if rng == 0 {
-            0
+    /// The next `bits` bits of `buf`, from a new 32-bit draw when it has none left: how NumPy
+    /// gives bools and integers of 8 and 16 bits several to a draw.
+    fn buffered(&mut self, buf: &mut BitBuffer, bits: u32) -> u32 {
+        if buf.left == 0 {
+            buf.bits = self.next_u32();
+            buf.left = 32 / bits - 1;
         } else {
-            u16::MAX >> rng.leading_zeros()
-        };
-        loop {
-            let v = (self.next_u32() as u16) & mask;
-            if v <= rng {
-                return v;
-            }
+            buf.bits >>= bits;
+            buf.left -= 1;
         }
+        buf.bits
     }
 
-    #[inline]
-    pub fn bounded_u8(&mut self, rng: u8) -> u8 {
-        let mask = if rng == 0 {
-            0
-        } else {
-            u8::MAX >> rng.leading_zeros()
-        };
-        loop {
-            let v = (self.next_u32() as u8) & mask;
-            if v <= rng {
-                return v;
-            }
-        }
+    /// A bool, as NumPy's `buffered_bounded_bool` for a range of two values.
+    pub fn buffered_bool(&mut self, buf: &mut BitBuffer) -> bool {
+        self.buffered(buf, 1) & 1 != 0
     }
 
-    #[inline]
-    pub fn next_bool(&mut self) -> bool {
-        (self.next_u32() & 1) != 0
+    /// `0..=rng` from integers of `bits` (8 or 16) bits, as NumPy's
+    /// `buffered_bounded_lemire_uint8`/`uint16`: Lemire's method on buffered draws.
+    pub fn buffered_bounded(&mut self, rng: u32, bits: u32, buf: &mut BitBuffer) -> u32 {
+        let max = (1u32 << bits) - 1;
+        if rng == 0 {
+            return 0;
+        }
+        if rng >= max {
+            return self.buffered(buf, bits) & max;
+        }
+        let r = rng + 1;
+        let mut m = (self.buffered(buf, bits) & max) * r;
+        let mut leftover = m & max;
+        if leftover < r {
+            let threshold = (max - rng) % r;
+            while leftover < threshold {
+                m = (self.buffered(buf, bits) & max) * r;
+                leftover = m & max;
+            }
+        }
+        m >> bits
     }
+}
+
+/// Bits left over from a 32-bit draw, for [`Pcg64::buffered_bounded`]. A new one for each call of
+/// `Generator.integers`, as NumPy does.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BitBuffer {
+    bits: u32,
+    left: u32,
 }
 
 /// High-level random `Generator` matching `numpy.random.Generator` backed by [`Pcg64`].

@@ -4,6 +4,7 @@
 
 use std::ffi::c_int;
 
+use numers::complex_dyn::{self as fft_dyn, FftKind};
 use numers::raw::{
     fft_1d_c2c_raw, fft_1d_r2c_raw, fftfreq_raw, fftn_c2c_raw, fftn_r2c_raw, fftshift_raw,
     irfft_1d_c2r_raw, irfft_1d_r2r_raw, irfftn_c2r_raw, irfftn_r2r_raw, rfft_1d_raw, rfftfreq_raw,
@@ -15,7 +16,7 @@ use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
 use crate::array::{Types, fields};
-use crate::complex_fn::{ComplexArray, ComplexKind};
+use crate::complex_fn::{ComplexArray, ComplexKind, dyn_operand, run, to_py};
 use crate::function::{Named, arguments};
 use crate::operand::{Kind, Operand};
 use crate::reduce::integer;
@@ -129,6 +130,30 @@ unsafe fn float_arg(x: *mut PyObject) -> Option<f64> {
     }
 }
 
+/// `n` (by default `default` of the length along the axis) and the axis of a 1-d transform of an
+/// array of `shape`.
+unsafe fn n_and_axis(
+    shape: &[usize],
+    n_obj: *mut PyObject,
+    axis_obj: *mut PyObject,
+    default: impl Fn(usize) -> Option<usize>,
+) -> Option<(usize, usize)> {
+    unsafe {
+        let ax = if axis_obj.is_null() {
+            -1
+        } else {
+            integer(axis_obj)?
+        };
+        let axis = position(ax, shape.len())?;
+        let n = if none_is_null(n_obj).is_null() {
+            default(shape[axis])?
+        } else {
+            usize::try_from(integer(n_obj)?).ok()?
+        };
+        Some((n, axis))
+    }
+}
+
 /// Computes `fft` / `ifft` along one axis.
 unsafe fn fft_1d(
     py: Python<'_>,
@@ -142,6 +167,13 @@ unsafe fn fft_1d(
             arguments([c"a", c"n", c"axis", c"norm", c"out"], 5, args, named)?;
         if !none_is_null(out_obj).is_null() {
             return None;
+        }
+        if t.native {
+            let (a, _) = dyn_operand(py, a_obj)?;
+            let norm = parse_norm(norm_obj)?;
+            let (n, axis) = n_and_axis(a.shape(), n_obj, axis_obj, Some)?;
+            let res = run(py, a.len(), || fft_dyn::fft(&a, n, axis, inverse, norm)).ok()?;
+            return Some(to_py(py, res, None, false));
         }
         let mut inp = InputArray::from_py(t, a_obj)?;
         let norm = parse_norm(norm_obj)?;
@@ -267,6 +299,15 @@ unsafe fn rfft_1d(
         if !none_is_null(out_obj).is_null() {
             return None;
         }
+        if t.native {
+            let (a, _) = dyn_operand(py, a_obj)?;
+            let norm = parse_norm(norm_obj)?;
+            let (n, axis) = n_and_axis(a.shape(), n_obj, axis_obj, Some)?;
+            let res = run(py, a.len(), || {
+                fft_dyn::rfft(&a, n, axis, norm, hermitian_inv)
+            });
+            return Some(to_py(py, res.ok()?, None, false));
+        }
         let inp = InputArray::from_py(t, a_obj)?;
         let InputArray::Real(mut op) = inp else {
             return None; // rfft/ihfft reject complex inputs (NumPy raises TypeError)
@@ -358,6 +399,16 @@ unsafe fn irfft_1d(
             arguments([c"a", c"n", c"axis", c"norm", c"out"], 5, args, named)?;
         if !none_is_null(out_obj).is_null() {
             return None;
+        }
+        if t.native {
+            let (a, _) = dyn_operand(py, a_obj)?;
+            let norm = parse_norm(norm_obj)?;
+            let twice = |len: usize| len.checked_sub(1)?.checked_mul(2);
+            let (n, axis) = n_and_axis(a.shape(), n_obj, axis_obj, twice)?;
+            let res = run(py, a.len(), || {
+                fft_dyn::irfft(&a, n, axis, norm, hermitian_fwd)
+            });
+            return Some(to_py(py, res.ok()?, None, false));
         }
         let mut inp = InputArray::from_py(t, a_obj)?;
         let mut norm = parse_norm(norm_obj)?;
@@ -561,6 +612,23 @@ unsafe fn fft_nd(
             arguments([c"a", c"s", c"axes", c"norm", c"out"], 5, args, named)?;
         if !none_is_null(out_obj).is_null() {
             return None;
+        }
+        if t.native {
+            let (a, _) = dyn_operand(py, a_obj)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let norm = parse_norm(norm_obj)?;
+            let inverse_real = matches!(mode, NdMode::Irfft);
+            let (s, axes) = parse_nd_args(a.shape(), s_obj, axes_obj, is_2d, inverse_real)?;
+            let kind = match mode {
+                NdMode::Fft => FftKind::Fft,
+                NdMode::Ifft => FftKind::Ifft,
+                NdMode::Rfft => FftKind::Rfft,
+                NdMode::Irfft => FftKind::Irfft,
+            };
+            let res = run(py, a.len(), || fft_dyn::fftn(&a, &s, &axes, kind, norm)).ok()?;
+            return Some(to_py(py, res, None, false));
         }
         let mut inp = InputArray::from_py(t, a_obj)?;
         if matches!(mode, NdMode::Rfft) && matches!(inp, InputArray::Complex(_)) {
@@ -809,6 +877,14 @@ unsafe fn freq_impl(
         if d == 0.0 {
             return None;
         }
+        if t.native {
+            return Some(to_py(
+                py,
+                fft_dyn::fftfreq(n, d, real_only).ok()?,
+                None,
+                false,
+            ));
+        }
         let out_len = if real_only { n / 2 + 1 } else { n };
         let new = new_array(py, t, Kind::F64.type_num(), &[out_len], 0);
         if new.is_null() {
@@ -833,6 +909,23 @@ unsafe fn shift_impl(
 ) -> Output {
     unsafe {
         let [x_obj, axes_obj] = arguments([c"x", c"axes"], 2, args, named)?;
+        if t.native {
+            let (a, num) = dyn_operand(py, x_obj)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let axes: Vec<usize> = if none_is_null(axes_obj).is_null() {
+                (0..a.ndim()).collect()
+            } else {
+                let mut out = Vec::new();
+                for item in items(axes_obj)? {
+                    out.push(position(integer(item)?, a.ndim())?);
+                }
+                out
+            };
+            let res = run(py, a.len(), || fft_dyn::fftshift(&a, &axes, inverse)).ok()?;
+            return Some(to_py(py, res, Some(num), false));
+        }
         let inp = InputArray::from_py(t, x_obj)?;
         let ndim = inp.ndim();
         let axes: Vec<usize> = if none_is_null(axes_obj).is_null() {
