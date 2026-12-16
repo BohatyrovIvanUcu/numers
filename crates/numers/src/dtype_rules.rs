@@ -270,13 +270,15 @@ pub fn result_type(args: &[Operand]) -> Result<DType> {
             None => d,
         });
     }
+    if let [Operand::Int(v)] = *args {
+        return [INTP, I64, U64]
+            .into_iter()
+            .find(|&d| fits(v, d))
+            .ok_or(Error::InvalidValue);
+    }
     let out = match (strong, weak) {
         (None, None) => return Err(Error::Empty),
         (Some(s), None) => s,
-        (None, Some(_)) if let [Operand::Int(v)] = *args => [INTP, I64, U64]
-            .into_iter()
-            .find(|&d| fits(v, d))
-            .ok_or(Error::InvalidValue)?,
         (None, Some(Kind::Complex)) => C128,
         (None, Some(Kind::Float)) => F64,
         (None, Some(_)) => INTP,
