@@ -122,6 +122,13 @@ for _ in range(10):
     add((rng.integers(10**5 * 8, 10**6 * 8, 6) / 8).astype("float32"))
     add(rng.integers(2**53, 2**62, 6).astype("float64"))
     add(rng.integers(0, 2**31, 8, dtype=np.uint32).view(np.float32))
+# Powers of two: the interval of values that read back is narrower below them.
+for k in [-96, -60, 87, 90, 100, 127]:
+    add(np.array(2.0**k, dtype="float32"))
+    add(np.array([2.0**k], dtype="float32"))
+for k in range(-1074, 1024, 37):
+    add(np.array(2.0**k))
+    add(np.array([2.0**k]), {"floatmode": "unique"})
 for x in [362924.625, 16777217.0, 2.0**60 + 2**8, 2.0**-149 * 3]:
     add(np.array(x, dtype="float32"))
     add(np.array([x, 1.0], dtype="float32"))

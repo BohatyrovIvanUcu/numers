@@ -6,6 +6,7 @@
 
 use std::fmt::{Display, LowerExp};
 use std::ops::Div;
+use std::str::FromStr;
 
 use crate::complex::Complex;
 use crate::dyn_array::{DType, DynArray, Item};
@@ -390,7 +391,7 @@ enum Trim {
 }
 
 /// `f32` or `f64`.
-trait Real: Copy + PartialOrd + Display + LowerExp + Div<Output = Self> + Into<f64> {
+trait Real: Copy + PartialOrd + Display + LowerExp + FromStr + Div<Output = Self> + Into<f64> {
     /// From this on arrays print in scientific notation: `10**min(8, finfo.precision)`.
     const SCI_ARRAY: f64;
     /// From this on scalars print in scientific notation.
@@ -574,11 +575,14 @@ impl Digits {
             Some(p) if !unique => return exact(p),
             _ => {
                 // Of two shortest candidates equally near, Rust's shortest formatting may take
-                // either, Dragon4 the even one: round the exact value to that many digits.
+                // either, Dragon4 the even one: round the exact value to that many digits, if that
+                // still reads back as `x` (next to a power of two it may not).
                 let shortest = format!("{x:e}");
                 let n = shortest.split('e').next().unwrap();
                 let n = n.bytes().filter(u8::is_ascii_digit).count();
-                let d = Digits::parse(&format!("{x:.*e}", n - 1));
+                let even = format!("{x:.*e}", n - 1);
+                let back = even.parse::<F>().is_ok_and(|y| y == x);
+                let d = Digits::parse(if back { &even } else { &shortest });
                 if sci { d } else { d.positional() }
             }
         };
