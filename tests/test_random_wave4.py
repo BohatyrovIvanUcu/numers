@@ -65,10 +65,10 @@ def test_default_rng_and_pcg64_bit_exact():
 def test_core_methods_out_choice_permutation_shuffle():
     g = numers.random.default_rng(123)
 
-    # 0-d tuple size produces plain numpy.ndarray; None produces Python scalar.
+    # 0-d tuple size produces a 0-d array (plain numpy.ndarray next to the subclass); None a Python scalar.
     assert isinstance(g.random(), float)
     z0 = g.random(())
-    assert type(z0) is numpy.ndarray and z0.shape == ()
+    assert type(z0) is (numpy.ndarray if issubclass(numers.Array, numpy.ndarray) else numers.Array) and z0.shape == ()
 
     # out= buffer works across random, standard_normal, standard_exponential, standard_gamma, permuted.
     buf = numers.asarray(numpy.empty((2, 3), dtype=numpy.float64))
