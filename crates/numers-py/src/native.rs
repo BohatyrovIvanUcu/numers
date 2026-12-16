@@ -298,6 +298,23 @@ impl NativeArray {
         Ok(view.bind(py).clone())
     }
 
+    /// A numers array on `inner`, whose elements are NumPy's type `num`; `owns` if nothing else
+    /// sees its storage.
+    pub fn from_dyn(py: Python<'_>, inner: DynArray, num: c_int) -> PyResult<Bound<'_, PyAny>> {
+        // SAFETY: attached; a new reference to the dtype of a builtin type number.
+        let descr = unsafe {
+            Bound::from_owned_ptr_or_err(py, PY_ARRAY_API.PyArray_DescrFromType(py, num).cast())?
+        };
+        let owns = Arc::strong_count(inner.storage()) == 1;
+        let a = NativeArray {
+            inner,
+            descr: descr.unbind(),
+            view: PyOnceLock::new(),
+            owns,
+        };
+        Ok(Bound::new(py, a)?.into_any())
+    }
+
     /// Another array of the same type on `inner`.
     fn with(&self, py: Python<'_>, inner: DynArray) -> NativeArray {
         NativeArray {
