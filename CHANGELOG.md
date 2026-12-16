@@ -27,6 +27,14 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the 
   inputs: they made their result while the GIL was released.
 - On Windows, `numpy.int32` arrays (C `long` there) run in Rust next to other types,
   and `frexp` and `spacing` of inf and NaN give what NumPy gives there.
+- Everything NumPy's own test suite found ([#26](https://github.com/partum55/numers/pull/26),
+  [#27](https://github.com/partum55/numers/pull/27), [#28](https://github.com/partum55/numers/pull/28)):
+  `take_along_axis` and `put_along_axis` along any axis but the last touched only part
+  of the array; Python numbers counted as 0 in `select`, `putmask`, `put` and the index
+  functions; a non-native byte order in `dtype=` was dropped; lists are read with the
+  dtype asked for, so big uint64 values stay exact and out-of-range ones raise;
+  `einsum_path` gives NumPy's paths; `einsum` and the `*_like` functions lay results out
+  as NumPy does.
 
 ## [0.1.6] - 2026-12-15
 
