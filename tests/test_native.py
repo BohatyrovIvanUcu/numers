@@ -113,3 +113,68 @@ def test_ufuncs_run_in_the_core():
     assert not _by_core("floor_divide", i, 0)  # NumPy warns about the zero
     assert not _by_core("add", numpy.ma.array([1.0, 2.0], mask=[0, 1]), 1.0)  # subclasses stay NumPy's
     assert not _by_core("add", numpy.matrix([[1.0]]), 1.0)
+
+
+def test_ops_reduce_select_run_in_the_core():
+    from numers._numers import _by_core, _ops_by_core, _reduce_by_core
+
+    a = nn.arange(6.0).reshape(2, 3)
+    i = nn.asarray(numpy.arange(1, 7, dtype=numpy.int32).reshape(2, 3))
+    cond = a > 2.0
+    m = nn.arange(4.0).reshape(2, 2)
+    out = nn.zeros((2, 3))
+    out_i = nn.zeros((2, 3), dtype="int32")
+
+    # Remaining ufuncs + select + matmul
+    assert _by_core("ldexp", a, i)
+    assert _by_core("ldexp", a, 2, out=out) and out[0, 1] == 4.0
+    assert _by_core("divmod", i, 2)
+    assert _by_core("divmod", i, 2, out=(out_i, nn.zeros((2, 3), dtype="int32")))
+    assert _by_core("frexp", a)
+    assert _by_core("modf", a)
+    assert _by_core("where", cond, a, -1.0)
+    assert _by_core("clip", a, 1.0, 4.0)
+    assert _by_core("clip", a, 1.0, 4.0, out=out) and out[1, 2] == 4.0
+    assert _by_core("matmul", m, m)
+    assert not _by_core("divmod", i, 0)
+
+    # Reductions (methods, norm, ufunc.reduce, dtype/out/initial)
+    assert _reduce_by_core("sum", a) and _reduce_by_core("mean", a, axis=0)
+    assert _reduce_by_core("argmax", a, axis=1)
+    assert _reduce_by_core("sum", a, dtype="float32", initial=1.0)
+    red_out = nn.zeros((3,))
+    assert _reduce_by_core("sum", a, axis=0, out=red_out) and red_out[0] == 3.0
+    assert _reduce_by_core("add.reduce", a) and _reduce_by_core("multiply.reduce", i)
+    assert _reduce_by_core("bitwise_and.reduce", i) and _reduce_by_core("bitwise_or.reduce", i)
+    assert _reduce_by_core("bitwise_xor.reduce", i) and _reduce_by_core("logical_xor.reduce", cond)
+    assert _reduce_by_core("norm", a)
+
+    # Operators (require native mode)
+    if numers._NATIVE:
+        b = nn.arange(6.0).reshape(2, 3)
+        assert _ops_by_core("+", b, 1) and _ops_by_core("+=", b, 1)
+        assert _ops_by_core("//=", i.copy(), 2)
+        assert _ops_by_core("**", b, 2) and _ops_by_core("**=", b, 2)
+        assert _ops_by_core("divmod", i, 2)
+        assert _ops_by_core("@", m, m) and _ops_by_core("@=", m.copy(), m)
+        assert _ops_by_core("neg", b) and _ops_by_core("<", b, 3.0)
+        # Verify in-place preserves object identity
+        same = b
+        b += 1.0
+        assert b is same
+        m2 = m.copy()
+        same_m = m2
+        m2 @= m
+        assert m2 is same_m
+        # Verify no NumPy view was materialized during core calls
+        fresh = nn.ones((2, 2)) + 0.0
+        assert not fresh._has_view
+        _ = fresh + 1.0
+        fresh += 2.0
+        _ = fresh @ fresh
+        _ = fresh.sum()
+        _ = numers.where(fresh > 0.0, fresh, 0.0)
+        _ = numpy._core.umath.clip(fresh, 0.0, 2.0)
+        _ = numers.add.reduce(fresh)
+        _ = numers.divmod(fresh, 2.0)
+        assert not fresh._has_view

@@ -42,6 +42,8 @@ fn _numers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<random_fn::PyPcg64>()?;
     m.add_class::<random_fn::PySeedSequence>()?;
     m.add_function(wrap_pyfunction!(reduce::_reduces_in_rust, m)?)?;
+    m.add_function(wrap_pyfunction!(reduce::_reduce_by_core, m)?)?;
+    m.add_function(wrap_pyfunction!(ops::_ops_by_core, m)?)?;
     m.add_function(wrap_pyfunction!(ufunc::_by_core, m)?)?;
     m.add_function(wrap_pyfunction!(ufunc::_ran_in_rust, m)?)
 }

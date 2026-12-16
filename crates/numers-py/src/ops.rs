@@ -9,14 +9,16 @@ use std::ffi::{c_int, c_void};
 use std::mem::transmute;
 use std::ptr::null_mut;
 
+use pyo3::exceptions::PyTypeError;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
 use crate::array::{Types, adopt_all, fields, plain, types};
+use crate::bridge::dyn_array;
 use crate::index;
 use crate::linalg::{Product, product, product_into};
 use crate::operand::Kind;
-use crate::ufunc::{Op, call};
+use crate::ufunc::{Op, call, divmod_by_core, matmul_by_core};
 
 /// Calls the slot of `numpy.ndarray` with plain arrays and turns a new result into an `Array`, or
 /// into a numers array if one went in.
@@ -113,6 +115,7 @@ macro_rules! operators {
             $((ffi::$binary, $binary as ffi::binaryfunc as *mut c_void),
               $((ffi::$inplace, $inplace as ffi::binaryfunc as *mut c_void),)?)*
             $((ffi::$unary, $unary as ffi::unaryfunc as *mut c_void),)*
+            (ffi::Py_nb_divmod, Py_nb_divmod as ffi::binaryfunc as *mut c_void),
             (ffi::Py_nb_matrix_multiply, Py_nb_matrix_multiply as ffi::binaryfunc as *mut c_void),
             (ffi::Py_nb_inplace_matrix_multiply,
              Py_nb_inplace_matrix_multiply as ffi::binaryfunc as *mut c_void),
@@ -138,13 +141,26 @@ operators! {
         Py_nb_xor => BitwiseXor, Py_nb_inplace_xor;
         Py_nb_lshift => LeftShift, Py_nb_inplace_lshift;
         Py_nb_rshift => RightShift, Py_nb_inplace_rshift;
-        Py_nb_divmod;
     }
     unary {
         Py_nb_negative => Negative;
         Py_nb_positive => Positive;
         Py_nb_absolute => Absolute;
         Py_nb_invert => Invert;
+    }
+}
+
+pub(crate) unsafe extern "C" fn Py_nb_divmod(a: *mut PyObject, b: *mut PyObject) -> *mut PyObject {
+    // SAFETY: as above.
+    unsafe {
+        let py = Python::assume_attached();
+        let t = types(py);
+        if t.native
+            && let Some(result) = divmod_by_core(py, t, a, b)
+        {
+            return result;
+        }
+        via_numpy!(py, Py_nb_divmod as binaryfunc, a, b)
     }
 }
 
@@ -155,7 +171,14 @@ pub(crate) unsafe extern "C" fn Py_nb_matrix_multiply(
     // SAFETY: as above.
     unsafe {
         let py = Python::assume_attached();
-        if let Some(result) = product(py, types(py), Product::Matmul, &[a, b]) {
+        let t = types(py);
+        if t.native {
+            if let Some(result) = matmul_by_core(py, t, a, b, None) {
+                return result;
+            }
+            return via_numpy!(py, Py_nb_matrix_multiply as binaryfunc, a, b);
+        }
+        if let Some(result) = product(py, t, Product::Matmul, &[a, b]) {
             return result;
         }
         via_numpy!(py, Py_nb_matrix_multiply as binaryfunc, a, b)
@@ -170,6 +193,14 @@ pub(crate) unsafe extern "C" fn Py_nb_inplace_matrix_multiply(
     unsafe {
         let py = Python::assume_attached();
         let t = types(py);
+        if t.native {
+            if dyn_array(Borrowed::from_ptr(py, b).as_any()).is_some_and(|b| b.ndim() > 1)
+                && let Some(result) = matmul_by_core(py, t, a, b, Some(a))
+            {
+                return result;
+            }
+            return inplace_via_numpy(t, ffi::Py_nb_inplace_matrix_multiply, a, b);
+        }
         if fields(t, b).is_some_and(|b| b.nd > 1)
             && let Some(result) = product_into(py, t, Product::Matmul, &[a, b], a)
         {
@@ -254,6 +285,25 @@ pub(crate) unsafe extern "C" fn Py_mp_ass_subscript(
     }
 }
 
+unsafe fn power_op(py: Python<'_>, t: &Types, a: *mut PyObject, b: *mut PyObject) -> Option<Op> {
+    unsafe {
+        let is_float = if t.native {
+            dyn_array(Borrowed::from_ptr(py, a).as_any())
+                .is_some_and(|d| matches!(d.dtype(), numers::DType::F32 | numers::DType::F64))
+        } else {
+            fields(t, a)
+                .and_then(|f| Kind::from_type_num((*f.descr).fields.type_num))
+                .is_some_and(Kind::is_float)
+        };
+        match exponent(b) {
+            Some(2.0) if ffi::PyLong_CheckExact(b) != 0 => Some(Op::Square),
+            Some(0.5) if is_float => Some(Op::Sqrt),
+            Some(-1.0 | 0.0 | 1.0) => None,
+            _ => Some(Op::Power),
+        }
+    }
+}
+
 pub(crate) unsafe extern "C" fn Py_nb_power(
     a: *mut PyObject,
     b: *mut PyObject,
@@ -265,17 +315,8 @@ pub(crate) unsafe extern "C" fn Py_nb_power(
         let t = types(py);
         // NumPy does not use `pow` for some Python numbers, which shows for infinities, for zeros
         // and in the name that a warning mentions.
-        let is_float = fields(t, a)
-            .and_then(|f| Kind::from_type_num((*f.descr).fields.type_num))
-            .is_some_and(Kind::is_float);
-        let op = match exponent(b) {
-            Some(2.0) if ffi::PyLong_CheckExact(b) != 0 => Some(Op::Square),
-            Some(0.5) if is_float => Some(Op::Sqrt),
-            Some(-1.0 | 0.0 | 1.0) => None,
-            _ => Some(Op::Power),
-        };
         if modulo == ffi::Py_None()
-            && let Some(op) = op
+            && let Some(op) = power_op(py, t, a, b)
         {
             let args = [a, b];
             let args = if op == Op::Power {
@@ -296,8 +337,16 @@ pub(crate) unsafe fn inplace_power(a: *mut PyObject, b: *mut PyObject) -> *mut P
     unsafe {
         let py = Python::assume_attached();
         let t = types(py);
-        if let Some(result) = call(py, t, Op::Power, &[a, b], Some(a)) {
-            return result;
+        if let Some(op) = power_op(py, t, a, b) {
+            let args = [a, b];
+            let args = if op == Op::Power {
+                &args[..]
+            } else {
+                &args[..1]
+            };
+            if let Some(result) = call(py, t, op, args, Some(a)) {
+                return result;
+            }
         }
         let view = plain(py, t, a);
         if view.is_null() {
@@ -349,5 +398,127 @@ pub(crate) unsafe extern "C" fn Py_tp_richcompare(
             return result;
         }
         via_numpy!(py, Py_tp_richcompare as richcmpfunc, a, b; op)
+    }
+}
+
+/// For the tests: whether this operator runs in numers' core in native mode.
+#[pyfunction]
+#[pyo3(signature = (op, a, b = None))]
+pub fn _ops_by_core(
+    py: Python<'_>,
+    op: &str,
+    a: &Bound<'_, PyAny>,
+    b: Option<Bound<'_, PyAny>>,
+) -> PyResult<bool> {
+    let t = types(py);
+    if !t.native {
+        return Ok(false);
+    }
+    let a_ptr = a.as_ptr();
+    let b_ptr = b.as_ref().map(|x| x.as_ptr());
+    let run = |res: Option<*mut PyObject>| -> PyResult<bool> {
+        match res {
+            Some(p) if p.is_null() => Err(PyErr::fetch(py)),
+            Some(p) => {
+                // SAFETY: `p` is a new owned reference returned by the core.
+                unsafe { ffi::Py_DECREF(p) };
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    };
+    // SAFETY: all pointers come from live Python objects.
+    unsafe {
+        let res = match op {
+            "neg" => call(py, t, Op::Negative, &[a_ptr], None),
+            "pos" => call(py, t, Op::Positive, &[a_ptr], None),
+            "abs" => call(py, t, Op::Absolute, &[a_ptr], None),
+            "invert" | "~" => call(py, t, Op::Invert, &[a_ptr], None),
+            "@" | "matmul" => matmul_by_core(
+                py,
+                t,
+                a_ptr,
+                b_ptr.ok_or_else(|| PyTypeError::new_err("missing b"))?,
+                None,
+            ),
+            "@=" | "imatmul" => {
+                let b_p = b_ptr.ok_or_else(|| PyTypeError::new_err("missing b"))?;
+                if dyn_array(Borrowed::from_ptr(py, b_p).as_any()).is_some_and(|x| x.ndim() > 1) {
+                    matmul_by_core(py, t, a_ptr, b_p, Some(a_ptr))
+                } else {
+                    None
+                }
+            }
+            "divmod" => divmod_by_core(
+                py,
+                t,
+                a_ptr,
+                b_ptr.ok_or_else(|| PyTypeError::new_err("missing b"))?,
+            ),
+            "**" | "pow" => {
+                let b_p = b_ptr.ok_or_else(|| PyTypeError::new_err("missing b"))?;
+                if let Some(p_op) = power_op(py, t, a_ptr, b_p) {
+                    let args = [a_ptr, b_p];
+                    let args = if p_op == Op::Power {
+                        &args[..]
+                    } else {
+                        &args[..1]
+                    };
+                    call(py, t, p_op, args, None)
+                } else {
+                    None
+                }
+            }
+            "**=" | "ipow" => {
+                let b_p = b_ptr.ok_or_else(|| PyTypeError::new_err("missing b"))?;
+                if let Some(p_op) = power_op(py, t, a_ptr, b_p) {
+                    let args = [a_ptr, b_p];
+                    let args = if p_op == Op::Power {
+                        &args[..]
+                    } else {
+                        &args[..1]
+                    };
+                    call(py, t, p_op, args, Some(a_ptr))
+                } else {
+                    None
+                }
+            }
+            _ => {
+                let b_p = b_ptr.ok_or_else(|| PyTypeError::new_err("missing b"))?;
+                let (ufunc_op, inplace) = match op {
+                    "+" | "add" => (Op::Add, false),
+                    "+=" | "iadd" => (Op::Add, true),
+                    "-" | "sub" => (Op::Subtract, false),
+                    "-=" | "isub" => (Op::Subtract, true),
+                    "*" | "mul" => (Op::Multiply, false),
+                    "*=" | "imul" => (Op::Multiply, true),
+                    "/" | "truediv" => (Op::Divide, false),
+                    "/=" | "itruediv" => (Op::Divide, true),
+                    "//" | "floordiv" => (Op::FloorDivide, false),
+                    "//=" | "ifloordiv" => (Op::FloorDivide, true),
+                    "%" | "mod" => (Op::Remainder, false),
+                    "%=" | "imod" => (Op::Remainder, true),
+                    "&" | "and" => (Op::BitwiseAnd, false),
+                    "&=" | "iand" => (Op::BitwiseAnd, true),
+                    "|" | "or" => (Op::BitwiseOr, false),
+                    "|=" | "ior" => (Op::BitwiseOr, true),
+                    "^" | "xor" => (Op::BitwiseXor, false),
+                    "^=" | "ixor" => (Op::BitwiseXor, true),
+                    "<<" | "lshift" => (Op::LeftShift, false),
+                    "<<=" | "ilshift" => (Op::LeftShift, true),
+                    ">>" | "rshift" => (Op::RightShift, false),
+                    ">>=" | "irshift" => (Op::RightShift, true),
+                    "==" | "eq" => (Op::Equal, false),
+                    "!=" | "ne" => (Op::NotEqual, false),
+                    "<" | "lt" => (Op::Less, false),
+                    "<=" | "le" => (Op::LessEqual, false),
+                    ">" | "gt" => (Op::Greater, false),
+                    ">=" | "ge" => (Op::GreaterEqual, false),
+                    _ => return Err(PyTypeError::new_err("unknown op")),
+                };
+                call(py, t, ufunc_op, &[a_ptr, b_p], inplace.then_some(a_ptr))
+            }
+        };
+        run(res)
     }
 }

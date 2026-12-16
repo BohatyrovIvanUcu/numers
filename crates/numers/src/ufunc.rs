@@ -19,7 +19,9 @@ use crate::array::{Error, MAX_NDIM, Result};
 use crate::dtype_rules::{Casting, can_cast, promote_types};
 use crate::dyn_array::{DType, DynArray, Order};
 use crate::element::{Bits, Cast, Element, Float, Integer, Number, RawBool};
-use crate::walk::{axis_order, binary, broadcast_shape, broadcast_strides, simd, unary, walk_par};
+use crate::walk::{
+    axis_order, binary, binary2, broadcast_shape, broadcast_strides, simd, unary, unary2, walk_par,
+};
 
 /// An input: an array, or a Python number, which takes the type of the arrays next to it (NEP 50).
 #[derive(Clone, Copy, Debug)]
@@ -383,12 +385,12 @@ fn rank(d: DType) -> u8 {
     }
 }
 
-fn is_float(d: DType) -> bool {
+pub(crate) fn is_float(d: DType) -> bool {
     matches!(d, DType::F32 | DType::F64)
 }
 
 /// The float in which NumPy computes `sqrt` and the like. `None` stands for `float16`.
-fn to_float(d: DType) -> Option<DType> {
+pub(crate) fn to_float(d: DType) -> Option<DType> {
     match d {
         DType::Bool | DType::I8 | DType::U8 => None,
         DType::I16 | DType::U16 | DType::F32 => Some(DType::F32),
@@ -398,13 +400,13 @@ fn to_float(d: DType) -> Option<DType> {
 
 /// The common type of the inputs. `None` without an array, for types numers has no loops for,
 /// and where NumPy has rules of its own.
-fn common(op: Ufunc, args: &[Arg]) -> Option<DType> {
-    let mut typed = [DType::Bool; 2];
+pub(crate) fn common(op: Ufunc, args: &[Arg]) -> Option<DType> {
+    let mut typed = [DType::Bool; 3];
     let mut n_typed = 0usize;
     for a in args {
         if let Arg::Array(a) = a {
             let d = a.dtype();
-            if rank(d) == u8::MAX || n_typed == 2 {
+            if rank(d) == u8::MAX || n_typed == 3 {
                 return None;
             }
             typed[n_typed] = d;
@@ -451,7 +453,7 @@ fn common(op: Ufunc, args: &[Arg]) -> Option<DType> {
 
 /// Writes a Python number into `slot` as `dtype`. An error if an `int` does not fit, as NumPy's
 /// `OverflowError`.
-fn write_scalar(arg: Arg, dtype: DType, slot: &mut u64) -> Result<()> {
+pub(crate) fn write_scalar(arg: Arg, dtype: DType, slot: &mut u64) -> Result<()> {
     let ptr = (slot as *mut u64).cast::<u8>();
     match arg {
         Arg::Array(_) => Err(Error::InvalidValue),
@@ -516,7 +518,7 @@ impl DynArray {
 }
 
 /// Copies `src` into `dst`, of the same shape, casting each element with the rules of `as`.
-fn assign(dst: &DynArray, src: &DynArray) -> Result<()> {
+pub fn assign(dst: &DynArray, src: &DynArray) -> Result<()> {
     if dst.shape() != src.shape() {
         return Err(Error::ShapeMismatch);
     }
@@ -541,13 +543,31 @@ fn assign(dst: &DynArray, src: &DynArray) -> Result<()> {
 }
 
 /// Whether `a` and `b` are the same elements in the same order: in-place is safe then.
-fn same(a: &DynArray, b: &DynArray) -> bool {
+pub(crate) fn same(a: &DynArray, b: &DynArray) -> bool {
     a.as_ptr() == b.as_ptr() && a.shape() == b.shape() && a.strides() == b.strides()
 }
 
 /// Whether `a` and `b` are on the same storage, so they may overlap.
-fn shares(a: &DynArray, b: &DynArray) -> bool {
+pub(crate) fn shares(a: &DynArray, b: &DynArray) -> bool {
     std::sync::Arc::ptr_eq(a.storage(), b.storage())
+}
+
+/// Allocates a new array of `dtype` and `shape`, laid out in NumPy's "K" order from `strides`.
+pub(crate) fn alloc_k_order(
+    dtype: DType,
+    shape: &[usize],
+    strides: &[&[isize]],
+) -> Result<DynArray> {
+    let ndim = shape.len();
+    let order = axis_order(ndim, strides);
+    let order = &order[..ndim];
+    let mut laid = [0usize; MAX_NDIM];
+    let mut back = [0; MAX_NDIM];
+    for (i, &a) in order.iter().enumerate() {
+        laid[i] = shape[a];
+        back[a] = i;
+    }
+    DynArray::zeros(dtype, &laid[..ndim], Order::C)?.permute(&back[..ndim])
 }
 
 /// `op(*args)`, into `out` if it is given, as NumPy's ufunc call.
@@ -619,15 +639,11 @@ pub fn call(op: Ufunc, args: &[Arg], out: Option<&DynArray>) -> Result<Done> {
         out.clone()
     } else {
         // A new array, laid out as the arrays given are (NumPy's "K" order).
-        let order = axis_order(ndim, &strides.each_ref().map(|s| &s[..ndim])[..args.len()]);
-        let order = &order[..ndim];
-        let mut laid = [0usize; MAX_NDIM];
-        let mut back = [0; MAX_NDIM];
-        for (i, &a) in order.iter().enumerate() {
-            laid[i] = shape[a];
-            back[a] = i;
-        }
-        DynArray::zeros(result, &laid[..ndim], Order::C)?.permute(&back[..ndim])?
+        alloc_k_order(
+            result,
+            shape,
+            &strides.each_ref().map(|s| &s[..ndim])[..args.len()],
+        )?
     };
 
     let so = target.element_strides();
@@ -758,6 +774,394 @@ pub fn call(op: Ufunc, args: &[Arg], out: Option<&DynArray>) -> Result<Done> {
     })
 }
 
+fn arg_shape_strides(
+    arg: Arg<'_>,
+    scalar_slot: &mut u64,
+    dtype: DType,
+) -> Result<(*const u8, [usize; MAX_NDIM], usize, [isize; MAX_NDIM])> {
+    match arg {
+        Arg::Array(a) => {
+            let mut s = [1; MAX_NDIM];
+            s[..a.ndim()].copy_from_slice(a.shape());
+            Ok((a.as_ptr().cast_const(), s, a.ndim(), a.element_strides()))
+        }
+        other => {
+            write_scalar(other, dtype, scalar_slot)?;
+            Ok((
+                (scalar_slot as *const u64).cast(),
+                [1; MAX_NDIM],
+                0,
+                [0; MAX_NDIM],
+            ))
+        }
+    }
+}
+
+fn check_single_out(out: &DynArray, shape: &[usize], result_dtype: DType) -> Result<()> {
+    if out.shape() != shape {
+        return Err(Error::ShapeMismatch);
+    }
+    if !out.is_writeable() || !can_cast(result_dtype, out.dtype(), Casting::SameKind) {
+        return Err(Error::InvalidValue);
+    }
+    Ok(())
+}
+
+/// `numpy.ldexp(x1, x2)`: `x1 * 2**x2`, into `out` if given.
+pub fn ldexp(args: &[Arg], out: Option<&DynArray>) -> Result<DynArray> {
+    if args.len() != 2 {
+        return Err(Error::InvalidValue);
+    }
+    let float_dtype = match args[0] {
+        Arg::Array(a) => {
+            let d = a.dtype();
+            if rank(d) == u8::MAX {
+                return Err(Error::InvalidValue);
+            }
+            if is_float(d) {
+                d
+            } else {
+                to_float(d).ok_or(Error::InvalidValue)?
+            }
+        }
+        Arg::Int(_) | Arg::Float(_) => match args[1] {
+            Arg::Array(_) => DType::F64,
+            _ => return Err(Error::InvalidValue),
+        },
+    };
+    let exp_dtype = match args[1] {
+        Arg::Array(b) => {
+            let d = b.dtype();
+            if rank(d) == u8::MAX || is_float(d) {
+                return Err(Error::InvalidValue);
+            }
+            d
+        }
+        Arg::Int(v) => {
+            if i32::try_from(v).is_err() {
+                return Err(Error::InvalidValue);
+            }
+            DType::I32
+        }
+        Arg::Float(_) => return Err(Error::InvalidValue),
+    };
+
+    let mut sa_raw = [0isize; MAX_NDIM];
+    let mut sb_raw = [0isize; MAX_NDIM];
+    let (a_shape, a_ndim) = match args[0] {
+        Arg::Array(a) => {
+            sa_raw = a.element_strides();
+            (a.shape(), a.ndim())
+        }
+        _ => (&[][..], 0),
+    };
+    let (b_shape, b_ndim) = match args[1] {
+        Arg::Array(b) => {
+            sb_raw = b.element_strides();
+            (b.shape(), b.ndim())
+        }
+        _ => (&[][..], 0),
+    };
+    let (shape_buf, ndim) = broadcast_shape(a_shape, b_shape)?;
+    let shape = &shape_buf[..ndim];
+    let sa = broadcast_strides(a_shape, &sa_raw[..a_ndim], shape)?;
+    let sb = broadcast_strides(b_shape, &sb_raw[..b_ndim], shape)?;
+
+    if let Some(out) = out {
+        check_single_out(out, shape, float_dtype)?;
+        let direct = out.dtype() == float_dtype
+            && match args[0] {
+                Arg::Array(a) => !shares(a, out) || (a.dtype() == float_dtype && same(a, out)),
+                _ => true,
+            }
+            && match args[1] {
+                Arg::Array(b) => !shares(b, out),
+                _ => true,
+            };
+        if !direct {
+            let tmp = ldexp(args, None)?;
+            assign(out, &tmp)?;
+            return Ok(out.clone());
+        }
+    }
+
+    let target = match out {
+        Some(out) => out.clone(),
+        None => alloc_k_order(float_dtype, shape, &[&sa[..ndim], &sb[..ndim]])?,
+    };
+
+    let mut slot_a = 0u64;
+    let mut slot_b = 0u64;
+    let owned_a;
+    let (ptr_a, sa) = match args[0] {
+        Arg::Array(a) => {
+            owned_a = a.astype(float_dtype)?;
+            (
+                owned_a.as_ptr().cast_const(),
+                broadcast_strides(
+                    owned_a.shape(),
+                    &owned_a.element_strides()[..owned_a.ndim()],
+                    shape,
+                )?,
+            )
+        }
+        other => {
+            write_scalar(other, float_dtype, &mut slot_a)?;
+            ((&raw const slot_a).cast(), [0; MAX_NDIM])
+        }
+    };
+    let ptr_b = match args[1] {
+        Arg::Array(b) => b.as_ptr().cast_const(),
+        Arg::Int(v) => {
+            unsafe { (&raw mut slot_b).cast::<i32>().write(v as i32) };
+            (&raw const slot_b).cast()
+        }
+        Arg::Float(_) => unreachable!(),
+    };
+    let so = target.element_strides();
+    macro_rules! run_ldexp {
+        ($flt:ty, $exp:ty, $conv:expr) => {
+            // SAFETY: `ptr_a` holds `$flt` and `ptr_b` holds `$exp`; `target` holds `$flt`;
+            // strides fit `shape` and do not alias incompatibly.
+            unsafe {
+                binary::<$flt, $exp, $flt>(
+                    shape,
+                    (ptr_a.cast(), &sa[..ndim]),
+                    (ptr_b.cast(), &sb[..ndim]),
+                    (target.as_ptr().cast(), &so[..ndim]),
+                    |x, e| <$flt as Float>::ldexp(x, $conv(e)),
+                )
+            }
+        };
+    }
+    macro_rules! dispatch_exp {
+        ($flt:ty) => {
+            match exp_dtype {
+                DType::Bool => run_ldexp!($flt, RawBool, |e: RawBool| bool::from(e) as i32),
+                DType::I8 => run_ldexp!($flt, i8, |e: i8| e as i32),
+                DType::U8 => run_ldexp!($flt, u8, |e: u8| e as i32),
+                DType::I16 => run_ldexp!($flt, i16, |e: i16| e as i32),
+                DType::U16 => run_ldexp!($flt, u16, |e: u16| e as i32),
+                DType::I32 => run_ldexp!($flt, i32, |e: i32| e),
+                DType::U32 => run_ldexp!($flt, u32, |e: u32| e.min(i32::MAX as u32) as i32),
+                DType::I64 => {
+                    run_ldexp!(
+                        $flt,
+                        i64,
+                        |e: i64| e.clamp(i32::MIN as i64, i32::MAX as i64) as i32
+                    )
+                }
+                DType::U64 => run_ldexp!($flt, u64, |e: u64| e.min(i32::MAX as u64) as i32),
+                _ => unreachable!(),
+            }
+        };
+    }
+    match float_dtype {
+        DType::F32 => dispatch_exp!(f32),
+        DType::F64 => dispatch_exp!(f64),
+        _ => unreachable!(),
+    }
+    Ok(target)
+}
+
+/// `numpy.divmod(a, b)`: `(floor_divide(a, b), remainder(a, b))`, and whether division failed.
+pub fn divmod(
+    args: &[Arg],
+    out: Option<(&DynArray, &DynArray)>,
+) -> Result<(DynArray, DynArray, bool)> {
+    if args.len() != 2 {
+        return Err(Error::InvalidValue);
+    }
+    let (run, _) = Ufunc::FloorDivide.types(args).ok_or(Error::InvalidValue)?;
+    if run == DType::Bool {
+        return Err(Error::InvalidValue);
+    }
+    let mut slot_a = 0u64;
+    let mut slot_b = 0u64;
+    let owned_a;
+    let owned_b;
+    let a = match args[0] {
+        Arg::Array(a) => {
+            owned_a = a.astype(run)?;
+            Arg::Array(&owned_a)
+        }
+        other => other,
+    };
+    let b = match args[1] {
+        Arg::Array(b) => {
+            owned_b = b.astype(run)?;
+            Arg::Array(&owned_b)
+        }
+        other => other,
+    };
+    let (pa, sa_buf, na, sa_raw) = arg_shape_strides(a, &mut slot_a, run)?;
+    let (pb, sb_buf, nb, sb_raw) = arg_shape_strides(b, &mut slot_b, run)?;
+    // Use original input strides for output "K" order.
+    let orig_sa = match args[0] {
+        Arg::Array(x) => x.element_strides(),
+        _ => [0; MAX_NDIM],
+    };
+    let orig_sb = match args[1] {
+        Arg::Array(x) => x.element_strides(),
+        _ => [0; MAX_NDIM],
+    };
+    let (shape_buf, ndim) = broadcast_shape(&sa_buf[..na], &sb_buf[..nb])?;
+    let shape = &shape_buf[..ndim];
+    let sa = broadcast_strides(&sa_buf[..na], &sa_raw[..na], shape)?;
+    let sb = broadcast_strides(&sb_buf[..nb], &sb_raw[..nb], shape)?;
+    let k_sa = broadcast_strides(&sa_buf[..na], &orig_sa[..na], shape)?;
+    let k_sb = broadcast_strides(&sb_buf[..nb], &orig_sb[..nb], shape)?;
+
+    if let Some((o1, o2)) = out {
+        check_single_out(o1, shape, run)?;
+        check_single_out(o2, shape, run)?;
+    }
+    let q = alloc_k_order(run, shape, &[&k_sa[..ndim], &k_sb[..ndim]])?;
+    let r = alloc_k_order(run, shape, &[&k_sa[..ndim], &k_sb[..ndim]])?;
+    let sq = q.element_strides();
+    let sr = r.element_strides();
+    let failed = AtomicBool::new(false);
+    macro_rules! run_divmod {
+        ($t:ty) => {
+            // SAFETY: `pa`/`pb` hold `$t`; `q`/`r` are fresh arrays of `$t`; strides fit `shape`.
+            unsafe {
+                binary2::<$t, $t, $t, $t>(
+                    shape,
+                    (pa.cast(), &sa[..ndim]),
+                    (pb.cast(), &sb[..ndim]),
+                    (q.as_ptr().cast(), &sq[..ndim]),
+                    (r.as_ptr().cast(), &sr[..ndim]),
+                    |x, y| {
+                        if <$t as Number>::division_fails(x, y) {
+                            failed.store(true, Ordering::Relaxed);
+                        }
+                        (
+                            <$t as Number>::floor_divide(x, y),
+                            <$t as Number>::remainder(x, y),
+                        )
+                    },
+                )
+            }
+        };
+    }
+    match run {
+        DType::I8 => run_divmod!(i8),
+        DType::U8 => run_divmod!(u8),
+        DType::I16 => run_divmod!(i16),
+        DType::U16 => run_divmod!(u16),
+        DType::I32 => run_divmod!(i32),
+        DType::U32 => run_divmod!(u32),
+        DType::I64 => run_divmod!(i64),
+        DType::U64 => run_divmod!(u64),
+        DType::F32 => run_divmod!(f32),
+        DType::F64 => run_divmod!(f64),
+        _ => unreachable!(),
+    }
+    let failed = failed.into_inner();
+    if let Some((o1, o2)) = out
+        && !failed
+    {
+        assign(o1, &q)?;
+        assign(o2, &r)?;
+        return Ok((o1.clone(), o2.clone(), false));
+    }
+    Ok((q, r, failed))
+}
+
+/// `numpy.frexp(a)`: `(mantissa, exponent)` where `a = mantissa * 2**exponent`.
+pub fn frexp(a: &DynArray, out: Option<(&DynArray, &DynArray)>) -> Result<(DynArray, DynArray)> {
+    two_out_unary(a, out, true)
+}
+
+/// `numpy.modf(a)`: `(fractional, integral)` parts of `a`.
+pub fn modf(a: &DynArray, out: Option<(&DynArray, &DynArray)>) -> Result<(DynArray, DynArray)> {
+    two_out_unary(a, out, false)
+}
+
+fn two_out_unary(
+    a: &DynArray,
+    out: Option<(&DynArray, &DynArray)>,
+    is_frexp: bool,
+) -> Result<(DynArray, DynArray)> {
+    let d = a.dtype();
+    if rank(d) == u8::MAX {
+        return Err(Error::InvalidValue);
+    }
+    let float_dtype = if is_float(d) {
+        d
+    } else {
+        to_float(d).ok_or(Error::InvalidValue)?
+    };
+    let dtype2 = if is_frexp { DType::I32 } else { float_dtype };
+    let shape = a.shape();
+    let ndim = a.ndim();
+
+    if let Some((o1, o2)) = out {
+        check_single_out(o1, shape, float_dtype)?;
+        check_single_out(o2, shape, dtype2)?;
+        let direct = o1.dtype() == float_dtype
+            && o2.dtype() == dtype2
+            && !shares(o1, o2)
+            && (!shares(a, o1) || (a.dtype() == float_dtype && same(a, o1)))
+            && !shares(a, o2);
+        if !direct {
+            let (r1, r2) = two_out_unary(a, None, is_frexp)?;
+            assign(o1, &r1)?;
+            assign(o2, &r2)?;
+            return Ok((o1.clone(), o2.clone()));
+        }
+    }
+
+    let orig_sa = a.element_strides();
+    let (r1, r2) = match out {
+        Some((o1, o2)) => (o1.clone(), o2.clone()),
+        None => (
+            alloc_k_order(float_dtype, shape, &[&orig_sa[..ndim]])?,
+            alloc_k_order(dtype2, shape, &[&orig_sa[..ndim]])?,
+        ),
+    };
+    let src = a.astype(float_dtype)?;
+    let sa = src.element_strides();
+    let s1 = r1.element_strides();
+    let s2 = r2.element_strides();
+    // SAFETY: `src` holds `float_dtype`; `r1` holds `float_dtype`, `r2` holds `I32`/`float_dtype`;
+    // all strides fit `shape` and do not alias incompatibly.
+    unsafe {
+        match (is_frexp, float_dtype) {
+            (true, DType::F32) => unary2::<f32, f32, i32>(
+                shape,
+                (src.as_ptr().cast(), &sa[..ndim]),
+                (r1.as_ptr().cast(), &s1[..ndim]),
+                (r2.as_ptr().cast(), &s2[..ndim]),
+                Float::frexp,
+            ),
+            (true, DType::F64) => unary2::<f64, f64, i32>(
+                shape,
+                (src.as_ptr().cast(), &sa[..ndim]),
+                (r1.as_ptr().cast(), &s1[..ndim]),
+                (r2.as_ptr().cast(), &s2[..ndim]),
+                Float::frexp,
+            ),
+            (false, DType::F32) => unary2::<f32, f32, f32>(
+                shape,
+                (src.as_ptr().cast(), &sa[..ndim]),
+                (r1.as_ptr().cast(), &s1[..ndim]),
+                (r2.as_ptr().cast(), &s2[..ndim]),
+                Float::modf,
+            ),
+            (false, DType::F64) => unary2::<f64, f64, f64>(
+                shape,
+                (src.as_ptr().cast(), &sa[..ndim]),
+                (r1.as_ptr().cast(), &s1[..ndim]),
+                (r2.as_ptr().cast(), &s2[..ndim]),
+                Float::modf,
+            ),
+            _ => unreachable!(),
+        }
+    }
+    Ok((r1, r2))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -873,5 +1277,33 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn ldexp_divmod_frexp_modf() {
+        let a = arr(vec![1.5f64, -2.25], &[2]);
+        let exp = arr(vec![2i32, 3], &[2]);
+        let l = ldexp(&[Arg::Array(&a), Arg::Array(&exp)], None).unwrap();
+        assert_eq!(l.to_vec::<f64>(), Some(vec![6.0, -18.0]));
+        assert!(ldexp(&[Arg::Array(&a), Arg::Int(i64::from(i32::MAX) + 1)], None).is_err());
+
+        let x = arr(vec![7i32, -7, 7], &[3]);
+        let y = arr(vec![3i32, 3, 0], &[3]);
+        let (_, _, failed) = divmod(&[Arg::Array(&x), Arg::Array(&y)], None).unwrap();
+        assert!(failed);
+        let (q, r, failed) = divmod(&[Arg::Array(&x), Arg::Int(3)], None).unwrap();
+        assert!(!failed);
+        assert_eq!(q.to_vec::<i32>(), Some(vec![2, -3, 2]));
+        assert_eq!(r.to_vec::<i32>(), Some(vec![1, 2, 1]));
+
+        let f = arr(vec![1.5f32, -2.25], &[2]);
+        let (m, e) = frexp(&f, None).unwrap();
+        assert_eq!((m.dtype(), e.dtype()), (DType::F32, DType::I32));
+        assert_eq!(m.to_vec::<f32>(), Some(vec![0.75, -0.5625]));
+        assert_eq!(e.to_vec::<i32>(), Some(vec![1, 2]));
+
+        let (frac, intg) = modf(&a, None).unwrap();
+        assert_eq!(frac.to_vec::<f64>(), Some(vec![0.5, -0.25]));
+        assert_eq!(intg.to_vec::<f64>(), Some(vec![1.0, -2.0]));
     }
 }

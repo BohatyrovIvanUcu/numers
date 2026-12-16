@@ -109,14 +109,21 @@ pub struct Params {
     pub ddof: i64,
 }
 
+#[derive(Clone, Copy)]
+struct ExtraParams {
+    base: Params,
+    out: *mut PyObject,
+    initial: *mut PyObject,
+}
+
 impl Params {
     /// `names` are the keywords of the last arguments. `None` if NumPy has to look at them.
-    unsafe fn parse(
+    unsafe fn parse_extra(
         params: &[Param],
         positional: usize,
         args: &[*mut PyObject],
         names: *mut PyObject,
-    ) -> Option<Params> {
+    ) -> Option<ExtraParams> {
         unsafe {
             let count = if names.is_null() {
                 0
@@ -128,11 +135,15 @@ impl Params {
                 return None;
             }
             let none = ffi::Py_None();
-            let mut p = Params {
-                axis: null_mut(),
-                dtype: null_mut(),
-                keepdims: false,
-                ddof: 0,
+            let mut p = ExtraParams {
+                base: Params {
+                    axis: null_mut(),
+                    dtype: null_mut(),
+                    keepdims: false,
+                    ddof: 0,
+                },
+                out: null_mut(),
+                initial: null_mut(),
             };
             for (i, &x) in args.iter().enumerate() {
                 let param = if i < plain {
@@ -142,13 +153,14 @@ impl Params {
                     *params.iter().find(|p| p.is(name))?
                 };
                 match param {
-                    P::Axis => p.axis = if x == none { null_mut() } else { x },
-                    P::Dtype => p.dtype = if x == none { null_mut() } else { x },
-                    P::Out if x == none => {}
-                    P::Keepdims if x == ffi::Py_True() => p.keepdims = true,
-                    P::Keepdims if x == ffi::Py_False() => p.keepdims = false,
+                    P::Axis => p.base.axis = if x == none { null_mut() } else { x },
+                    P::Dtype => p.base.dtype = if x == none { null_mut() } else { x },
+                    P::Out => p.out = if x == none { null_mut() } else { x },
+                    P::Initial => p.initial = if x == none { null_mut() } else { x },
+                    P::Keepdims if x == ffi::Py_True() => p.base.keepdims = true,
+                    P::Keepdims if x == ffi::Py_False() => p.base.keepdims = false,
                     P::Where if x == ffi::Py_True() => {}
-                    P::Ddof => p.ddof = integer(x)?,
+                    P::Ddof => p.base.ddof = integer(x)?,
                     _ => return None,
                 }
             }
@@ -220,6 +232,219 @@ pub(crate) unsafe fn lost_axes(axis: *mut PyObject, ndim: usize) -> Option<[bool
     }
 }
 
+/// Parses a Python `dtype=` argument into a core `DType`, returning `None` for non-usual
+/// (`long long`) or unsupported dtypes so NumPy handles them.
+unsafe fn core_dtype(py: Python<'_>, t: &Types, obj: *mut PyObject) -> Option<numers::DType> {
+    use numers::DType;
+    use pyo3::types::PyString;
+
+    use crate::bridge::type_num;
+    use crate::native::PyDType;
+
+    let binding = unsafe { Borrowed::from_ptr(py, obj) };
+    let bound = binding.as_any();
+    if let Ok(d) = bound.cast::<PyDType>() {
+        let d = d.get();
+        return (d.1 == -1 || type_num(d.0) == Some(d.1)).then_some(d.0);
+    }
+    if let Ok(s) = bound.cast::<PyString>() {
+        let s = s.to_str().ok()?;
+        let d = DType::parse(s).ok()?;
+        let long_64 = size_of::<std::ffi::c_long>() == 8;
+        if long_64
+            && matches!(
+                s,
+                "longlong" | "ulonglong" | "q" | "Q" | "<q" | "<Q" | ">q" | ">Q"
+            )
+        {
+            return None;
+        }
+        return Some(d);
+    }
+    if obj == (&raw const ffi::PyFloat_Type).cast_mut().cast() {
+        return Some(DType::F64);
+    }
+    if obj == (&raw const ffi::PyLong_Type).cast_mut().cast() {
+        return DType::parse("int").ok();
+    }
+    if obj == (&raw const ffi::PyBool_Type).cast_mut().cast() {
+        return Some(DType::Bool);
+    }
+    if let Some(idx) = t.scalars.iter().position(|&s| s == obj.cast()) {
+        let d = match idx {
+            0 => DType::Bool,
+            1 => DType::I8,
+            2 => DType::U8,
+            3 => DType::I16,
+            4 => DType::U16,
+            5 => DType::I32,
+            6 => DType::U32,
+            7 | 9 => DType::I64,
+            8 | 10 => DType::U64,
+            11 => DType::F32,
+            12 => DType::F64,
+            _ => return None,
+        };
+        return (type_num(d) == Some(idx as c_int)).then_some(d);
+    }
+    if let Ok(native) = bound.getattr("isnative")
+        && native.is_truthy().ok()?
+        && let Ok(num) = bound.getattr("num").and_then(|n| n.extract::<c_int>())
+    {
+        let d = match num {
+            0 => DType::Bool,
+            1 => DType::I8,
+            2 => DType::U8,
+            3 => DType::I16,
+            4 => DType::U16,
+            5 => DType::I32,
+            6 => DType::U32,
+            7 | 9 => DType::I64,
+            8 | 10 => DType::U64,
+            11 => DType::F32,
+            12 => DType::F64,
+            _ => return None,
+        };
+        return (type_num(d) == Some(num)).then_some(d);
+    }
+    None
+}
+
+unsafe fn core_reduce(
+    py: Python<'_>,
+    t: &Types,
+    what: numers::reductions::Reduction,
+    obj: *mut PyObject,
+    ep: ExtraParams,
+) -> Option<*mut PyObject> {
+    use numers::DType;
+    use numers::reductions::{Options, Reduction as Core, Scalar, normalize_axes, reduce_with};
+
+    use crate::bridge::{operand, to_python, type_num};
+
+    unsafe {
+        let (a, num) = operand(Borrowed::from_ptr(py, obj).as_any())?;
+        if type_num(a.dtype()) != Some(num) {
+            return None;
+        }
+        let is_arg = matches!(what, Core::Argmax | Core::Argmin);
+        let p = ep.base;
+        let axes = if p.axis.is_null() {
+            None
+        } else if ffi::PyTuple_CheckExact(p.axis) != 0 {
+            if is_arg {
+                return None; // NumPy raises TypeError for tuple axis on argmax/argmin
+            }
+            let n = ffi::PyTuple_Size(p.axis);
+            let mut raw = Vec::with_capacity(n as usize);
+            for i in 0..n {
+                raw.push(integer(ffi::PyTuple_GetItem(p.axis, i))? as isize);
+            }
+            Some(normalize_axes(&raw, a.ndim()).ok()?)
+        } else {
+            let ax = integer(p.axis)? as isize;
+            Some(normalize_axes(&[ax], a.ndim()).ok()?)
+        };
+        let dtype_override = if p.dtype.is_null() {
+            None
+        } else {
+            Some(core_dtype(py, t, p.dtype)?)
+        };
+        let initial = if ep.initial.is_null() {
+            None
+        } else if ffi::PyBool_Check(ep.initial) != 0 {
+            Some(Scalar::Bool(ep.initial == ffi::Py_True()))
+        } else if ffi::PyLong_CheckExact(ep.initial) != 0 {
+            Some(Scalar::Int(integer(ep.initial)?))
+        } else if ffi::PyFloat_CheckExact(ep.initial) != 0 {
+            Some(Scalar::Float(ffi::PyFloat_AsDouble(ep.initial)))
+        } else {
+            return None;
+        };
+        let out_arr = if ep.out.is_null() {
+            None
+        } else {
+            let (out, out_num) = operand(Borrowed::from_ptr(py, ep.out).as_any())?;
+            if type_num(out.dtype()) != Some(out_num) {
+                return None;
+            }
+            Some(out)
+        };
+        let float_in = matches!(a.dtype(), DType::F32 | DType::F64)
+            || matches!(dtype_override, Some(DType::F32 | DType::F64));
+        let reports = float_in
+            && matches!(
+                what,
+                Core::Sum | Core::Prod | Core::Mean | Core::Var | Core::Std | Core::Norm
+            );
+        if reports {
+            PY_UFUNC_API.PyUFunc_clearfperr(py);
+        }
+        let repeat_on_err = matches!(what, Core::Var | Core::Std | Core::Norm);
+        let opts = Options {
+            keepdims: p.keepdims,
+            ddof: p.ddof,
+            dtype: dtype_override,
+            out: if repeat_on_err {
+                None
+            } else {
+                out_arr.as_ref()
+            },
+            initial,
+        };
+        let large = a.len() >= DETACH_FROM;
+        let run_call = || reduce_with(&a, what, axes.as_deref(), opts);
+        let res = if large {
+            py.detach(run_call)
+        } else {
+            run_call()
+        }
+        .ok()?;
+        if reports {
+            let errors = PY_UFUNC_API.PyUFunc_getfperr(py);
+            if errors != 0 && repeat_on_err {
+                return None;
+            }
+            if errors != 0 && (t.report)(c"reduce".as_ptr(), errors) < 0 {
+                return Some(null_mut());
+            }
+        }
+        if let Some(out) = out_arr.as_ref().filter(|_| repeat_on_err) {
+            // Write to `out` only after error checking passed.
+            numers::ufunc::assign(out, &res).ok()?;
+            return Some(ffi::Py_NewRef(ep.out));
+        }
+        if !ep.out.is_null() {
+            return Some(ffi::Py_NewRef(ep.out));
+        }
+        Some(to_python(py, res, None, true).map_or_else(
+            |e| {
+                e.restore(py);
+                null_mut()
+            },
+            Bound::into_ptr,
+        ))
+    }
+}
+
+fn to_core(what: Reduction) -> numers::reductions::Reduction {
+    use numers::reductions::Reduction as Core;
+    match what {
+        Sum => Core::Sum,
+        Prod => Core::Prod,
+        Max => Core::Max,
+        Min => Core::Min,
+        Mean => Core::Mean,
+        Var => Core::Var,
+        Std => Core::Std,
+        Any => Core::Any,
+        All => Core::All,
+        Argmax => Core::Argmax,
+        Argmin => Core::Argmin,
+        Norm => Core::Norm,
+    }
+}
+
 /// Computes it in Rust. `None` means that NumPy has to do it; no Python error is set then.
 pub unsafe fn reduce(
     py: Python<'_>,
@@ -229,6 +454,37 @@ pub unsafe fn reduce(
     p: Params,
 ) -> Option<*mut PyObject> {
     unsafe {
+        reduce_extra(
+            py,
+            t,
+            what,
+            obj,
+            ExtraParams {
+                base: p,
+                out: null_mut(),
+                initial: null_mut(),
+            },
+        )
+    }
+}
+
+unsafe fn reduce_extra(
+    py: Python<'_>,
+    t: &Types,
+    what: Reduction,
+    obj: *mut PyObject,
+    ep: ExtraParams,
+) -> Option<*mut PyObject> {
+    unsafe {
+        if t.native
+            && let Some(done) = core_reduce(py, t, to_core(what), obj, ep)
+        {
+            return Some(done);
+        }
+        if !ep.out.is_null() || !ep.initial.is_null() {
+            return None;
+        }
+        let p = ep.base;
         let a = Operand::from_array(fields(t, obj)?)?;
         let (shape, ndim) = (a.shape(), a.ndim);
         if ndim == 0 {
@@ -512,28 +768,59 @@ pub unsafe fn ufunc_reduce(
     args: &[*mut PyObject],
     names: *mut PyObject,
 ) -> Option<*mut PyObject> {
-    let what = match op {
-        Op::Add => Sum,
-        Op::Multiply => Prod,
-        Op::Maximum => Max,
-        Op::Minimum => Min,
-        Op::LogicalOr => Any,
-        Op::LogicalAnd => All,
+    use numers::reductions::Reduction as Core;
+    let core_op = match op {
+        Op::Add => Core::Sum,
+        Op::Multiply => Core::Prod,
+        Op::Maximum => Core::Max,
+        Op::Minimum => Core::Min,
+        Op::LogicalOr => Core::Any,
+        Op::LogicalAnd => Core::All,
+        Op::LogicalXor => Core::LogicalXor,
+        Op::BitwiseAnd => Core::BitwiseAnd,
+        Op::BitwiseOr => Core::BitwiseOr,
+        Op::BitwiseXor => Core::BitwiseXor,
+        Op::Fmax => Core::Fmax,
+        Op::Fmin => Core::Fmin,
         _ => return None,
     };
+    let what = match op {
+        Op::Add => Some(Sum),
+        Op::Multiply => Some(Prod),
+        Op::Maximum => Some(Max),
+        Op::Minimum => Some(Min),
+        Op::LogicalOr => Some(Any),
+        Op::LogicalAnd => Some(All),
+        _ => None,
+    };
     unsafe {
-        let mut p = Params::parse(SUM, 0, &args[1..], names)?;
+        let mut ep = Params::parse_extra(SUM, 0, &args[1..], names)?;
+        // `__array_ufunc__` wraps `out=arr` in a 1-tuple `(arr,)`.
+        if !ep.out.is_null() && ffi::PyTuple_Check(ep.out) != 0 {
+            if ffi::PyTuple_Size(ep.out) != 1 {
+                return None;
+            }
+            ep.out = ffi::PyTuple_GetItem(ep.out, 0);
+        }
         let given = |p: Param| {
             !names.is_null()
                 && (0..ffi::PyTuple_Size(names)).any(|i| p.is(ffi::PyTuple_GetItem(names, i)))
         };
+        let run_with_axis = |ep: ExtraParams| -> Option<*mut PyObject> {
+            if t.native
+                && let Some(done) = core_reduce(py, t, core_op, args[0], ep)
+            {
+                return Some(done);
+            }
+            reduce_extra(py, t, what?, args[0], ep)
+        };
         if given(P::Axis) {
-            return reduce(py, t, what, args[0], p);
+            return run_with_axis(ep);
         }
         // Unlike the methods, these start with one axis.
         let zero = ffi::PyLong_FromLong(0);
-        p.axis = zero;
-        let result = reduce(py, t, what, args[0], p);
+        ep.base.axis = zero;
+        let result = run_with_axis(ep);
         ffi::Py_DECREF(zero);
         result
     }
@@ -563,8 +850,8 @@ unsafe extern "C" fn call<const M: usize>(
         } else {
             std::slice::from_raw_parts(args, len)
         };
-        if let Some(p) = Params::parse(m.params, m.positional, args, names)
-            && let Some(result) = reduce(py, t, m.reduction, this, p)
+        if let Some(ep) = Params::parse_extra(m.params, m.positional, args, names)
+            && let Some(result) = reduce_extra(py, t, m.reduction, this, ep)
         {
             return result;
         }
@@ -670,6 +957,65 @@ pub fn _reduces_in_rust(
     // SAFETY: all are valid objects; a non-null result is a reference we own.
     unsafe {
         match reduce(a.py(), types(a.py()), m.reduction, a.as_ptr(), p) {
+            Some(result) if result.is_null() => Err(PyErr::fetch(a.py())),
+            Some(result) => {
+                ffi::Py_DECREF(result);
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+}
+
+/// For the tests: whether numers' core computes this reduction on its own arrays.
+#[pyfunction]
+#[pyo3(signature = (name, a, axis = None, keepdims = false, ddof = 0, dtype = None, out = None, initial = None))]
+#[allow(clippy::too_many_arguments)]
+pub fn _reduce_by_core(
+    name: &str,
+    a: &Bound<'_, PyAny>,
+    axis: Option<Bound<'_, PyAny>>,
+    keepdims: bool,
+    ddof: i64,
+    dtype: Option<Bound<'_, PyAny>>,
+    out: Option<Bound<'_, PyAny>>,
+    initial: Option<Bound<'_, PyAny>>,
+) -> PyResult<bool> {
+    use numers::reductions::Reduction as Core;
+    let what = match name {
+        "sum" | "add.reduce" => Core::Sum,
+        "prod" | "multiply.reduce" => Core::Prod,
+        "max" | "maximum.reduce" => Core::Max,
+        "min" | "minimum.reduce" => Core::Min,
+        "mean" => Core::Mean,
+        "var" => Core::Var,
+        "std" => Core::Std,
+        "any" | "logical_or.reduce" => Core::Any,
+        "all" | "logical_and.reduce" => Core::All,
+        "argmax" => Core::Argmax,
+        "argmin" => Core::Argmin,
+        "norm" => Core::Norm,
+        "bitwise_and.reduce" => Core::BitwiseAnd,
+        "bitwise_or.reduce" => Core::BitwiseOr,
+        "bitwise_xor.reduce" => Core::BitwiseXor,
+        "logical_xor.reduce" => Core::LogicalXor,
+        "fmax.reduce" => Core::Fmax,
+        "fmin.reduce" => Core::Fmin,
+        _ => return Err(PyTypeError::new_err("not a core reduction")),
+    };
+    let ep = ExtraParams {
+        base: Params {
+            axis: axis.as_ref().map_or(null_mut(), |x| x.as_ptr()),
+            dtype: dtype.as_ref().map_or(null_mut(), |x| x.as_ptr()),
+            keepdims,
+            ddof,
+        },
+        out: out.as_ref().map_or(null_mut(), |x| x.as_ptr()),
+        initial: initial.as_ref().map_or(null_mut(), |x| x.as_ptr()),
+    };
+    // SAFETY: all are valid objects; a non-null result is a reference we own.
+    unsafe {
+        match core_reduce(a.py(), types(a.py()), what, a.as_ptr(), ep) {
             Some(result) if result.is_null() => Err(PyErr::fetch(a.py())),
             Some(result) => {
                 ffi::Py_DECREF(result);
