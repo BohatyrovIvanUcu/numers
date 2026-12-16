@@ -19,7 +19,7 @@ use pyo3::prelude::*;
 use crate::array::Types;
 use crate::function::{Named, arguments};
 use crate::index::nonzero;
-use crate::operand::{Kind, Operand, Weight, with_type};
+use crate::operand::{Kind, Operand, SWAPPED, Weight, with_type};
 use crate::reduce::{flag, integer};
 use crate::sort::{array, none_is_null, target, tuple};
 use crate::ufunc::{Op, common, memory_order, new_array, new_scalar};
@@ -55,7 +55,12 @@ pub(crate) unsafe fn parse_dtype(
             return None;
         }
         let type_num = (*descr).fields.type_num;
+        // A non-native byte order is NumPy's to handle.
+        let swapped = (*descr).fields.byteorder as u8 == SWAPPED;
         ffi::Py_DECREF(descr.cast());
+        if swapped {
+            return None;
+        }
         let kind = Kind::from_type_num(type_num)?;
         Some((kind, type_num))
     }
