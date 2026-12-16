@@ -4,19 +4,50 @@ use std::ffi::{CStr, c_int};
 use std::ptr::null_mut;
 
 use numers::raw::{self, RawBool};
-use numers::{Cast, Element, Float, MAX_NDIM, Number, Reduce, Side};
-use numpy::npyffi::NPY_ARRAY_WRITEABLE;
+use numers::sort_dyn::{self, SearchValue};
+use numers::{Cast, DType, DynArray, Element, Float, MAX_NDIM, Number, Reduce, Side};
+use numpy::npyffi::{NPY_ARRAY_WRITEABLE, PY_UFUNC_API};
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
 use crate::array::{Types, fields};
+use crate::bridge::{operand, to_python, type_num};
 use crate::function::{Named, arguments};
 use crate::linalg::watched;
 use crate::operand::{Kind, Operand, Weight, with_type};
 use crate::reduce::{flag, integer, is_dtype};
-use crate::ufunc::{WARN_ON_WRITE, memory_order, new_array, new_scalar};
+use crate::ufunc::{DETACH_FROM, WARN_ON_WRITE, memory_order, new_array, new_scalar};
 
 type Output = Option<*mut PyObject>;
+
+unsafe fn dyn_operand(py: Python<'_>, obj: *mut PyObject) -> Option<(DynArray, c_int)> {
+    if obj.is_null() {
+        return None;
+    }
+    let (a, num) = unsafe { operand(Borrowed::from_ptr(py, obj).as_any())? };
+    type_num(a.dtype())?;
+    Some((a, num))
+}
+
+unsafe fn to_py(py: Python<'_>, a: DynArray, num: Option<c_int>, scalar: bool) -> *mut PyObject {
+    to_python(py, a, num, scalar).map_or_else(
+        |e| {
+            e.restore(py);
+            null_mut()
+        },
+        Bound::into_ptr,
+    )
+}
+
+unsafe fn parse_dyn_axis(axis: *mut PyObject, default: Option<isize>) -> Option<Option<isize>> {
+    unsafe {
+        match default {
+            Some(d) if axis.is_null() => Some(Some(d)),
+            _ if none_is_null(axis).is_null() => Some(None),
+            _ => Some(Some(integer(axis)? as isize)),
+        }
+    }
+}
 
 pub fn none_is_null(x: *mut PyObject) -> *mut PyObject {
     if x == unsafe { ffi::Py_None() } {
@@ -160,16 +191,48 @@ impl Sorted {
 /// `a.sort()`
 pub unsafe fn sort(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
-        let ([a, axis], stable) = sort_options(args, named)?;
-        in_place(py, t, a, axis, stable, |_| Some(Sorted::All))
+        let ([a_o, axis_o], stable) = sort_options(args, named)?;
+        if t.native {
+            if axis_o == ffi::Py_None() {
+                return None;
+            }
+            let (a, _) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let axis = parse_dyn_axis(axis_o, Some(-1))?.unwrap_or(-1);
+            let run = || sort_dyn::sort_inplace(&a, axis, stable);
+            if a.len() >= DETACH_FROM {
+                py.detach(run)
+            } else {
+                run()
+            }
+            .ok()?;
+            return Some(ffi::Py_NewRef(ffi::Py_None()));
+        }
+        in_place(py, t, a_o, axis_o, stable, |_| Some(Sorted::All))
     }
 }
 
 /// `numpy.sort(a)`
 pub unsafe fn sorted(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
-        let ([a, axis], stable) = sort_options(args, named)?;
-        sorted_copy(py, t, a, axis, stable, |_| Some(Sorted::All))
+        let ([a_o, axis_o], stable) = sort_options(args, named)?;
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let axis = parse_dyn_axis(axis_o, Some(-1))?;
+            let res = if a.len() >= DETACH_FROM {
+                py.detach(|| sort_dyn::sort(&a, axis, stable))
+            } else {
+                sort_dyn::sort(&a, axis, stable)
+            }
+            .ok()?;
+            return Some(to_py(py, res, Some(num), false));
+        }
+        sorted_copy(py, t, a_o, axis_o, stable, |_| Some(Sorted::All))
     }
 }
 
@@ -181,8 +244,27 @@ pub unsafe fn partition(
     named: &Named,
 ) -> Output {
     unsafe {
-        let ([a, axis], kth) = Sorted::options(args, named)?;
-        in_place(py, t, a, axis, false, |n| Sorted::at(&kth, n))
+        let ([a_o, axis_o], kth) = Sorted::options(args, named)?;
+        if t.native {
+            if axis_o == ffi::Py_None() {
+                return None;
+            }
+            let (a, _) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let axis = parse_dyn_axis(axis_o, Some(-1))?.unwrap_or(-1);
+            let kth_isize: Vec<isize> = kth.into_iter().map(|k| k as isize).collect();
+            let run = || sort_dyn::partition_inplace(&a, &kth_isize, axis);
+            if a.len() >= DETACH_FROM {
+                py.detach(run)
+            } else {
+                run()
+            }
+            .ok()?;
+            return Some(ffi::Py_NewRef(ffi::Py_None()));
+        }
+        in_place(py, t, a_o, axis_o, false, |n| Sorted::at(&kth, n))
     }
 }
 
@@ -194,8 +276,23 @@ pub unsafe fn partitioned(
     named: &Named,
 ) -> Output {
     unsafe {
-        let ([a, axis], kth) = Sorted::options(args, named)?;
-        sorted_copy(py, t, a, axis, false, |n| Sorted::at(&kth, n))
+        let ([a_o, axis_o], kth) = Sorted::options(args, named)?;
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let axis = parse_dyn_axis(axis_o, Some(-1))?;
+            let kth_isize: Vec<isize> = kth.into_iter().map(|k| k as isize).collect();
+            let res = if a.len() >= DETACH_FROM {
+                py.detach(|| sort_dyn::partition(&a, &kth_isize, axis))
+            } else {
+                sort_dyn::partition(&a, &kth_isize, axis)
+            }
+            .ok()?;
+            return Some(to_py(py, res, Some(num), false));
+        }
+        sorted_copy(py, t, a_o, axis_o, false, |n| Sorted::at(&kth, n))
     }
 }
 
@@ -284,8 +381,22 @@ unsafe fn sort_to(
 /// `numpy.argsort(a)`, where equal elements always keep their order.
 pub unsafe fn argsort(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
-        let ([a, axis], _) = sort_options(args, named)?;
-        positions(py, t, a, axis, |_| Some(Sorted::All))
+        let ([a_o, axis_o], _) = sort_options(args, named)?;
+        if t.native {
+            let (a, _) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let axis = parse_dyn_axis(axis_o, Some(-1))?;
+            let res = if a.len() >= DETACH_FROM {
+                py.detach(|| sort_dyn::argsort(&a, axis))
+            } else {
+                sort_dyn::argsort(&a, axis)
+            }
+            .ok()?;
+            return Some(to_py(py, res, None, false));
+        }
+        positions(py, t, a_o, axis_o, |_| Some(Sorted::All))
     }
 }
 
@@ -297,8 +408,23 @@ pub unsafe fn argpartition(
     named: &Named,
 ) -> Output {
     unsafe {
-        let ([a, axis], kth) = Sorted::options(args, named)?;
-        positions(py, t, a, axis, |n| Sorted::at(&kth, n))
+        let ([a_o, axis_o], kth) = Sorted::options(args, named)?;
+        if t.native {
+            let (a, _) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let axis = parse_dyn_axis(axis_o, Some(-1))?;
+            let kth_isize: Vec<isize> = kth.into_iter().map(|k| k as isize).collect();
+            let res = if a.len() >= DETACH_FROM {
+                py.detach(|| sort_dyn::argpartition(&a, &kth_isize, axis))
+            } else {
+                sort_dyn::argpartition(&a, &kth_isize, axis)
+            }
+            .ok()?;
+            return Some(to_py(py, res, None, false));
+        }
+        positions(py, t, a_o, axis_o, |n| Sorted::at(&kth, n))
     }
 }
 
@@ -352,15 +478,58 @@ unsafe fn accumulate(
 ) -> Output {
     unsafe {
         let names = [c"a", c"axis", c"dtype", c"out"];
-        let [a, axis, dtype, out] = arguments(names, 4, args, named)?;
-        let mut a = array(t, a)?;
-        let axis = pick_axis(&mut a, axis, None)?;
+        let [a_o, axis_o, dtype, out] = arguments(names, 4, args, named)?;
+        if !none_is_null(out).is_null() {
+            return None;
+        }
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let axis = parse_dyn_axis(axis_o, None)?;
+            let sum_d = sort_dyn::sum_dtype(a.dtype()).ok()?;
+            let out_num = if sum_d == a.dtype() {
+                num
+            } else {
+                type_num(sum_d)?
+            };
+            let dtype = none_is_null(dtype);
+            if !dtype.is_null() {
+                let matches_py = is_dtype(py, dtype, out_num)
+                    || Borrowed::from_ptr(py, dtype)
+                        .cast::<crate::native::PyDType>()
+                        .is_ok_and(|d| d.get().0 == sum_d);
+                if !matches_py {
+                    return None;
+                }
+            }
+            let is_float = matches!(a.dtype(), DType::F32 | DType::F64);
+            if is_float {
+                PY_UFUNC_API.PyUFunc_clearfperr(py);
+            }
+            let res = if a.len() >= DETACH_FROM {
+                py.detach(|| sort_dyn::accumulate(&a, axis, multiply))
+            } else {
+                sort_dyn::accumulate(&a, axis, multiply)
+            }
+            .ok()?;
+            if is_float {
+                let errors = PY_UFUNC_API.PyUFunc_getfperr(py);
+                if errors != 0 && (t.report)(c"accumulate".as_ptr(), errors) < 0 {
+                    return Some(null_mut());
+                }
+            }
+            return Some(to_py(py, res, Some(out_num), false));
+        }
+        let mut a = array(t, a_o)?;
+        let axis = pick_axis(&mut a, axis_o, None)?;
         let type_num = match a.kind.sum() {
             sum if sum == a.kind => a.type_num,
             sum => sum.type_num(),
         };
         let dtype = none_is_null(dtype);
-        if !none_is_null(out).is_null() || !dtype.is_null() && !is_dtype(py, dtype, type_num) {
+        if !dtype.is_null() && !is_dtype(py, dtype, type_num) {
             return None;
         }
         let shape = a.shape();
@@ -400,8 +569,8 @@ pub unsafe fn searchsorted(
 ) -> Output {
     unsafe {
         let names = [c"a", c"v", c"side", c"sorter"];
-        let [a, v, side, sorter] = arguments(names, 4, args, named)?;
-        if v.is_null() || !none_is_null(sorter).is_null() {
+        let [a_o, v_o, side, sorter] = arguments(names, 4, args, named)?;
+        if v_o.is_null() || !none_is_null(sorter).is_null() {
             return None;
         }
         let side = match side {
@@ -409,8 +578,37 @@ pub unsafe fn searchsorted(
             _ if is_text(side, &[c"right"]) => Side::Right,
             _ => return None,
         };
-        let mut a = array(t, a)?;
-        let mut v = Operand::new(py, t, v)?;
+        if t.native {
+            let (a, _) = dyn_operand(py, a_o)?;
+            if a.ndim() != 1 {
+                return None;
+            }
+            let owned_v;
+            let (sv, work) = if ffi::PyFloat_CheckExact(v_o) != 0 {
+                (SearchValue::Float(ffi::PyFloat_AsDouble(v_o)), a.len())
+            } else if ffi::PyLong_CheckExact(v_o) != 0 {
+                let mut overflow = 0;
+                let x = ffi::PyLong_AsLongLongAndOverflow(v_o, &mut overflow);
+                if overflow != 0 {
+                    return None;
+                }
+                (SearchValue::Int(x), a.len())
+            } else {
+                let (v, _) = dyn_operand(py, v_o)?;
+                let w = a.len().max(v.len());
+                owned_v = v;
+                (SearchValue::Array(&owned_v), w)
+            };
+            let res = if work >= DETACH_FROM {
+                py.detach(|| sort_dyn::searchsorted(&a, sv, side))
+            } else {
+                sort_dyn::searchsorted(&a, sv, side)
+            }
+            .ok()?;
+            return Some(to_py(py, res, None, true));
+        }
+        let mut a = array(t, a_o)?;
+        let mut v = Operand::new(py, t, v_o)?;
         if a.ndim != 1 {
             return None;
         }
@@ -453,12 +651,35 @@ pub unsafe fn searchsorted(
 pub unsafe fn median(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
         let names = [c"a", c"axis", c"out", c"overwrite_input", c"keepdims"];
-        let [a, axis, out, overwrite, keepdims] = arguments(names, 5, args, named)?;
+        let [a_o, axis_o, out, overwrite, keepdims] = arguments(names, 5, args, named)?;
         if !none_is_null(out).is_null() || flag(overwrite)? || flag(keepdims)? {
             return None;
         }
-        let mut a = array(t, a)?;
-        let axis = pick_axis(&mut a, axis, None)?;
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let axis = parse_dyn_axis(axis_o, None)?;
+            let out_num = if matches!(a.dtype(), DType::F32 | DType::F64) {
+                Some(num)
+            } else {
+                None
+            };
+            PY_UFUNC_API.PyUFunc_clearfperr(py);
+            let res = if a.len() >= DETACH_FROM {
+                py.detach(|| sort_dyn::median(&a, axis))
+            } else {
+                sort_dyn::median(&a, axis)
+            };
+            let errors = PY_UFUNC_API.PyUFunc_getfperr(py);
+            if errors != 0 {
+                return None;
+            }
+            return Some(to_py(py, res.ok()?, out_num, true));
+        }
+        let mut a = array(t, a_o)?;
+        let axis = pick_axis(&mut a, axis_o, None)?;
         let n = a.shape[axis];
         let at = [n.checked_sub(1)? / 2, n / 2];
         let type_num = if a.kind.is_float() {
@@ -574,6 +795,45 @@ unsafe fn quantiles(
         {
             return None;
         }
+        if t.native {
+            let (a, num) = dyn_operand(py, a)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let many = ffi::PyList_CheckExact(q) != 0 || ffi::PyTuple_CheckExact(q) != 0;
+            let mut floats = percent;
+            let mut qs = Vec::new();
+            for x in items(q)? {
+                let v = match ffi::PyFloat_CheckExact(x) != 0 {
+                    true => {
+                        floats = true;
+                        ffi::PyFloat_AsDouble(x)
+                    }
+                    false => integer(x)? as f64,
+                };
+                qs.push(v);
+            }
+            if !floats || qs.is_empty() || a.dtype() == DType::Bool {
+                return None;
+            }
+            let axis = parse_dyn_axis(axis, None)?;
+            let out_num = if a.dtype() == DType::F32 && !many || a.dtype() == DType::F64 {
+                Some(num)
+            } else {
+                None
+            };
+            PY_UFUNC_API.PyUFunc_clearfperr(py);
+            let res = if a.len() >= DETACH_FROM {
+                py.detach(|| sort_dyn::quantiles(&a, &qs, many, percent, axis))
+            } else {
+                sort_dyn::quantiles(&a, &qs, many, percent, axis)
+            };
+            let errors = PY_UFUNC_API.PyUFunc_getfperr(py);
+            if errors != 0 {
+                return None;
+            }
+            return Some(to_py(py, res.ok()?, out_num, !many));
+        }
         let mut a = array(t, a)?;
         // A single number has no type and does not turn float32 into float64, a list does.
         let many = ffi::PyList_CheckExact(q) != 0 || ffi::PyTuple_CheckExact(q) != 0;
@@ -660,10 +920,9 @@ pub unsafe fn unique(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
             c"equal_nan",
             c"sorted",
         ];
-        let [a, index, inverse, counts, axis, equal_nan, sorted] =
+        let [a_o, index, inverse, counts, axis, equal_nan, sorted] =
             arguments(names, 5, args, named)?;
         let wanted = [flag(index)?, flag(inverse)?, flag(counts)?];
-        let mut a = array(t, a)?;
         for default in [equal_nan, sorted] {
             if !default.is_null() && !flag(default)? {
                 return None;
@@ -672,6 +931,25 @@ pub unsafe fn unique(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         if !none_is_null(axis).is_null() {
             return None;
         }
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            let res = if a.len() >= DETACH_FROM {
+                py.detach(|| sort_dyn::unique(&a, wanted[0], wanted[1], wanted[2]))
+            } else {
+                sort_dyn::unique(&a, wanted[0], wanted[1], wanted[2])
+            }
+            .ok()?;
+            let values = to_py(py, res.values, Some(num), false);
+            if wanted == [false; 3] || values.is_null() {
+                return Some(values);
+            }
+            let mut results = vec![values];
+            for opt in [res.indices, res.inverse, res.counts].into_iter().flatten() {
+                results.push(to_py(py, opt, None, false));
+            }
+            return Some(tuple(results));
+        }
+        let mut a = array(t, a_o)?;
         let (ndim, shape) = (a.ndim, a.shape);
         a.flatten();
         let n = a.shape[0];

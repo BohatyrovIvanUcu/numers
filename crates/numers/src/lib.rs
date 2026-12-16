@@ -42,6 +42,7 @@ mod element;
 mod extra;
 mod fft;
 mod index;
+pub mod index_dyn;
 mod linalg;
 mod linalg_extra;
 mod manip;
@@ -55,7 +56,9 @@ mod random_dist;
 mod reduce;
 pub mod reductions;
 mod shape;
+pub mod shape_dyn;
 mod sort;
+pub mod sort_dyn;
 pub mod ufunc;
 mod walk;
 
