@@ -6,9 +6,12 @@
 use std::ffi::{CStr, c_int};
 use std::ptr::null_mut;
 
+use numers::extra_dyn::{self, Bins, Spacing};
 use numers::raw::{self, RawBool, broadcast_shape, broadcast_strides};
+use numers::shape_dyn::unstack;
 use numers::{
-    Array, Cast, ConvolveMode, Float, GradientSpacing, HistBins, MAX_NDIM, Number, Reduce, View,
+    Array, Cast, ConvolveMode, DType, DynArray, Float, GradientSpacing, HistBins, MAX_NDIM, Number,
+    Reduce, View,
 };
 use numpy::npyffi::{PY_ARRAY_API, npy_intp};
 use pyo3::ffi::{self, PyObject};
@@ -16,8 +19,10 @@ use pyo3::prelude::*;
 use pyo3::types::{PyList, PyTuple};
 
 use crate::array::Types;
+use crate::bridge::{operand, to_python, type_num};
+use crate::create_fn::{CoreValue, core_result, core_run, core_tuple, core_value};
 use crate::function::{Named, arguments};
-use crate::linalg::watched;
+use crate::linalg::{dyn_to_py, watched, watched_core};
 use crate::operand::{Kind, Operand, Weight, common_number, with_type};
 use crate::reduce::{flag, integer, is_dtype};
 use crate::sort::{array, is_text, items, none_is_null, position, row, target, tuple};
@@ -265,6 +270,177 @@ unsafe fn named_tuple(
     }
 }
 
+/// An array for the core with NumPy's type number for it, which may be an unusual one (`long long`
+/// next to `long`). `None` for objects numers leaves to NumPy.
+unsafe fn core_any(py: Python<'_>, obj: *mut PyObject) -> Option<(DynArray, c_int)> {
+    if obj.is_null() {
+        return None;
+    }
+    let (a, num) = operand(unsafe { Borrowed::from_ptr(py, obj) }.as_any())?;
+    type_num(a.dtype())?;
+    Some((a, num))
+}
+
+/// [`core_any`] without the type number.
+unsafe fn core_arr(py: Python<'_>, obj: *mut PyObject) -> Option<DynArray> {
+    unsafe { core_any(py, obj) }.map(|(a, _)| a)
+}
+
+/// A 1-D or wider array for the core, as `array` takes them.
+unsafe fn core_nd(py: Python<'_>, obj: *mut PyObject) -> Option<DynArray> {
+    let a = unsafe { core_arr(py, obj)? };
+    (a.ndim() > 0).then_some(a)
+}
+
+/// The inputs of one call to the core with NumPy's type numbers, to give a result the unusual
+/// number its inputs share.
+#[derive(Default)]
+struct Nums {
+    seen: Vec<(DType, c_int)>,
+    weak: bool,
+}
+
+impl Nums {
+    unsafe fn array(&mut self, py: Python<'_>, obj: *mut PyObject) -> Option<DynArray> {
+        let (a, num) = unsafe { core_any(py, obj)? };
+        self.seen.push((a.dtype(), num));
+        Some(a)
+    }
+
+    /// A 1-D or wider array, as `array` takes them.
+    unsafe fn nd(&mut self, py: Python<'_>, obj: *mut PyObject) -> Option<DynArray> {
+        let a = unsafe { self.array(py, obj)? };
+        (a.ndim() > 0).then_some(a)
+    }
+
+    /// A Python number (which takes the type of what it meets) or an array.
+    unsafe fn value(&mut self, py: Python<'_>, obj: *mut PyObject) -> Option<CoreValue> {
+        unsafe {
+            if ffi::PyFloat_CheckExact(obj) != 0
+                || ffi::PyLong_CheckExact(obj) != 0
+                || ffi::PyBool_Check(obj) != 0
+            {
+                let v = core_value(py, obj)?;
+                match &v {
+                    CoreValue::Array(a) => self.seen.push((a.dtype(), type_num(a.dtype())?)),
+                    _ => self.weak = true,
+                }
+                return Some(v);
+            }
+            self.array(py, obj).map(CoreValue::Array)
+        }
+    }
+
+    /// An array, a Python number as the 0-d int64 or float64 array `numpy.asanyarray` makes of it,
+    /// and `None` inside for Python's `None` or a missing argument.
+    unsafe fn part(&mut self, py: Python<'_>, obj: *mut PyObject) -> Option<Option<DynArray>> {
+        let obj = none_is_null(obj);
+        if obj.is_null() {
+            return Some(None);
+        }
+        Some(Some(match unsafe { self.value(py, obj)? } {
+            CoreValue::Int(v) => DynArray::from_vec(vec![v], &[]).ok()?,
+            CoreValue::Float(v) => DynArray::from_vec(vec![v], &[]).ok()?,
+            CoreValue::Array(a) => a,
+        }))
+    }
+
+    /// NumPy's type number for a result of type `d` of these inputs, `None` inside for the usual
+    /// one. `None` where an unusual number meets other types or Python numbers: NumPy has rules of
+    /// its own there.
+    fn num(&self, d: DType) -> Option<Option<c_int>> {
+        let Some(&odd) = self.seen.iter().find(|&&(t, n)| type_num(t) != Some(n)) else {
+            return Some(None);
+        };
+        if self.weak || self.seen.iter().any(|&x| x != odd) {
+            return None;
+        }
+        Some((odd.0 == d).then_some(odd.1))
+    }
+
+    /// [`core_result`] with the type number of [`Nums::num`].
+    unsafe fn result(
+        &self,
+        py: Python<'_>,
+        result: numers::Result<DynArray>,
+        scalar: bool,
+    ) -> Output {
+        let a = result.ok()?;
+        let num = self.num(a.dtype())?;
+        dyn_to_py(py, a, num, scalar)
+    }
+}
+
+/// A Python number or a 0-d array as `f64`, for the core.
+unsafe fn core_f64(py: Python<'_>, obj: *mut PyObject) -> Option<f64> {
+    match unsafe { Nums::default().value(py, obj)? } {
+        CoreValue::Int(v) => Some(v as f64),
+        CoreValue::Float(v) => Some(v),
+        CoreValue::Array(a) if a.ndim() == 0 => extra_dyn::f64s(&a).ok()?.first().copied(),
+        CoreValue::Array(_) => None,
+    }
+}
+
+/// `core_f64` of `obj`, `None` inside for Python's `None` or a missing argument.
+unsafe fn core_opt_f64(py: Python<'_>, obj: *mut PyObject) -> Option<Option<f64>> {
+    let obj = none_is_null(obj);
+    if obj.is_null() {
+        return Some(None);
+    }
+    unsafe { core_f64(py, obj) }.map(Some)
+}
+
+/// A 1-D array, or an exact list or tuple of numbers, as `f64`s for the core.
+unsafe fn core_f64s(py: Python<'_>, obj: *mut PyObject) -> Option<Vec<f64>> {
+    unsafe {
+        if ffi::PyList_CheckExact(obj) != 0 || ffi::PyTuple_CheckExact(obj) != 0 {
+            return items(obj)?.into_iter().map(|x| core_f64(py, x)).collect();
+        }
+        let a = core_arr(py, obj)?;
+        if a.ndim() != 1 {
+            return None;
+        }
+        extra_dyn::f64s(&a).ok()
+    }
+}
+
+/// `core_f64s` of `obj`, `None` inside for Python's `None` or a missing argument.
+unsafe fn core_opt_f64s(py: Python<'_>, obj: *mut PyObject) -> Option<Option<Vec<f64>>> {
+    let obj = none_is_null(obj);
+    if obj.is_null() {
+        return Some(None);
+    }
+    unsafe { core_f64s(py, obj) }.map(Some)
+}
+
+/// The axis `obj` (-1 if missing) of an array with `ndim` axes.
+unsafe fn core_axis(obj: *mut PyObject, ndim: usize) -> Option<usize> {
+    let i = if obj.is_null() {
+        -1
+    } else {
+        unsafe { integer(obj)? }
+    };
+    position(i, ndim)
+}
+
+/// A result of the core with the floating-point errors met making it, reported as NumPy's `name`
+/// does.
+unsafe fn core_reported(
+    py: Python<'_>,
+    t: &Types,
+    name: &CStr,
+    (result, errors): (numers::Result<DynArray>, c_int),
+    nums: &Nums,
+    scalar: bool,
+) -> Output {
+    let a = result.ok()?;
+    let num = nums.num(a.dtype())?;
+    if errors != 0 && unsafe { (t.report)(name.as_ptr(), errors) } < 0 {
+        return Some(null_mut());
+    }
+    dyn_to_py(py, a, num, scalar)
+}
+
 // ---------------------------------------------------------------------------
 // 1. diff
 // ---------------------------------------------------------------------------
@@ -299,6 +475,22 @@ pub unsafe fn diff(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
         } else {
             usize::try_from(integer(n_obj)?).ok()?
         };
+        if t.native {
+            let mut nums = Nums::default();
+            let a = nums.array(py, a_obj)?;
+            if n == 0 {
+                return Some(ffi::Py_NewRef(a_obj));
+            }
+            if a.ndim() == 0 {
+                return None;
+            }
+            let axis = core_axis(axis_obj, a.ndim())?;
+            let (pre, app) = (nums.part(py, pre_obj)?, nums.part(py, app_obj)?);
+            let done = watched_core(py, true, a.len(), || {
+                extra_dyn::diff(&a, n, axis, pre.as_ref(), app.as_ref())
+            });
+            return core_reported(py, t, c"diff", done, &nums, false);
+        }
         if n == 0 {
             return Some(ffi::Py_NewRef(a_obj));
         }
@@ -507,6 +699,15 @@ pub unsafe fn ediff1d(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
     unsafe {
         let [ary_obj, end_obj, begin_obj] =
             arguments([c"ary", c"to_end", c"to_begin"], 3, args, named)?;
+        if t.native {
+            let mut nums = Nums::default();
+            let a = nums.array(py, ary_obj)?;
+            let (end, begin) = (nums.part(py, end_obj)?, nums.part(py, begin_obj)?);
+            let done = watched_core(py, true, a.len(), || {
+                extra_dyn::ediff1d(&a, end.as_ref(), begin.as_ref())
+            });
+            return core_reported(py, t, c"ediff1d", done, &nums, false);
+        }
         fields(t, ary_obj)?;
         let mut a = Operand::new(py, t, ary_obj)?;
         if a.kind == Kind::Bool {
@@ -561,6 +762,28 @@ enum ParsedSpacing {
     Coords(Vec<f64>),
 }
 
+/// The axes `axis=` of `numpy.gradient` names, each once: all of them for `None`.
+unsafe fn gradient_axes(axis_obj: *mut PyObject, ndim: usize) -> Option<Vec<usize>> {
+    unsafe {
+        if none_is_null(axis_obj).is_null() {
+            return Some((0..ndim).collect());
+        }
+        if ffi::PyTuple_CheckExact(axis_obj) == 0 {
+            return Some(vec![position(integer(axis_obj)?, ndim)?]);
+        }
+        let m = ffi::PyTuple_Size(axis_obj);
+        let mut v = Vec::with_capacity(m as usize);
+        for i in 0..m {
+            let ax = position(integer(ffi::PyTuple_GetItem(axis_obj, i))?, ndim)?;
+            if v.contains(&ax) {
+                return None;
+            }
+            v.push(ax);
+        }
+        Some(v)
+    }
+}
+
 /// `numpy.gradient(f, *varargs, axis=None, edge_order=1)`
 pub unsafe fn gradient(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
@@ -584,6 +807,49 @@ pub unsafe fn gradient(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
                 return None;
             }
         }
+        let varargs = &args[1..];
+        if t.native {
+            let f = core_nd(py, args[0])?;
+            let edge_order = if eo_obj.is_null() {
+                1
+            } else {
+                usize::try_from(integer(eo_obj)?).ok()?
+            };
+            let axes = gradient_axes(axis_obj, f.ndim())?;
+            if axes.is_empty() {
+                return Some(tuple(Vec::new()));
+            }
+            let spacing = if varargs.is_empty() {
+                vec![Spacing::Uniform(1.0); axes.len()]
+            } else if varargs.len() == 1
+                && let Some(dx) = core_f64(py, varargs[0])
+            {
+                vec![Spacing::Uniform(dx); axes.len()]
+            } else if varargs.len() == axes.len() {
+                let one = |v| match core_f64(py, v) {
+                    Some(dx) => Some(Spacing::Uniform(dx)),
+                    None => core_f64s(py, v).map(Spacing::Coords),
+                };
+                varargs.iter().map(|&v| one(v)).collect::<Option<_>>()?
+            } else {
+                return None;
+            };
+            let (result, errors) = watched_core(py, true, f.len(), || {
+                extra_dyn::gradient(&f, &spacing, &axes, edge_order)
+            });
+            let mut result = result.ok()?;
+            // As below: flags with only finite numbers out had nothing to warn about.
+            let finite =
+                |a: &DynArray| extra_dyn::f64s(a).is_ok_and(|v| v.iter().all(|x| x.is_finite()));
+            if errors != 0 && !result.iter().all(finite) {
+                return None;
+            }
+            return if result.len() == 1 {
+                core_result(py, Ok(result.pop()?), false)
+            } else {
+                core_tuple(py, Ok(result))
+            };
+        }
         let mut f = array(t, args[0])?;
         if f.kind == Kind::Bool {
             return None;
@@ -598,28 +864,11 @@ pub unsafe fn gradient(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
             eo as usize
         };
 
-        let axes: Vec<usize> = if none_is_null(axis_obj).is_null() {
-            (0..f.ndim).collect()
-        } else if ffi::PyTuple_CheckExact(axis_obj) != 0 {
-            let m = ffi::PyTuple_Size(axis_obj);
-            let mut v = Vec::with_capacity(m as usize);
-            for i in 0..m {
-                let ax = position(integer(ffi::PyTuple_GetItem(axis_obj, i))?, f.ndim)?;
-                if v.contains(&ax) {
-                    return None;
-                }
-                v.push(ax);
-            }
-            v
-        } else {
-            vec![position(integer(axis_obj)?, f.ndim)?]
-        };
-
+        let axes = gradient_axes(axis_obj, f.ndim)?;
         if axes.is_empty() {
             return Some(tuple(Vec::new()));
         }
 
-        let varargs = &args[1..];
         let mut spacings = Vec::with_capacity(axes.len());
         if varargs.is_empty() {
             for _ in 0..axes.len() {
@@ -753,6 +1002,25 @@ pub unsafe fn trapezoid(
     unsafe {
         let [y_obj, x_obj, dx_obj, axis_obj] =
             arguments([c"y", c"x", c"dx", c"axis"], 4, args, named)?;
+        if t.native {
+            let y = core_nd(py, y_obj)?;
+            let axis = core_axis(axis_obj, y.ndim())?;
+            let dx = if dx_obj.is_null() {
+                CoreValue::Float(1.0)
+            } else {
+                Nums::default().value(py, dx_obj)?
+            };
+            let x_obj = none_is_null(x_obj);
+            let x = if x_obj.is_null() {
+                None
+            } else {
+                Some(core_nd(py, x_obj)?)
+            };
+            let done = watched_core(py, true, y.len(), || {
+                extra_dyn::trapezoid(&y, x.as_ref(), dx.arg(), axis)
+            });
+            return core_reported(py, t, c"trapezoid", done, &Nums::default(), true);
+        }
         let mut y = array(t, y_obj)?;
         let axis = if axis_obj.is_null() {
             position(-1, y.ndim)?
@@ -910,6 +1178,27 @@ unsafe fn conv_corr(
         } else {
             return None;
         };
+        let cname = if is_convolve {
+            c"convolve"
+        } else {
+            c"correlate"
+        };
+        if t.native {
+            let mut nums = Nums::default();
+            let (a, v) = (nums.value(py, a_obj)?, nums.value(py, v_obj)?);
+            let len = |x: &CoreValue| match x {
+                CoreValue::Array(a) => a.len(),
+                _ => 1,
+            };
+            let done = watched_core(py, true, len(&a) * len(&v), || {
+                if is_convolve {
+                    extra_dyn::convolve(a.arg(), v.arg(), mode)
+                } else {
+                    extra_dyn::correlate(a.arg(), v.arg(), mode)
+                }
+            });
+            return core_reported(py, t, cname, done, &nums, false);
+        }
 
         let mut a = Operand::new(py, t, a_obj)?;
         let mut v = Operand::new(py, t, v_obj)?;
@@ -957,11 +1246,6 @@ unsafe fn conv_corr(
                 }
             });
         });
-        let cname = if is_convolve {
-            c"convolve"
-        } else {
-            c"correlate"
-        };
         report_if_err(py, t, cname, errors, new)
     }
 }
@@ -991,6 +1275,21 @@ pub unsafe fn interp(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         let names = [c"x", c"xp", c"fp", c"left", c"right", c"period"];
         let [x_obj, xp_obj, fp_obj, left_obj, right_obj, period_obj] =
             arguments(names, 6, args, named)?;
+        if t.native {
+            let (xp, fp) = (core_f64s(py, xp_obj)?, core_f64s(py, fp_obj)?);
+            let left = core_opt_f64(py, left_obj)?;
+            let right = core_opt_f64(py, right_obj)?;
+            let period = core_opt_f64(py, period_obj)?;
+            let x = Nums::default().value(py, x_obj)?;
+            let len = match &x {
+                CoreValue::Array(a) => a.len(),
+                _ => 1,
+            };
+            let done = watched_core(py, true, len, || {
+                extra_dyn::interp(x.arg(), &xp, &fp, left, right, period)
+            });
+            return core_reported(py, t, c"interp", done, &Nums::default(), true);
+        }
         let xp = vec_f64(py, t, xp_obj)?;
         let fp = vec_f64(py, t, fp_obj)?;
         if xp.is_empty() || xp.len() != fp.len() {
@@ -1099,6 +1398,14 @@ unsafe fn cov_dtype_kind(py: Python<'_>, t: &Types, dtype_obj: *mut PyObject) ->
     }
 }
 
+/// `dtype=` of `cov` and `corrcoef` for the core.
+unsafe fn core_float_dtype(py: Python<'_>, t: &Types, obj: *mut PyObject) -> Option<DType> {
+    Some(match unsafe { cov_dtype_kind(py, t, obj)? } {
+        Kind::F32 => DType::F32,
+        _ => DType::F64,
+    })
+}
+
 unsafe fn to_f32_or_f64_array<T: Float>(op: &Operand) -> Option<Array<T>> {
     let shape = op.shape();
     let v = unsafe { array_to_f64_vec(op) };
@@ -1129,20 +1436,6 @@ pub unsafe fn cov(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Nam
             aw_obj,
             dtype_obj,
         ] = arguments(names, 7, args, named)?;
-        let m_op = array(t, m_obj)?;
-        if m_op.ndim > 2 {
-            return None;
-        }
-        let y_obj = none_is_null(y_obj);
-        let y_op = if !y_obj.is_null() {
-            let op = array(t, y_obj)?;
-            if op.ndim > 2 {
-                return None;
-            }
-            Some(op)
-        } else {
-            None
-        };
         let rowvar = if rowvar_obj.is_null() {
             true
         } else {
@@ -1154,6 +1447,42 @@ pub unsafe fn cov(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Nam
             if bias { 0 } else { 1 }
         } else {
             isize::try_from(integer(ddof_obj)?).ok()?
+        };
+        let y_obj = none_is_null(y_obj);
+        if t.native {
+            let m = core_nd(py, m_obj)?;
+            let y = if y_obj.is_null() {
+                None
+            } else {
+                Some(core_nd(py, y_obj)?)
+            };
+            let (fw, aw) = (core_opt_f64s(py, fw_obj)?, core_opt_f64s(py, aw_obj)?);
+            let dtype = core_float_dtype(py, t, dtype_obj)?;
+            let result = core_run(py, m.len(), || {
+                extra_dyn::cov(
+                    &m,
+                    y.as_ref(),
+                    rowvar,
+                    ddof,
+                    fw.as_deref(),
+                    aw.as_deref(),
+                    dtype,
+                )
+            });
+            return core_result(py, result, false);
+        }
+        let m_op = array(t, m_obj)?;
+        if m_op.ndim > 2 {
+            return None;
+        }
+        let y_op = if !y_obj.is_null() {
+            let op = array(t, y_obj)?;
+            if op.ndim > 2 {
+                return None;
+            }
+            Some(op)
+        } else {
+            None
         };
         let fw = if !none_is_null(fw_obj).is_null() {
             Some(vec_f64(py, t, fw_obj)?)
@@ -1223,11 +1552,28 @@ pub unsafe fn corrcoef(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
         if !bias_obj.is_null() || !ddof_obj.is_null() {
             return None; // NumPy emits DeprecationWarning
         }
+        let y_obj = none_is_null(y_obj);
+        if t.native {
+            let x = core_nd(py, x_obj)?;
+            let y = if y_obj.is_null() {
+                None
+            } else {
+                Some(core_nd(py, y_obj)?)
+            };
+            let rowvar = rowvar_obj.is_null() || flag(rowvar_obj)?;
+            let dtype = core_float_dtype(py, t, dtype_obj)?;
+            let (result, errors) = watched_core(py, true, x.len(), || {
+                extra_dyn::corrcoef(&x, y.as_ref(), rowvar, dtype)
+            });
+            if errors != 0 {
+                return None; // NumPy warns
+            }
+            return core_result(py, result, true);
+        }
         let x_op = array(t, x_obj)?;
         if x_op.ndim > 2 {
             return None;
         }
-        let y_obj = none_is_null(y_obj);
         let y_op = if !y_obj.is_null() {
             let op = array(t, y_obj)?;
             if op.ndim > 2 {
@@ -1302,6 +1648,15 @@ pub unsafe fn digitize(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
     unsafe {
         let [x_obj, bins_obj, right_obj] = arguments([c"x", c"bins", c"right"], 3, args, named)?;
         let right = flag(none_is_null(right_obj))?;
+        if t.native {
+            let (x, bins) = (Nums::default().value(py, x_obj)?, core_arr(py, bins_obj)?);
+            let len = match &x {
+                CoreValue::Array(a) => a.len(),
+                _ => 1,
+            };
+            let result = core_run(py, len, || extra_dyn::digitize(x.arg(), &bins, right));
+            return core_result(py, result, true);
+        }
         let mut x = Operand::new(py, t, x_obj)?;
         let mut bins = array(t, bins_obj)?;
         if bins.ndim != 1 || bins.shape[0] == 0 {
@@ -1395,6 +1750,110 @@ impl BinArg {
     }
 }
 
+/// `bins=` for the core: a count or rule, edges given as numbers, or an array of edges.
+#[derive(Clone)]
+enum CoreBins {
+    Rule(HistBins<'static, f64>),
+    Edges(Vec<f64>),
+    Array(DynArray, c_int),
+}
+
+impl CoreBins {
+    /// As one of [`histogramdd`]'s bins: `None` for an array, kept in its type there.
+    fn dd(&self) -> Option<HistBins<'_, f64>> {
+        match self {
+            CoreBins::Rule(r) => Some(*r),
+            CoreBins::Edges(v) => Some(HistBins::Edges(v)),
+            CoreBins::Array(..) => None,
+        }
+    }
+}
+
+const RULES: [(&CStr, HistBins<'static, f64>); 8] = [
+    (c"auto", HistBins::Auto),
+    (c"fd", HistBins::Fd),
+    (c"doane", HistBins::Doane),
+    (c"scott", HistBins::Scott),
+    (c"stone", HistBins::Stone),
+    (c"rice", HistBins::Rice),
+    (c"sturges", HistBins::Sturges),
+    (c"sqrt", HistBins::Sqrt),
+];
+
+unsafe fn core_bins(py: Python<'_>, obj: *mut PyObject) -> Option<CoreBins> {
+    unsafe {
+        if obj.is_null() {
+            return Some(CoreBins::Rule(HistBins::Count(10)));
+        }
+        if ffi::PyUnicode_CheckExact(obj) != 0 {
+            let &(_, rule) = RULES.iter().find(|(name, _)| is_text(obj, &[name]))?;
+            return Some(CoreBins::Rule(rule));
+        }
+        if let Some(k) = integer(obj) {
+            return (k >= 1).then_some(CoreBins::Rule(HistBins::Count(k as usize)));
+        }
+        if ffi::PyList_CheckExact(obj) != 0 || ffi::PyTuple_CheckExact(obj) != 0 {
+            return core_f64s(py, obj).map(CoreBins::Edges);
+        }
+        let (a, num) = core_any(py, obj)?;
+        (a.ndim() == 1).then_some(CoreBins::Array(a, num))
+    }
+}
+
+/// `range=` of one axis for the core.
+unsafe fn core_range(py: Python<'_>, obj: *mut PyObject) -> Option<Option<(f64, f64)>> {
+    match unsafe { core_opt_f64s(py, obj)? } {
+        None => Some(None),
+        Some(v) if v.len() == 2 => Some(Some((v[0], v[1]))),
+        Some(_) => None,
+    }
+}
+
+/// `range=` of `d` axes for the core.
+unsafe fn core_ranges(
+    py: Python<'_>,
+    obj: *mut PyObject,
+    d: usize,
+) -> Option<Option<Vec<(f64, f64)>>> {
+    unsafe {
+        let obj = none_is_null(obj);
+        if obj.is_null() {
+            return Some(None);
+        }
+        let elems = items(obj)?;
+        if elems.len() != d {
+            return None;
+        }
+        elems
+            .into_iter()
+            .map(|el| core_range(py, el)?)
+            .collect::<Option<_>>()
+            .map(Some)
+    }
+}
+
+/// `numpy.histogramdd` in the core, of `samples` and parsed arguments, as `(hist, edges)`.
+unsafe fn core_histogramdd(
+    py: Python<'_>,
+    samples: &[DynArray],
+    bins: &[CoreBins],
+    range_obj: *mut PyObject,
+    density_obj: *mut PyObject,
+    weights_obj: *mut PyObject,
+) -> Option<(DynArray, Vec<DynArray>)> {
+    unsafe {
+        let hb = bins.iter().map(CoreBins::dd).collect::<Option<Vec<_>>>()?;
+        let ranges = core_ranges(py, range_obj, samples.len())?;
+        let density = flag(none_is_null(density_obj))?;
+        let weights = core_opt_f64s(py, weights_obj)?;
+        let len = samples.iter().map(DynArray::len).sum();
+        core_run(py, len, || {
+            extra_dyn::histogramdd(samples, &hb, ranges.as_deref(), density, weights.as_deref())
+        })
+        .ok()
+    }
+}
+
 unsafe fn parse_bin_arg(py: Python<'_>, t: &Types, obj: *mut PyObject) -> Option<BinArg> {
     unsafe {
         if obj.is_null() {
@@ -1456,6 +1915,27 @@ pub unsafe fn histogram_bin_edges(
     unsafe {
         let [a_obj, bins_obj, range_obj, weights_obj] =
             arguments([c"a", c"bins", c"range", c"weights"], 4, args, named)?;
+        if t.native {
+            let a = core_nd(py, a_obj)?;
+            if !none_is_null(weights_obj).is_null() {
+                return None;
+            }
+            let bins = core_bins(py, bins_obj)?;
+            let mut num = Nums::default();
+            let bins = match &bins {
+                CoreBins::Rule(r) => Bins::Rule(*r),
+                CoreBins::Edges(v) => Bins::Rule(HistBins::Edges(v)),
+                CoreBins::Array(e, n) => {
+                    num.seen.push((e.dtype(), *n));
+                    Bins::Array(e)
+                }
+            };
+            let range = core_range(py, range_obj)?;
+            let result = core_run(py, a.len(), || {
+                extra_dyn::histogram_bin_edges(&a, bins, range)
+            });
+            return num.result(py, result, false);
+        }
         let a_op = array(t, a_obj)?;
         if a_op.kind == Kind::Bool || !none_is_null(weights_obj).is_null() {
             return None;
@@ -1652,6 +2132,35 @@ pub unsafe fn histogram2d(
         let names = [c"x", c"y", c"bins", c"range", c"density", c"weights"];
         let [x_obj, y_obj, bins_obj, range_obj, density_obj, weights_obj] =
             arguments(names, 6, args, named)?;
+        if t.native {
+            let (x, y) = (core_nd(py, x_obj)?, core_nd(py, y_obj)?);
+            if x.ndim() != 1 || y.ndim() != 1 || x.len() != y.len() {
+                return None;
+            }
+            let pair = if bins_obj.is_null()
+                || (ffi::PyList_CheckExact(bins_obj) == 0 && ffi::PyTuple_CheckExact(bins_obj) == 0)
+            {
+                None
+            } else {
+                items(bins_obj).filter(|v| {
+                    v.len() == 2
+                        && (integer(v[0]).is_some()
+                            || ffi::PyList_CheckExact(v[0]) != 0
+                            || ffi::PyTuple_CheckExact(v[0]) != 0
+                            || core_arr(py, v[0]).is_some())
+                })
+            };
+            let bins = match pair {
+                Some(v) => vec![core_bins(py, v[0])?, core_bins(py, v[1])?],
+                None => vec![core_bins(py, bins_obj)?; 2],
+            };
+            let samples = [x, y];
+            let (h, mut edges) =
+                core_histogramdd(py, &samples, &bins, range_obj, density_obj, weights_obj)?;
+            let ey = edges.pop()?;
+            let ex = edges.pop()?;
+            return core_tuple(py, Ok(vec![h, ex, ey]));
+        }
         let x = array(t, x_obj)?;
         let y = array(t, y_obj)?;
         if x.ndim != 1 || y.ndim != 1 || x.shape[0] != y.shape[0] {
@@ -1712,6 +2221,39 @@ pub unsafe fn histogramdd(
         let names = [c"sample", c"bins", c"range", c"density", c"weights"];
         let [sample_obj, bins_obj, range_obj, density_obj, weights_obj] =
             arguments(names, 5, args, named)?;
+        if t.native {
+            let samples = if ffi::PyList_CheckExact(sample_obj) != 0
+                || ffi::PyTuple_CheckExact(sample_obj) != 0
+            {
+                let elems = items(sample_obj)?;
+                elems
+                    .into_iter()
+                    .map(|x| core_nd(py, x))
+                    .collect::<Option<Vec<_>>>()?
+            } else {
+                let s = core_arr(py, sample_obj)?;
+                if s.ndim() != 2 || s.shape()[0] == 0 || s.shape()[1] == 0 {
+                    return None;
+                }
+                unstack(&s, 1).ok()?
+            };
+            let bins = core_dd_bins(py, bins_obj, samples.len())?;
+            let (h, edges) =
+                core_histogramdd(py, &samples, &bins, range_obj, density_obj, weights_obj)?;
+            let made = (|| -> PyResult<*mut PyObject> {
+                let h = to_python(py, h, None, false)?;
+                let edges = edges
+                    .into_iter()
+                    .map(|e| to_python(py, e, None, false))
+                    .collect::<PyResult<Vec<_>>>()?;
+                let list = PyList::new(py, edges)?.into_any();
+                Ok(PyTuple::new(py, [h, list])?.into_ptr())
+            })();
+            return Some(made.unwrap_or_else(|e| {
+                e.restore(py);
+                null_mut()
+            }));
+        }
         let sample_ops: Vec<Operand> = if let Some(s) = array(t, sample_obj) {
             if s.ndim != 2 || s.shape[0] == 0 || s.shape[1] == 0 {
                 return None;
@@ -1846,6 +2388,26 @@ pub unsafe fn histogramdd(
     }
 }
 
+/// `bins=` of `numpy.histogramdd` for `d` axes, for the core.
+unsafe fn core_dd_bins(py: Python<'_>, obj: *mut PyObject, d: usize) -> Option<Vec<CoreBins>> {
+    unsafe {
+        if obj.is_null() {
+            return Some(vec![CoreBins::Rule(HistBins::Count(10)); d]);
+        }
+        if let Some(k) = integer(obj) {
+            return (k >= 1).then(|| vec![CoreBins::Rule(HistBins::Count(k as usize)); d]);
+        }
+        if ffi::PyList_CheckExact(obj) == 0 && ffi::PyTuple_CheckExact(obj) == 0 {
+            return None;
+        }
+        let elems = items(obj)?;
+        if elems.len() != d {
+            return None;
+        }
+        elems.into_iter().map(|el| core_bins(py, el)).collect()
+    }
+}
+
 unsafe fn parse_dd_bins(
     py: Python<'_>,
     t: &Types,
@@ -1881,6 +2443,29 @@ unsafe fn parse_dd_bins(
 pub unsafe fn lexsort(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
         let [keys_obj, axis_obj] = arguments([c"keys", c"axis"], 2, args, named)?;
+        if t.native {
+            let keys = if ffi::PyList_CheckExact(keys_obj) != 0
+                || ffi::PyTuple_CheckExact(keys_obj) != 0
+            {
+                let elems = items(keys_obj)?;
+                elems
+                    .into_iter()
+                    .map(|x| core_nd(py, x))
+                    .collect::<Option<Vec<_>>>()?
+            } else {
+                let k = core_arr(py, keys_obj)?;
+                if k.ndim() <= 1 || k.shape()[0] == 0 {
+                    return None;
+                }
+                unstack(&k, 0).ok()?
+            };
+            let first = keys.first()?;
+            let axis = core_axis(axis_obj, first.ndim())?;
+            let result = core_run(py, first.len() * keys.len(), || {
+                extra_dyn::lexsort(&keys, axis)
+            });
+            return core_result(py, result, false);
+        }
         let mut rank_vecs: Vec<Vec<u64>> = Vec::new();
         let shape: Vec<usize>;
         let axis: usize;
@@ -2003,6 +2588,17 @@ pub unsafe fn isin(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
         if !kind_obj.is_null() && !kind_is_table && !is_text(kind_obj, &[c"sort"]) {
             return None;
         }
+        if t.native {
+            let (el, test) = (Nums::default().value(py, el_obj)?, core_nd(py, test_obj)?);
+            let len = match &el {
+                CoreValue::Array(a) => a.len(),
+                _ => 1,
+            } + test.len();
+            let result = core_run(py, len, || {
+                extra_dyn::isin(el.arg(), &test, assume_unique, invert, kind_is_table)
+            });
+            return core_result(py, result, false);
+        }
         let el0 = Operand::new(py, t, el_obj)?;
         let test0 = array(t, test_obj)?;
         let (cmp_kind, _) = common(Op::Equal, &[el0, test0])?;
@@ -2057,6 +2653,29 @@ pub unsafe fn intersect1d(
         let [a1_obj, a2_obj, assume_obj, ret_idx_obj] = arguments(names, 4, args, named)?;
         let assume_unique = flag(none_is_null(assume_obj))?;
         let return_indices = flag(none_is_null(ret_idx_obj))?;
+        if t.native {
+            let mut nums = Nums::default();
+            let (a1, a2) = (nums.nd(py, a1_obj)?, nums.nd(py, a2_obj)?);
+            let result = core_run(py, a1.len() + a2.len(), || {
+                extra_dyn::intersect1d(&a1, &a2, assume_unique, return_indices)
+            });
+            let mut parts = result.ok()?.into_iter();
+            let mut out = vec![nums.result(py, Ok(parts.next()?), false)?];
+            for p in parts {
+                out.push(core_result(py, Ok(p), false)?);
+            }
+            if out.iter().any(|p| p.is_null()) {
+                for p in out {
+                    ffi::Py_XDECREF(p);
+                }
+                return Some(null_mut());
+            }
+            return Some(if return_indices {
+                tuple(out)
+            } else {
+                out.pop()?
+            });
+        }
         let a1_0 = array(t, a1_obj)?;
         let a2_0 = array(t, a2_obj)?;
         let (kind, type_num) = common(Op::Add, &[a1_0, a2_0])?;
@@ -2094,6 +2713,12 @@ pub unsafe fn intersect1d(
 pub unsafe fn union1d(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
         let [a1_obj, a2_obj] = arguments([c"ar1", c"ar2"], 2, args, named)?;
+        if t.native {
+            let mut nums = Nums::default();
+            let (a1, a2) = (nums.nd(py, a1_obj)?, nums.nd(py, a2_obj)?);
+            let result = core_run(py, a1.len() + a2.len(), || extra_dyn::union1d(&a1, &a2));
+            return nums.result(py, result, false);
+        }
         let a1_0 = array(t, a1_obj)?;
         let a2_0 = array(t, a2_obj)?;
         let (kind, type_num) = common(Op::Add, &[a1_0, a2_0])?;
@@ -2127,6 +2752,14 @@ pub unsafe fn setdiff1d(
         let [a1_obj, a2_obj, assume_obj] =
             arguments([c"ar1", c"ar2", c"assume_unique"], 3, args, named)?;
         let assume_unique = flag(none_is_null(assume_obj))?;
+        if t.native {
+            let mut nums = Nums::default();
+            let (a1, a2) = (nums.nd(py, a1_obj)?, nums.nd(py, a2_obj)?);
+            let result = core_run(py, a1.len() + a2.len(), || {
+                extra_dyn::setdiff1d(&a1, &a2, assume_unique)
+            });
+            return nums.result(py, result, false);
+        }
         let a1_0 = array(t, a1_obj)?;
         let a2_0 = array(t, a2_obj)?;
         let (cmp_kind, _) = common(Op::Equal, &[a1_0, a2_0])?;
@@ -2211,6 +2844,14 @@ pub unsafe fn setxor1d(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
         let [a1_obj, a2_obj, assume_obj] =
             arguments([c"ar1", c"ar2", c"assume_unique"], 3, args, named)?;
         let assume_unique = flag(none_is_null(assume_obj))?;
+        if t.native {
+            let mut nums = Nums::default();
+            let (a1, a2) = (nums.nd(py, a1_obj)?, nums.nd(py, a2_obj)?);
+            let result = core_run(py, a1.len() + a2.len(), || {
+                extra_dyn::setxor1d(&a1, &a2, assume_unique)
+            });
+            return nums.result(py, result, false);
+        }
         let a1_0 = array(t, a1_obj)?;
         let a2_0 = array(t, a2_obj)?;
         let (kind, type_num) = common(Op::Add, &[a1_0, a2_0])?;
@@ -2251,6 +2892,24 @@ unsafe fn unique_kind(
 ) -> Option<(*mut PyObject, *mut PyObject, *mut PyObject, *mut PyObject)> {
     unsafe {
         let [x_obj] = arguments([c"x"], 1, args, named)?;
+        if t.native {
+            let mut nums = Nums::default();
+            let x = nums.array(py, x_obj)?;
+            let u = core_run(py, x.len(), || {
+                extra_dyn::unique(&x, want_index, want_inverse, want_counts)
+            })
+            .ok()?;
+            let out = |a: Option<DynArray>| match a.map(|a| to_python(py, a, None, false)) {
+                None => null_mut(),
+                Some(Ok(a)) => a.into_ptr(),
+                Some(Err(e)) => {
+                    e.restore(py);
+                    null_mut()
+                }
+            };
+            let values = nums.result(py, Ok(u.values), false)?;
+            return Some((values, out(u.indices), out(u.inverse), out(u.counts)));
+        }
         fields(t, x_obj)?;
         let mut a = Operand::new(py, t, x_obj)?;
         if any_nan(&a) {
@@ -2320,7 +2979,7 @@ pub unsafe fn unique_all(
     let (v, i, inv, c) = unsafe { unique_kind(py, t, args, named, true, true, true)? };
     if i.is_null() || inv.is_null() || c.is_null() {
         unsafe {
-            ffi::Py_DECREF(v);
+            ffi::Py_XDECREF(v);
             ffi::Py_XDECREF(i);
             ffi::Py_XDECREF(inv);
             ffi::Py_XDECREF(c);
@@ -2346,7 +3005,7 @@ pub unsafe fn unique_counts(
 ) -> Output {
     let (v, _, _, c) = unsafe { unique_kind(py, t, args, named, false, false, true)? };
     if c.is_null() {
-        unsafe { ffi::Py_DECREF(v) };
+        unsafe { ffi::Py_XDECREF(v) };
         return Some(null_mut());
     }
     Some(unsafe {
@@ -2368,7 +3027,7 @@ pub unsafe fn unique_inverse(
 ) -> Output {
     let (v, _, inv, _) = unsafe { unique_kind(py, t, args, named, false, true, false)? };
     if inv.is_null() {
-        unsafe { ffi::Py_DECREF(v) };
+        unsafe { ffi::Py_XDECREF(v) };
         return Some(null_mut());
     }
     Some(unsafe {
