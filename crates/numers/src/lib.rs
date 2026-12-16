@@ -32,9 +32,11 @@
 //!   A number on the left needs its type: `1.0_f64 - &a`.
 
 mod array;
+mod buffer;
 mod complex;
 mod create;
 mod decompose;
+mod dyn_array;
 mod element;
 mod extra;
 mod fft;
@@ -53,6 +55,7 @@ mod sort;
 mod walk;
 
 pub use array::{Array, AsView, Error, MAX_NDIM, Result, View};
+pub use buffer::{ALIGN, Export, Storage};
 pub use complex::{
     Complex, ComplexFloat, angle, conj, imag, iscomplex, isreal, real, real_if_close, sort_complex,
 };
@@ -65,6 +68,7 @@ pub use decompose::{
     Lstsq, cholesky, det, eigh, eigvalsh, inv, lstsq, matrix_rank, pinv, qr, slogdet, solve, svd,
     svdvals,
 };
+pub use dyn_array::{DType, DynArray, Item, Order, contiguous_strides};
 pub use element::{Bits, Cast, Element, Float, Integer, Number, Reduce};
 pub use extra::{
     ConvolveMode, GradientSpacing, HistBins, convolve, corrcoef, correlate, cov, diff, digitize,
