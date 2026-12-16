@@ -48,6 +48,7 @@ mod linalg;
 pub mod linalg_dyn;
 mod linalg_extra;
 mod manip;
+pub mod manip_dyn;
 mod math;
 mod npy;
 mod ops;
