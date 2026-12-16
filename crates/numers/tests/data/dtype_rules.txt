@@ -1,0 +1,6177 @@
+parse		error	
+parse	 f8	error	
+parse	<	error	
+parse	<<f8	error	
+parse	<?	bool	
+parse	<?1	error	
+parse	<?16	error	
+parse	<?2	error	
+parse	<?3	error	
+parse	<?4	error	
+parse	<?8	error	
+parse	<B	uint8	
+parse	<B1	error	
+parse	<B16	error	
+parse	<B2	error	
+parse	<B3	error	
+parse	<B4	error	
+parse	<B8	error	
+parse	<D	complex128	
+parse	<D1	error	
+parse	<D16	error	
+parse	<D2	error	
+parse	<D3	error	
+parse	<D4	error	
+parse	<D8	error	
+parse	<F	complex64	
+parse	<F1	error	
+parse	<F16	error	
+parse	<F2	error	
+parse	<F3	error	
+parse	<F4	error	
+parse	<F8	error	
+parse	<G	error	
+parse	<G1	error	
+parse	<G16	error	
+parse	<G2	error	
+parse	<G3	error	
+parse	<G4	error	
+parse	<G8	error	
+parse	<H	uint16	
+parse	<H1	error	
+parse	<H16	error	
+parse	<H2	error	
+parse	<H3	error	
+parse	<H4	error	
+parse	<H8	error	
+parse	<I	uint32	
+parse	<I1	error	
+parse	<I16	error	
+parse	<I2	error	
+parse	<I3	error	
+parse	<I4	error	
+parse	<I8	error	
+parse	<L	uint64	clong
+parse	<L1	error	
+parse	<L16	error	
+parse	<L2	error	
+parse	<L3	error	
+parse	<L4	error	
+parse	<L8	error	
+parse	<M	error	
+parse	<M1	error	
+parse	<M16	error	
+parse	<M2	error	
+parse	<M3	error	
+parse	<M4	error	
+parse	<M8	error	
+parse	<N	uint64	
+parse	<N1	error	
+parse	<N16	error	
+parse	<N2	error	
+parse	<N3	error	
+parse	<N4	error	
+parse	<N8	error	
+parse	<O	error	
+parse	<O1	error	
+parse	<O16	error	
+parse	<O2	error	
+parse	<O3	error	
+parse	<O4	error	
+parse	<O8	error	
+parse	<P	uint64	
+parse	<P1	error	
+parse	<P16	error	
+parse	<P2	error	
+parse	<P3	error	
+parse	<P4	error	
+parse	<P8	error	
+parse	<Q	uint64	
+parse	<Q1	error	
+parse	<Q16	error	
+parse	<Q2	error	
+parse	<Q3	error	
+parse	<Q4	error	
+parse	<Q8	error	
+parse	<S	error	
+parse	<S1	error	
+parse	<S16	error	
+parse	<S2	error	
+parse	<S3	error	
+parse	<S4	error	
+parse	<S8	error	
+parse	<U	error	
+parse	<U1	error	
+parse	<U16	error	
+parse	<U2	error	
+parse	<U3	error	
+parse	<U4	error	
+parse	<U8	error	
+parse	<V	error	
+parse	<V1	error	
+parse	<V16	error	
+parse	<V2	error	
+parse	<V3	error	
+parse	<V4	error	
+parse	<V8	error	
+parse	<b	int8	
+parse	<b1	bool	
+parse	<b16	error	
+parse	<b2	error	
+parse	<b3	error	
+parse	<b4	error	
+parse	<b8	error	
+parse	<bool	error	
+parse	<bool_	error	
+parse	<byte	error	
+parse	<bytes	error	
+parse	<bytes_	error	
+parse	<c1	error	
+parse	<c16	complex128	
+parse	<c2	error	
+parse	<c3	error	
+parse	<c4	error	
+parse	<c8	complex64	
+parse	<cdouble	error	
+parse	<clongdouble	error	
+parse	<complex	error	
+parse	<complex128	error	
+parse	<complex256	error	
+parse	<complex64	error	
+parse	<csingle	error	
+parse	<d	float64	
+parse	<d1	error	
+parse	<d16	error	
+parse	<d2	error	
+parse	<d3	error	
+parse	<d4	error	
+parse	<d8	error	
+parse	<datetime64	error	
+parse	<double	error	
+parse	<e	error	
+parse	<e1	error	
+parse	<e16	error	
+parse	<e2	error	
+parse	<e3	error	
+parse	<e4	error	
+parse	<e8	error	
+parse	<f	float32	
+parse	<f1	error	
+parse	<f16	error	
+parse	<f2	error	
+parse	<f3	error	
+parse	<f4	float32	
+parse	<f8	float64	
+parse	<float	error	
+parse	<float128	error	
+parse	<float16	error	
+parse	<float32	error	
+parse	<float64	error	
+parse	<g	error	
+parse	<g1	error	
+parse	<g16	error	
+parse	<g2	error	
+parse	<g3	error	
+parse	<g4	error	
+parse	<g8	error	
+parse	<h	int16	
+parse	<h1	error	
+parse	<h16	error	
+parse	<h2	error	
+parse	<h3	error	
+parse	<h4	error	
+parse	<h8	error	
+parse	<half	error	
+parse	<i	int32	
+parse	<i1	int8	
+parse	<i16	error	
+parse	<i2	int16	
+parse	<i3	error	
+parse	<i4	int32	
+parse	<i8	int64	
+parse	<int	error	
+parse	<int16	error	
+parse	<int32	error	
+parse	<int64	error	
+parse	<int8	error	
+parse	<int_	error	
+parse	<intc	error	
+parse	<intp	error	
+parse	<l	int64	clong
+parse	<l1	error	
+parse	<l16	error	
+parse	<l2	error	
+parse	<l3	error	
+parse	<l4	error	
+parse	<l8	error	
+parse	<long	error	clong
+parse	<longdouble	error	
+parse	<longlong	error	
+parse	<m	error	
+parse	<m1	error	
+parse	<m16	error	
+parse	<m2	error	
+parse	<m3	error	
+parse	<m4	error	
+parse	<m8	error	
+parse	<n	int64	
+parse	<n1	error	
+parse	<n16	error	
+parse	<n2	error	
+parse	<n3	error	
+parse	<n4	error	
+parse	<n8	error	
+parse	<object	error	
+parse	<object_	error	
+parse	<p	int64	
+parse	<p1	error	
+parse	<p16	error	
+parse	<p2	error	
+parse	<p3	error	
+parse	<p4	error	
+parse	<p8	error	
+parse	<q	int64	
+parse	<q1	error	
+parse	<q16	error	
+parse	<q2	error	
+parse	<q3	error	
+parse	<q4	error	
+parse	<q8	error	
+parse	<short	error	
+parse	<single	error	
+parse	<str	error	
+parse	<str_	error	
+parse	<timedelta64	error	
+parse	<u1	uint8	
+parse	<u16	error	
+parse	<u2	uint16	
+parse	<u3	error	
+parse	<u4	uint32	
+parse	<u8	uint64	
+parse	<ubyte	error	
+parse	<uint	error	
+parse	<uint16	error	
+parse	<uint32	error	
+parse	<uint64	error	
+parse	<uint8	error	
+parse	<uintc	error	
+parse	<uintp	error	
+parse	<ulong	error	clong
+parse	<ulonglong	error	
+parse	<unicode	error	
+parse	<ushort	error	
+parse	<void	error	
+parse	=?	bool	
+parse	=?1	error	
+parse	=?16	error	
+parse	=?2	error	
+parse	=?3	error	
+parse	=?4	error	
+parse	=?8	error	
+parse	=B	uint8	
+parse	=B1	error	
+parse	=B16	error	
+parse	=B2	error	
+parse	=B3	error	
+parse	=B4	error	
+parse	=B8	error	
+parse	=D	complex128	
+parse	=D1	error	
+parse	=D16	error	
+parse	=D2	error	
+parse	=D3	error	
+parse	=D4	error	
+parse	=D8	error	
+parse	=F	complex64	
+parse	=F1	error	
+parse	=F16	error	
+parse	=F2	error	
+parse	=F3	error	
+parse	=F4	error	
+parse	=F8	error	
+parse	=G	error	
+parse	=G1	error	
+parse	=G16	error	
+parse	=G2	error	
+parse	=G3	error	
+parse	=G4	error	
+parse	=G8	error	
+parse	=H	uint16	
+parse	=H1	error	
+parse	=H16	error	
+parse	=H2	error	
+parse	=H3	error	
+parse	=H4	error	
+parse	=H8	error	
+parse	=I	uint32	
+parse	=I1	error	
+parse	=I16	error	
+parse	=I2	error	
+parse	=I3	error	
+parse	=I4	error	
+parse	=I8	error	
+parse	=L	uint64	clong
+parse	=L1	error	
+parse	=L16	error	
+parse	=L2	error	
+parse	=L3	error	
+parse	=L4	error	
+parse	=L8	error	
+parse	=M	error	
+parse	=M1	error	
+parse	=M16	error	
+parse	=M2	error	
+parse	=M3	error	
+parse	=M4	error	
+parse	=M8	error	
+parse	=N	uint64	
+parse	=N1	error	
+parse	=N16	error	
+parse	=N2	error	
+parse	=N3	error	
+parse	=N4	error	
+parse	=N8	error	
+parse	=O	error	
+parse	=O1	error	
+parse	=O16	error	
+parse	=O2	error	
+parse	=O3	error	
+parse	=O4	error	
+parse	=O8	error	
+parse	=P	uint64	
+parse	=P1	error	
+parse	=P16	error	
+parse	=P2	error	
+parse	=P3	error	
+parse	=P4	error	
+parse	=P8	error	
+parse	=Q	uint64	
+parse	=Q1	error	
+parse	=Q16	error	
+parse	=Q2	error	
+parse	=Q3	error	
+parse	=Q4	error	
+parse	=Q8	error	
+parse	=S	error	
+parse	=S1	error	
+parse	=S16	error	
+parse	=S2	error	
+parse	=S3	error	
+parse	=S4	error	
+parse	=S8	error	
+parse	=U	error	
+parse	=U1	error	
+parse	=U16	error	
+parse	=U2	error	
+parse	=U3	error	
+parse	=U4	error	
+parse	=U8	error	
+parse	=V	error	
+parse	=V1	error	
+parse	=V16	error	
+parse	=V2	error	
+parse	=V3	error	
+parse	=V4	error	
+parse	=V8	error	
+parse	=b	int8	
+parse	=b1	bool	
+parse	=b16	error	
+parse	=b2	error	
+parse	=b3	error	
+parse	=b4	error	
+parse	=b8	error	
+parse	=bool	error	
+parse	=bool_	error	
+parse	=byte	error	
+parse	=bytes	error	
+parse	=bytes_	error	
+parse	=c1	error	
+parse	=c16	complex128	
+parse	=c2	error	
+parse	=c3	error	
+parse	=c4	error	
+parse	=c8	complex64	
+parse	=cdouble	error	
+parse	=clongdouble	error	
+parse	=complex	error	
+parse	=complex128	error	
+parse	=complex256	error	
+parse	=complex64	error	
+parse	=csingle	error	
+parse	=d	float64	
+parse	=d1	error	
+parse	=d16	error	
+parse	=d2	error	
+parse	=d3	error	
+parse	=d4	error	
+parse	=d8	error	
+parse	=datetime64	error	
+parse	=double	error	
+parse	=e	error	
+parse	=e1	error	
+parse	=e16	error	
+parse	=e2	error	
+parse	=e3	error	
+parse	=e4	error	
+parse	=e8	error	
+parse	=f	float32	
+parse	=f1	error	
+parse	=f16	error	
+parse	=f2	error	
+parse	=f3	error	
+parse	=f4	float32	
+parse	=f8	float64	
+parse	=float	error	
+parse	=float128	error	
+parse	=float16	error	
+parse	=float32	error	
+parse	=float64	error	
+parse	=g	error	
+parse	=g1	error	
+parse	=g16	error	
+parse	=g2	error	
+parse	=g3	error	
+parse	=g4	error	
+parse	=g8	error	
+parse	=h	int16	
+parse	=h1	error	
+parse	=h16	error	
+parse	=h2	error	
+parse	=h3	error	
+parse	=h4	error	
+parse	=h8	error	
+parse	=half	error	
+parse	=i	int32	
+parse	=i1	int8	
+parse	=i16	error	
+parse	=i2	int16	
+parse	=i3	error	
+parse	=i4	int32	
+parse	=i8	int64	
+parse	=int	error	
+parse	=int16	error	
+parse	=int32	error	
+parse	=int64	error	
+parse	=int8	error	
+parse	=int_	error	
+parse	=intc	error	
+parse	=intp	error	
+parse	=l	int64	clong
+parse	=l1	error	
+parse	=l16	error	
+parse	=l2	error	
+parse	=l3	error	
+parse	=l4	error	
+parse	=l8	error	
+parse	=long	error	clong
+parse	=longdouble	error	
+parse	=longlong	error	
+parse	=m	error	
+parse	=m1	error	
+parse	=m16	error	
+parse	=m2	error	
+parse	=m3	error	
+parse	=m4	error	
+parse	=m8	error	
+parse	=n	int64	
+parse	=n1	error	
+parse	=n16	error	
+parse	=n2	error	
+parse	=n3	error	
+parse	=n4	error	
+parse	=n8	error	
+parse	=object	error	
+parse	=object_	error	
+parse	=p	int64	
+parse	=p1	error	
+parse	=p16	error	
+parse	=p2	error	
+parse	=p3	error	
+parse	=p4	error	
+parse	=p8	error	
+parse	=q	int64	
+parse	=q1	error	
+parse	=q16	error	
+parse	=q2	error	
+parse	=q3	error	
+parse	=q4	error	
+parse	=q8	error	
+parse	=short	error	
+parse	=single	error	
+parse	=str	error	
+parse	=str_	error	
+parse	=timedelta64	error	
+parse	=u1	uint8	
+parse	=u16	error	
+parse	=u2	uint16	
+parse	=u3	error	
+parse	=u4	uint32	
+parse	=u8	uint64	
+parse	=ubyte	error	
+parse	=uint	error	
+parse	=uint16	error	
+parse	=uint32	error	
+parse	=uint64	error	
+parse	=uint8	error	
+parse	=uintc	error	
+parse	=uintp	error	
+parse	=ulong	error	clong
+parse	=ulonglong	error	
+parse	=unicode	error	
+parse	=ushort	error	
+parse	=void	error	
+parse	>?	bool	
+parse	>?1	error	
+parse	>?16	error	
+parse	>?2	error	
+parse	>?3	error	
+parse	>?4	error	
+parse	>?8	error	
+parse	>B	uint8	
+parse	>B1	error	
+parse	>B16	error	
+parse	>B2	error	
+parse	>B3	error	
+parse	>B4	error	
+parse	>B8	error	
+parse	>D	error	
+parse	>D1	error	
+parse	>D16	error	
+parse	>D2	error	
+parse	>D3	error	
+parse	>D4	error	
+parse	>D8	error	
+parse	>F	error	
+parse	>F1	error	
+parse	>F16	error	
+parse	>F2	error	
+parse	>F3	error	
+parse	>F4	error	
+parse	>F8	error	
+parse	>G	error	
+parse	>G1	error	
+parse	>G16	error	
+parse	>G2	error	
+parse	>G3	error	
+parse	>G4	error	
+parse	>G8	error	
+parse	>H	error	
+parse	>H1	error	
+parse	>H16	error	
+parse	>H2	error	
+parse	>H3	error	
+parse	>H4	error	
+parse	>H8	error	
+parse	>I	error	
+parse	>I1	error	
+parse	>I16	error	
+parse	>I2	error	
+parse	>I3	error	
+parse	>I4	error	
+parse	>I8	error	
+parse	>L	error	clong
+parse	>L1	error	
+parse	>L16	error	
+parse	>L2	error	
+parse	>L3	error	
+parse	>L4	error	
+parse	>L8	error	
+parse	>M	error	
+parse	>M1	error	
+parse	>M16	error	
+parse	>M2	error	
+parse	>M3	error	
+parse	>M4	error	
+parse	>M8	error	
+parse	>N	error	
+parse	>N1	error	
+parse	>N16	error	
+parse	>N2	error	
+parse	>N3	error	
+parse	>N4	error	
+parse	>N8	error	
+parse	>O	error	
+parse	>O1	error	
+parse	>O16	error	
+parse	>O2	error	
+parse	>O3	error	
+parse	>O4	error	
+parse	>O8	error	
+parse	>P	error	
+parse	>P1	error	
+parse	>P16	error	
+parse	>P2	error	
+parse	>P3	error	
+parse	>P4	error	
+parse	>P8	error	
+parse	>Q	error	
+parse	>Q1	error	
+parse	>Q16	error	
+parse	>Q2	error	
+parse	>Q3	error	
+parse	>Q4	error	
+parse	>Q8	error	
+parse	>S	error	
+parse	>S1	error	
+parse	>S16	error	
+parse	>S2	error	
+parse	>S3	error	
+parse	>S4	error	
+parse	>S8	error	
+parse	>U	error	
+parse	>U1	error	
+parse	>U16	error	
+parse	>U2	error	
+parse	>U3	error	
+parse	>U4	error	
+parse	>U8	error	
+parse	>V	error	
+parse	>V1	error	
+parse	>V16	error	
+parse	>V2	error	
+parse	>V3	error	
+parse	>V4	error	
+parse	>V8	error	
+parse	>b	int8	
+parse	>b1	bool	
+parse	>b16	error	
+parse	>b2	error	
+parse	>b3	error	
+parse	>b4	error	
+parse	>b8	error	
+parse	>bool	error	
+parse	>bool_	error	
+parse	>byte	error	
+parse	>bytes	error	
+parse	>bytes_	error	
+parse	>c1	error	
+parse	>c16	error	
+parse	>c2	error	
+parse	>c3	error	
+parse	>c4	error	
+parse	>c8	error	
+parse	>cdouble	error	
+parse	>clongdouble	error	
+parse	>complex	error	
+parse	>complex128	error	
+parse	>complex256	error	
+parse	>complex64	error	
+parse	>csingle	error	
+parse	>d	error	
+parse	>d1	error	
+parse	>d16	error	
+parse	>d2	error	
+parse	>d3	error	
+parse	>d4	error	
+parse	>d8	error	
+parse	>datetime64	error	
+parse	>double	error	
+parse	>e	error	
+parse	>e1	error	
+parse	>e16	error	
+parse	>e2	error	
+parse	>e3	error	
+parse	>e4	error	
+parse	>e8	error	
+parse	>f	error	
+parse	>f1	error	
+parse	>f16	error	
+parse	>f2	error	
+parse	>f3	error	
+parse	>f4	error	
+parse	>f8	error	
+parse	>float	error	
+parse	>float128	error	
+parse	>float16	error	
+parse	>float32	error	
+parse	>float64	error	
+parse	>g	error	
+parse	>g1	error	
+parse	>g16	error	
+parse	>g2	error	
+parse	>g3	error	
+parse	>g4	error	
+parse	>g8	error	
+parse	>h	error	
+parse	>h1	error	
+parse	>h16	error	
+parse	>h2	error	
+parse	>h3	error	
+parse	>h4	error	
+parse	>h8	error	
+parse	>half	error	
+parse	>i	error	
+parse	>i1	int8	
+parse	>i16	error	
+parse	>i2	error	
+parse	>i3	error	
+parse	>i4	error	
+parse	>i8	error	
+parse	>int	error	
+parse	>int16	error	
+parse	>int32	error	
+parse	>int64	error	
+parse	>int8	error	
+parse	>int_	error	
+parse	>intc	error	
+parse	>intp	error	
+parse	>l	error	clong
+parse	>l1	error	
+parse	>l16	error	
+parse	>l2	error	
+parse	>l3	error	
+parse	>l4	error	
+parse	>l8	error	
+parse	>long	error	clong
+parse	>longdouble	error	
+parse	>longlong	error	
+parse	>m	error	
+parse	>m1	error	
+parse	>m16	error	
+parse	>m2	error	
+parse	>m3	error	
+parse	>m4	error	
+parse	>m8	error	
+parse	>n	error	
+parse	>n1	error	
+parse	>n16	error	
+parse	>n2	error	
+parse	>n3	error	
+parse	>n4	error	
+parse	>n8	error	
+parse	>object	error	
+parse	>object_	error	
+parse	>p	error	
+parse	>p1	error	
+parse	>p16	error	
+parse	>p2	error	
+parse	>p3	error	
+parse	>p4	error	
+parse	>p8	error	
+parse	>q	error	
+parse	>q1	error	
+parse	>q16	error	
+parse	>q2	error	
+parse	>q3	error	
+parse	>q4	error	
+parse	>q8	error	
+parse	>short	error	
+parse	>single	error	
+parse	>str	error	
+parse	>str_	error	
+parse	>timedelta64	error	
+parse	>u1	uint8	
+parse	>u16	error	
+parse	>u2	error	
+parse	>u3	error	
+parse	>u4	error	
+parse	>u8	error	
+parse	>ubyte	error	
+parse	>uint	error	
+parse	>uint16	error	
+parse	>uint32	error	
+parse	>uint64	error	
+parse	>uint8	error	
+parse	>uintc	error	
+parse	>uintp	error	
+parse	>ulong	error	clong
+parse	>ulonglong	error	
+parse	>unicode	error	
+parse	>ushort	error	
+parse	>void	error	
+parse	?	bool	
+parse	?1	error	
+parse	?16	error	
+parse	?2	error	
+parse	?3	error	
+parse	?4	error	
+parse	?8	error	
+parse	B	uint8	
+parse	B1	error	
+parse	B16	error	
+parse	B2	error	
+parse	B3	error	
+parse	B4	error	
+parse	B8	error	
+parse	D	complex128	
+parse	D1	error	
+parse	D16	error	
+parse	D2	error	
+parse	D3	error	
+parse	D4	error	
+parse	D8	error	
+parse	F	complex64	
+parse	F1	error	
+parse	F16	error	
+parse	F2	error	
+parse	F3	error	
+parse	F4	error	
+parse	F8	error	
+parse	G	error	
+parse	G1	error	
+parse	G16	error	
+parse	G2	error	
+parse	G3	error	
+parse	G4	error	
+parse	G8	error	
+parse	H	uint16	
+parse	H1	error	
+parse	H16	error	
+parse	H2	error	
+parse	H3	error	
+parse	H4	error	
+parse	H8	error	
+parse	I	uint32	
+parse	I1	error	
+parse	I16	error	
+parse	I2	error	
+parse	I3	error	
+parse	I4	error	
+parse	I8	error	
+parse	Int64	error	
+parse	L	uint64	clong
+parse	L1	error	
+parse	L16	error	
+parse	L2	error	
+parse	L3	error	
+parse	L4	error	
+parse	L8	error	
+parse	M	error	
+parse	M1	error	
+parse	M16	error	
+parse	M2	error	
+parse	M3	error	
+parse	M4	error	
+parse	M8	error	
+parse	N	uint64	
+parse	N1	error	
+parse	N16	error	
+parse	N2	error	
+parse	N3	error	
+parse	N4	error	
+parse	N8	error	
+parse	O	error	
+parse	O1	error	
+parse	O16	error	
+parse	O2	error	
+parse	O3	error	
+parse	O4	error	
+parse	O8	error	
+parse	P	uint64	
+parse	P1	error	
+parse	P16	error	
+parse	P2	error	
+parse	P3	error	
+parse	P4	error	
+parse	P8	error	
+parse	Q	uint64	
+parse	Q1	error	
+parse	Q16	error	
+parse	Q2	error	
+parse	Q3	error	
+parse	Q4	error	
+parse	Q8	error	
+parse	S	error	
+parse	S1	error	
+parse	S16	error	
+parse	S2	error	
+parse	S3	error	
+parse	S4	error	
+parse	S8	error	
+parse	U	error	
+parse	U1	error	
+parse	U16	error	
+parse	U2	error	
+parse	U3	error	
+parse	U4	error	
+parse	U8	error	
+parse	V	error	
+parse	V1	error	
+parse	V16	error	
+parse	V2	error	
+parse	V3	error	
+parse	V4	error	
+parse	V8	error	
+parse	a	error	
+parse	b	int8	
+parse	b+1	bool	
+parse	b1	bool	
+parse	b16	error	
+parse	b2	error	
+parse	b3	error	
+parse	b4	error	
+parse	b8	error	
+parse	bool	bool	
+parse	bool_	bool	
+parse	byte	int8	
+parse	bytes	error	
+parse	bytes_	error	
+parse	c016	complex128	
+parse	c1	error	
+parse	c16	complex128	
+parse	c2	error	
+parse	c3	error	
+parse	c4	error	
+parse	c8	complex64	
+parse	cdouble	complex128	
+parse	clongdouble	error	
+parse	complex	complex128	
+parse	complex128	complex128	
+parse	complex256	error	
+parse	complex64	complex64	
+parse	csingle	complex64	
+parse	d	float64	
+parse	d1	error	
+parse	d16	error	
+parse	d2	error	
+parse	d3	error	
+parse	d4	error	
+parse	d8	error	
+parse	datetime64	error	
+parse	double	float64	
+parse	e	error	
+parse	e1	error	
+parse	e16	error	
+parse	e2	error	
+parse	e3	error	
+parse	e4	error	
+parse	e8	error	
+parse	f	float32	
+parse	f-8	error	
+parse	f08	float64	
+parse	f1	error	
+parse	f16	error	
+parse	f2	error	
+parse	f3	error	
+parse	f4	float32	
+parse	f8	float64	
+parse	f8 	error	
+parse	float	float64	
+parse	float 64	error	
+parse	float128	error	
+parse	float16	error	
+parse	float32	float32	
+parse	float64	float64	
+parse	g	error	
+parse	g1	error	
+parse	g16	error	
+parse	g2	error	
+parse	g3	error	
+parse	g4	error	
+parse	g8	error	
+parse	h	int16	
+parse	h1	error	
+parse	h16	error	
+parse	h2	error	
+parse	h3	error	
+parse	h4	error	
+parse	h8	error	
+parse	half	error	
+parse	i	int32	
+parse	i 08 	error	
+parse	i 8	int64	
+parse	i+ 8	error	
+parse	i+08	int64	
+parse	i+8	int64	
+parse	i-8	error	
+parse	i1	int8	
+parse	i16	error	
+parse	i2	int16	
+parse	i3	error	
+parse	i4	int32	
+parse	i8	int64	
+parse	i8i8	error	
+parse	i_8	error	
+parse	int	int64	
+parse	int16	int16	
+parse	int32	int32	
+parse	int64	int64	
+parse	int8	int8	
+parse	int_	int64	
+parse	intc	int32	
+parse	intp	int64	
+parse	l	int64	clong
+parse	l1	error	
+parse	l16	error	
+parse	l2	error	
+parse	l3	error	
+parse	l4	error	
+parse	l8	error	
+parse	long	int64	clong
+parse	longdouble	error	
+parse	longlong	int64	
+parse	m	error	
+parse	m1	error	
+parse	m16	error	
+parse	m2	error	
+parse	m3	error	
+parse	m4	error	
+parse	m8	error	
+parse	n	int64	
+parse	n1	error	
+parse	n16	error	
+parse	n2	error	
+parse	n3	error	
+parse	n4	error	
+parse	n8	error	
+parse	object	error	
+parse	object_	error	
+parse	p	int64	
+parse	p1	error	
+parse	p16	error	
+parse	p2	error	
+parse	p3	error	
+parse	p4	error	
+parse	p8	error	
+parse	q	int64	
+parse	q1	error	
+parse	q16	error	
+parse	q2	error	
+parse	q3	error	
+parse	q4	error	
+parse	q8	error	
+parse	short	int16	
+parse	single	float32	
+parse	str	error	
+parse	str_	error	
+parse	timedelta64	error	
+parse	u1	uint8	
+parse	u16	error	
+parse	u2	uint16	
+parse	u3	error	
+parse	u4	uint32	
+parse	u8	uint64	
+parse	ubyte	uint8	
+parse	uint	uint64	
+parse	uint16	uint16	
+parse	uint32	uint32	
+parse	uint64	uint64	
+parse	uint8	uint8	
+parse	uintc	uint32	
+parse	uintp	uint64	
+parse	ulong	uint64	clong
+parse	ulonglong	uint64	
+parse	unicode	error	
+parse	ushort	uint16	
+parse	void	error	
+parse	|?	bool	
+parse	|?1	error	
+parse	|?16	error	
+parse	|?2	error	
+parse	|?3	error	
+parse	|?4	error	
+parse	|?8	error	
+parse	|B	uint8	
+parse	|B1	error	
+parse	|B16	error	
+parse	|B2	error	
+parse	|B3	error	
+parse	|B4	error	
+parse	|B8	error	
+parse	|D	complex128	
+parse	|D1	error	
+parse	|D16	error	
+parse	|D2	error	
+parse	|D3	error	
+parse	|D4	error	
+parse	|D8	error	
+parse	|F	complex64	
+parse	|F1	error	
+parse	|F16	error	
+parse	|F2	error	
+parse	|F3	error	
+parse	|F4	error	
+parse	|F8	error	
+parse	|G	error	
+parse	|G1	error	
+parse	|G16	error	
+parse	|G2	error	
+parse	|G3	error	
+parse	|G4	error	
+parse	|G8	error	
+parse	|H	uint16	
+parse	|H1	error	
+parse	|H16	error	
+parse	|H2	error	
+parse	|H3	error	
+parse	|H4	error	
+parse	|H8	error	
+parse	|I	uint32	
+parse	|I1	error	
+parse	|I16	error	
+parse	|I2	error	
+parse	|I3	error	
+parse	|I4	error	
+parse	|I8	error	
+parse	|L	uint64	clong
+parse	|L1	error	
+parse	|L16	error	
+parse	|L2	error	
+parse	|L3	error	
+parse	|L4	error	
+parse	|L8	error	
+parse	|M	error	
+parse	|M1	error	
+parse	|M16	error	
+parse	|M2	error	
+parse	|M3	error	
+parse	|M4	error	
+parse	|M8	error	
+parse	|N	uint64	
+parse	|N1	error	
+parse	|N16	error	
+parse	|N2	error	
+parse	|N3	error	
+parse	|N4	error	
+parse	|N8	error	
+parse	|O	error	
+parse	|O1	error	
+parse	|O16	error	
+parse	|O2	error	
+parse	|O3	error	
+parse	|O4	error	
+parse	|O8	error	
+parse	|P	uint64	
+parse	|P1	error	
+parse	|P16	error	
+parse	|P2	error	
+parse	|P3	error	
+parse	|P4	error	
+parse	|P8	error	
+parse	|Q	uint64	
+parse	|Q1	error	
+parse	|Q16	error	
+parse	|Q2	error	
+parse	|Q3	error	
+parse	|Q4	error	
+parse	|Q8	error	
+parse	|S	error	
+parse	|S1	error	
+parse	|S16	error	
+parse	|S2	error	
+parse	|S3	error	
+parse	|S4	error	
+parse	|S8	error	
+parse	|U	error	
+parse	|U1	error	
+parse	|U16	error	
+parse	|U2	error	
+parse	|U3	error	
+parse	|U4	error	
+parse	|U8	error	
+parse	|V	error	
+parse	|V1	error	
+parse	|V16	error	
+parse	|V2	error	
+parse	|V3	error	
+parse	|V4	error	
+parse	|V8	error	
+parse	|b	int8	
+parse	|b1	bool	
+parse	|b16	error	
+parse	|b2	error	
+parse	|b3	error	
+parse	|b4	error	
+parse	|b8	error	
+parse	|bool	error	
+parse	|bool_	error	
+parse	|byte	error	
+parse	|bytes	error	
+parse	|bytes_	error	
+parse	|c1	error	
+parse	|c16	complex128	
+parse	|c2	error	
+parse	|c3	error	
+parse	|c4	error	
+parse	|c8	complex64	
+parse	|cdouble	error	
+parse	|clongdouble	error	
+parse	|complex	error	
+parse	|complex128	error	
+parse	|complex256	error	
+parse	|complex64	error	
+parse	|csingle	error	
+parse	|d	float64	
+parse	|d1	error	
+parse	|d16	error	
+parse	|d2	error	
+parse	|d3	error	
+parse	|d4	error	
+parse	|d8	error	
+parse	|datetime64	error	
+parse	|double	error	
+parse	|e	error	
+parse	|e1	error	
+parse	|e16	error	
+parse	|e2	error	
+parse	|e3	error	
+parse	|e4	error	
+parse	|e8	error	
+parse	|f	float32	
+parse	|f1	error	
+parse	|f16	error	
+parse	|f2	error	
+parse	|f3	error	
+parse	|f4	float32	
+parse	|f8	float64	
+parse	|float	error	
+parse	|float128	error	
+parse	|float16	error	
+parse	|float32	error	
+parse	|float64	error	
+parse	|g	error	
+parse	|g1	error	
+parse	|g16	error	
+parse	|g2	error	
+parse	|g3	error	
+parse	|g4	error	
+parse	|g8	error	
+parse	|h	int16	
+parse	|h1	error	
+parse	|h16	error	
+parse	|h2	error	
+parse	|h3	error	
+parse	|h4	error	
+parse	|h8	error	
+parse	|half	error	
+parse	|i	int32	
+parse	|i1	int8	
+parse	|i16	error	
+parse	|i2	int16	
+parse	|i3	error	
+parse	|i4	int32	
+parse	|i8	int64	
+parse	|int	error	
+parse	|int16	error	
+parse	|int32	error	
+parse	|int64	error	
+parse	|int8	error	
+parse	|int_	error	
+parse	|intc	error	
+parse	|intp	error	
+parse	|l	int64	clong
+parse	|l1	error	
+parse	|l16	error	
+parse	|l2	error	
+parse	|l3	error	
+parse	|l4	error	
+parse	|l8	error	
+parse	|long	error	clong
+parse	|longdouble	error	
+parse	|longlong	error	
+parse	|m	error	
+parse	|m1	error	
+parse	|m16	error	
+parse	|m2	error	
+parse	|m3	error	
+parse	|m4	error	
+parse	|m8	error	
+parse	|n	int64	
+parse	|n1	error	
+parse	|n16	error	
+parse	|n2	error	
+parse	|n3	error	
+parse	|n4	error	
+parse	|n8	error	
+parse	|object	error	
+parse	|object_	error	
+parse	|p	int64	
+parse	|p1	error	
+parse	|p16	error	
+parse	|p2	error	
+parse	|p3	error	
+parse	|p4	error	
+parse	|p8	error	
+parse	|q	int64	
+parse	|q1	error	
+parse	|q16	error	
+parse	|q2	error	
+parse	|q3	error	
+parse	|q4	error	
+parse	|q8	error	
+parse	|short	error	
+parse	|single	error	
+parse	|str	error	
+parse	|str_	error	
+parse	|timedelta64	error	
+parse	|u1	uint8	
+parse	|u16	error	
+parse	|u2	uint16	
+parse	|u3	error	
+parse	|u4	uint32	
+parse	|u8	uint64	
+parse	|ubyte	error	
+parse	|uint	error	
+parse	|uint16	error	
+parse	|uint32	error	
+parse	|uint64	error	
+parse	|uint8	error	
+parse	|uintc	error	
+parse	|uintp	error	
+parse	|ulong	error	clong
+parse	|ulonglong	error	
+parse	|unicode	error	
+parse	|ushort	error	
+parse	|void	error	
+promote	bool	bool	bool
+promote	bool	int8	int8
+promote	bool	uint8	uint8
+promote	bool	int16	int16
+promote	bool	uint16	uint16
+promote	bool	int32	int32
+promote	bool	uint32	uint32
+promote	bool	int64	int64
+promote	bool	uint64	uint64
+promote	bool	float32	float32
+promote	bool	float64	float64
+promote	bool	complex64	complex64
+promote	bool	complex128	complex128
+promote	int8	bool	int8
+promote	int8	int8	int8
+promote	int8	uint8	int16
+promote	int8	int16	int16
+promote	int8	uint16	int32
+promote	int8	int32	int32
+promote	int8	uint32	int64
+promote	int8	int64	int64
+promote	int8	uint64	float64
+promote	int8	float32	float32
+promote	int8	float64	float64
+promote	int8	complex64	complex64
+promote	int8	complex128	complex128
+promote	uint8	bool	uint8
+promote	uint8	int8	int16
+promote	uint8	uint8	uint8
+promote	uint8	int16	int16
+promote	uint8	uint16	uint16
+promote	uint8	int32	int32
+promote	uint8	uint32	uint32
+promote	uint8	int64	int64
+promote	uint8	uint64	uint64
+promote	uint8	float32	float32
+promote	uint8	float64	float64
+promote	uint8	complex64	complex64
+promote	uint8	complex128	complex128
+promote	int16	bool	int16
+promote	int16	int8	int16
+promote	int16	uint8	int16
+promote	int16	int16	int16
+promote	int16	uint16	int32
+promote	int16	int32	int32
+promote	int16	uint32	int64
+promote	int16	int64	int64
+promote	int16	uint64	float64
+promote	int16	float32	float32
+promote	int16	float64	float64
+promote	int16	complex64	complex64
+promote	int16	complex128	complex128
+promote	uint16	bool	uint16
+promote	uint16	int8	int32
+promote	uint16	uint8	uint16
+promote	uint16	int16	int32
+promote	uint16	uint16	uint16
+promote	uint16	int32	int32
+promote	uint16	uint32	uint32
+promote	uint16	int64	int64
+promote	uint16	uint64	uint64
+promote	uint16	float32	float32
+promote	uint16	float64	float64
+promote	uint16	complex64	complex64
+promote	uint16	complex128	complex128
+promote	int32	bool	int32
+promote	int32	int8	int32
+promote	int32	uint8	int32
+promote	int32	int16	int32
+promote	int32	uint16	int32
+promote	int32	int32	int32
+promote	int32	uint32	int64
+promote	int32	int64	int64
+promote	int32	uint64	float64
+promote	int32	float32	float64
+promote	int32	float64	float64
+promote	int32	complex64	complex128
+promote	int32	complex128	complex128
+promote	uint32	bool	uint32
+promote	uint32	int8	int64
+promote	uint32	uint8	uint32
+promote	uint32	int16	int64
+promote	uint32	uint16	uint32
+promote	uint32	int32	int64
+promote	uint32	uint32	uint32
+promote	uint32	int64	int64
+promote	uint32	uint64	uint64
+promote	uint32	float32	float64
+promote	uint32	float64	float64
+promote	uint32	complex64	complex128
+promote	uint32	complex128	complex128
+promote	int64	bool	int64
+promote	int64	int8	int64
+promote	int64	uint8	int64
+promote	int64	int16	int64
+promote	int64	uint16	int64
+promote	int64	int32	int64
+promote	int64	uint32	int64
+promote	int64	int64	int64
+promote	int64	uint64	float64
+promote	int64	float32	float64
+promote	int64	float64	float64
+promote	int64	complex64	complex128
+promote	int64	complex128	complex128
+promote	uint64	bool	uint64
+promote	uint64	int8	float64
+promote	uint64	uint8	uint64
+promote	uint64	int16	float64
+promote	uint64	uint16	uint64
+promote	uint64	int32	float64
+promote	uint64	uint32	uint64
+promote	uint64	int64	float64
+promote	uint64	uint64	uint64
+promote	uint64	float32	float64
+promote	uint64	float64	float64
+promote	uint64	complex64	complex128
+promote	uint64	complex128	complex128
+promote	float32	bool	float32
+promote	float32	int8	float32
+promote	float32	uint8	float32
+promote	float32	int16	float32
+promote	float32	uint16	float32
+promote	float32	int32	float64
+promote	float32	uint32	float64
+promote	float32	int64	float64
+promote	float32	uint64	float64
+promote	float32	float32	float32
+promote	float32	float64	float64
+promote	float32	complex64	complex64
+promote	float32	complex128	complex128
+promote	float64	bool	float64
+promote	float64	int8	float64
+promote	float64	uint8	float64
+promote	float64	int16	float64
+promote	float64	uint16	float64
+promote	float64	int32	float64
+promote	float64	uint32	float64
+promote	float64	int64	float64
+promote	float64	uint64	float64
+promote	float64	float32	float64
+promote	float64	float64	float64
+promote	float64	complex64	complex128
+promote	float64	complex128	complex128
+promote	complex64	bool	complex64
+promote	complex64	int8	complex64
+promote	complex64	uint8	complex64
+promote	complex64	int16	complex64
+promote	complex64	uint16	complex64
+promote	complex64	int32	complex128
+promote	complex64	uint32	complex128
+promote	complex64	int64	complex128
+promote	complex64	uint64	complex128
+promote	complex64	float32	complex64
+promote	complex64	float64	complex128
+promote	complex64	complex64	complex64
+promote	complex64	complex128	complex128
+promote	complex128	bool	complex128
+promote	complex128	int8	complex128
+promote	complex128	uint8	complex128
+promote	complex128	int16	complex128
+promote	complex128	uint16	complex128
+promote	complex128	int32	complex128
+promote	complex128	uint32	complex128
+promote	complex128	int64	complex128
+promote	complex128	uint64	complex128
+promote	complex128	float32	complex128
+promote	complex128	float64	complex128
+promote	complex128	complex64	complex128
+promote	complex128	complex128	complex128
+cast	bool	bool	no	true
+cast	bool	bool	equiv	true
+cast	bool	bool	safe	true
+cast	bool	bool	same_kind	true
+cast	bool	bool	unsafe	true
+cast	bool	int8	no	false
+cast	bool	int8	equiv	false
+cast	bool	int8	safe	true
+cast	bool	int8	same_kind	true
+cast	bool	int8	unsafe	true
+cast	bool	uint8	no	false
+cast	bool	uint8	equiv	false
+cast	bool	uint8	safe	true
+cast	bool	uint8	same_kind	true
+cast	bool	uint8	unsafe	true
+cast	bool	int16	no	false
+cast	bool	int16	equiv	false
+cast	bool	int16	safe	true
+cast	bool	int16	same_kind	true
+cast	bool	int16	unsafe	true
+cast	bool	uint16	no	false
+cast	bool	uint16	equiv	false
+cast	bool	uint16	safe	true
+cast	bool	uint16	same_kind	true
+cast	bool	uint16	unsafe	true
+cast	bool	int32	no	false
+cast	bool	int32	equiv	false
+cast	bool	int32	safe	true
+cast	bool	int32	same_kind	true
+cast	bool	int32	unsafe	true
+cast	bool	uint32	no	false
+cast	bool	uint32	equiv	false
+cast	bool	uint32	safe	true
+cast	bool	uint32	same_kind	true
+cast	bool	uint32	unsafe	true
+cast	bool	int64	no	false
+cast	bool	int64	equiv	false
+cast	bool	int64	safe	true
+cast	bool	int64	same_kind	true
+cast	bool	int64	unsafe	true
+cast	bool	uint64	no	false
+cast	bool	uint64	equiv	false
+cast	bool	uint64	safe	true
+cast	bool	uint64	same_kind	true
+cast	bool	uint64	unsafe	true
+cast	bool	float32	no	false
+cast	bool	float32	equiv	false
+cast	bool	float32	safe	true
+cast	bool	float32	same_kind	true
+cast	bool	float32	unsafe	true
+cast	bool	float64	no	false
+cast	bool	float64	equiv	false
+cast	bool	float64	safe	true
+cast	bool	float64	same_kind	true
+cast	bool	float64	unsafe	true
+cast	bool	complex64	no	false
+cast	bool	complex64	equiv	false
+cast	bool	complex64	safe	true
+cast	bool	complex64	same_kind	true
+cast	bool	complex64	unsafe	true
+cast	bool	complex128	no	false
+cast	bool	complex128	equiv	false
+cast	bool	complex128	safe	true
+cast	bool	complex128	same_kind	true
+cast	bool	complex128	unsafe	true
+cast	int8	bool	no	false
+cast	int8	bool	equiv	false
+cast	int8	bool	safe	false
+cast	int8	bool	same_kind	false
+cast	int8	bool	unsafe	true
+cast	int8	int8	no	true
+cast	int8	int8	equiv	true
+cast	int8	int8	safe	true
+cast	int8	int8	same_kind	true
+cast	int8	int8	unsafe	true
+cast	int8	uint8	no	false
+cast	int8	uint8	equiv	false
+cast	int8	uint8	safe	false
+cast	int8	uint8	same_kind	false
+cast	int8	uint8	unsafe	true
+cast	int8	int16	no	false
+cast	int8	int16	equiv	false
+cast	int8	int16	safe	true
+cast	int8	int16	same_kind	true
+cast	int8	int16	unsafe	true
+cast	int8	uint16	no	false
+cast	int8	uint16	equiv	false
+cast	int8	uint16	safe	false
+cast	int8	uint16	same_kind	false
+cast	int8	uint16	unsafe	true
+cast	int8	int32	no	false
+cast	int8	int32	equiv	false
+cast	int8	int32	safe	true
+cast	int8	int32	same_kind	true
+cast	int8	int32	unsafe	true
+cast	int8	uint32	no	false
+cast	int8	uint32	equiv	false
+cast	int8	uint32	safe	false
+cast	int8	uint32	same_kind	false
+cast	int8	uint32	unsafe	true
+cast	int8	int64	no	false
+cast	int8	int64	equiv	false
+cast	int8	int64	safe	true
+cast	int8	int64	same_kind	true
+cast	int8	int64	unsafe	true
+cast	int8	uint64	no	false
+cast	int8	uint64	equiv	false
+cast	int8	uint64	safe	false
+cast	int8	uint64	same_kind	false
+cast	int8	uint64	unsafe	true
+cast	int8	float32	no	false
+cast	int8	float32	equiv	false
+cast	int8	float32	safe	true
+cast	int8	float32	same_kind	true
+cast	int8	float32	unsafe	true
+cast	int8	float64	no	false
+cast	int8	float64	equiv	false
+cast	int8	float64	safe	true
+cast	int8	float64	same_kind	true
+cast	int8	float64	unsafe	true
+cast	int8	complex64	no	false
+cast	int8	complex64	equiv	false
+cast	int8	complex64	safe	true
+cast	int8	complex64	same_kind	true
+cast	int8	complex64	unsafe	true
+cast	int8	complex128	no	false
+cast	int8	complex128	equiv	false
+cast	int8	complex128	safe	true
+cast	int8	complex128	same_kind	true
+cast	int8	complex128	unsafe	true
+cast	uint8	bool	no	false
+cast	uint8	bool	equiv	false
+cast	uint8	bool	safe	false
+cast	uint8	bool	same_kind	false
+cast	uint8	bool	unsafe	true
+cast	uint8	int8	no	false
+cast	uint8	int8	equiv	false
+cast	uint8	int8	safe	false
+cast	uint8	int8	same_kind	true
+cast	uint8	int8	unsafe	true
+cast	uint8	uint8	no	true
+cast	uint8	uint8	equiv	true
+cast	uint8	uint8	safe	true
+cast	uint8	uint8	same_kind	true
+cast	uint8	uint8	unsafe	true
+cast	uint8	int16	no	false
+cast	uint8	int16	equiv	false
+cast	uint8	int16	safe	true
+cast	uint8	int16	same_kind	true
+cast	uint8	int16	unsafe	true
+cast	uint8	uint16	no	false
+cast	uint8	uint16	equiv	false
+cast	uint8	uint16	safe	true
+cast	uint8	uint16	same_kind	true
+cast	uint8	uint16	unsafe	true
+cast	uint8	int32	no	false
+cast	uint8	int32	equiv	false
+cast	uint8	int32	safe	true
+cast	uint8	int32	same_kind	true
+cast	uint8	int32	unsafe	true
+cast	uint8	uint32	no	false
+cast	uint8	uint32	equiv	false
+cast	uint8	uint32	safe	true
+cast	uint8	uint32	same_kind	true
+cast	uint8	uint32	unsafe	true
+cast	uint8	int64	no	false
+cast	uint8	int64	equiv	false
+cast	uint8	int64	safe	true
+cast	uint8	int64	same_kind	true
+cast	uint8	int64	unsafe	true
+cast	uint8	uint64	no	false
+cast	uint8	uint64	equiv	false
+cast	uint8	uint64	safe	true
+cast	uint8	uint64	same_kind	true
+cast	uint8	uint64	unsafe	true
+cast	uint8	float32	no	false
+cast	uint8	float32	equiv	false
+cast	uint8	float32	safe	true
+cast	uint8	float32	same_kind	true
+cast	uint8	float32	unsafe	true
+cast	uint8	float64	no	false
+cast	uint8	float64	equiv	false
+cast	uint8	float64	safe	true
+cast	uint8	float64	same_kind	true
+cast	uint8	float64	unsafe	true
+cast	uint8	complex64	no	false
+cast	uint8	complex64	equiv	false
+cast	uint8	complex64	safe	true
+cast	uint8	complex64	same_kind	true
+cast	uint8	complex64	unsafe	true
+cast	uint8	complex128	no	false
+cast	uint8	complex128	equiv	false
+cast	uint8	complex128	safe	true
+cast	uint8	complex128	same_kind	true
+cast	uint8	complex128	unsafe	true
+cast	int16	bool	no	false
+cast	int16	bool	equiv	false
+cast	int16	bool	safe	false
+cast	int16	bool	same_kind	false
+cast	int16	bool	unsafe	true
+cast	int16	int8	no	false
+cast	int16	int8	equiv	false
+cast	int16	int8	safe	false
+cast	int16	int8	same_kind	true
+cast	int16	int8	unsafe	true
+cast	int16	uint8	no	false
+cast	int16	uint8	equiv	false
+cast	int16	uint8	safe	false
+cast	int16	uint8	same_kind	false
+cast	int16	uint8	unsafe	true
+cast	int16	int16	no	true
+cast	int16	int16	equiv	true
+cast	int16	int16	safe	true
+cast	int16	int16	same_kind	true
+cast	int16	int16	unsafe	true
+cast	int16	uint16	no	false
+cast	int16	uint16	equiv	false
+cast	int16	uint16	safe	false
+cast	int16	uint16	same_kind	false
+cast	int16	uint16	unsafe	true
+cast	int16	int32	no	false
+cast	int16	int32	equiv	false
+cast	int16	int32	safe	true
+cast	int16	int32	same_kind	true
+cast	int16	int32	unsafe	true
+cast	int16	uint32	no	false
+cast	int16	uint32	equiv	false
+cast	int16	uint32	safe	false
+cast	int16	uint32	same_kind	false
+cast	int16	uint32	unsafe	true
+cast	int16	int64	no	false
+cast	int16	int64	equiv	false
+cast	int16	int64	safe	true
+cast	int16	int64	same_kind	true
+cast	int16	int64	unsafe	true
+cast	int16	uint64	no	false
+cast	int16	uint64	equiv	false
+cast	int16	uint64	safe	false
+cast	int16	uint64	same_kind	false
+cast	int16	uint64	unsafe	true
+cast	int16	float32	no	false
+cast	int16	float32	equiv	false
+cast	int16	float32	safe	true
+cast	int16	float32	same_kind	true
+cast	int16	float32	unsafe	true
+cast	int16	float64	no	false
+cast	int16	float64	equiv	false
+cast	int16	float64	safe	true
+cast	int16	float64	same_kind	true
+cast	int16	float64	unsafe	true
+cast	int16	complex64	no	false
+cast	int16	complex64	equiv	false
+cast	int16	complex64	safe	true
+cast	int16	complex64	same_kind	true
+cast	int16	complex64	unsafe	true
+cast	int16	complex128	no	false
+cast	int16	complex128	equiv	false
+cast	int16	complex128	safe	true
+cast	int16	complex128	same_kind	true
+cast	int16	complex128	unsafe	true
+cast	uint16	bool	no	false
+cast	uint16	bool	equiv	false
+cast	uint16	bool	safe	false
+cast	uint16	bool	same_kind	false
+cast	uint16	bool	unsafe	true
+cast	uint16	int8	no	false
+cast	uint16	int8	equiv	false
+cast	uint16	int8	safe	false
+cast	uint16	int8	same_kind	true
+cast	uint16	int8	unsafe	true
+cast	uint16	uint8	no	false
+cast	uint16	uint8	equiv	false
+cast	uint16	uint8	safe	false
+cast	uint16	uint8	same_kind	true
+cast	uint16	uint8	unsafe	true
+cast	uint16	int16	no	false
+cast	uint16	int16	equiv	false
+cast	uint16	int16	safe	false
+cast	uint16	int16	same_kind	true
+cast	uint16	int16	unsafe	true
+cast	uint16	uint16	no	true
+cast	uint16	uint16	equiv	true
+cast	uint16	uint16	safe	true
+cast	uint16	uint16	same_kind	true
+cast	uint16	uint16	unsafe	true
+cast	uint16	int32	no	false
+cast	uint16	int32	equiv	false
+cast	uint16	int32	safe	true
+cast	uint16	int32	same_kind	true
+cast	uint16	int32	unsafe	true
+cast	uint16	uint32	no	false
+cast	uint16	uint32	equiv	false
+cast	uint16	uint32	safe	true
+cast	uint16	uint32	same_kind	true
+cast	uint16	uint32	unsafe	true
+cast	uint16	int64	no	false
+cast	uint16	int64	equiv	false
+cast	uint16	int64	safe	true
+cast	uint16	int64	same_kind	true
+cast	uint16	int64	unsafe	true
+cast	uint16	uint64	no	false
+cast	uint16	uint64	equiv	false
+cast	uint16	uint64	safe	true
+cast	uint16	uint64	same_kind	true
+cast	uint16	uint64	unsafe	true
+cast	uint16	float32	no	false
+cast	uint16	float32	equiv	false
+cast	uint16	float32	safe	true
+cast	uint16	float32	same_kind	true
+cast	uint16	float32	unsafe	true
+cast	uint16	float64	no	false
+cast	uint16	float64	equiv	false
+cast	uint16	float64	safe	true
+cast	uint16	float64	same_kind	true
+cast	uint16	float64	unsafe	true
+cast	uint16	complex64	no	false
+cast	uint16	complex64	equiv	false
+cast	uint16	complex64	safe	true
+cast	uint16	complex64	same_kind	true
+cast	uint16	complex64	unsafe	true
+cast	uint16	complex128	no	false
+cast	uint16	complex128	equiv	false
+cast	uint16	complex128	safe	true
+cast	uint16	complex128	same_kind	true
+cast	uint16	complex128	unsafe	true
+cast	int32	bool	no	false
+cast	int32	bool	equiv	false
+cast	int32	bool	safe	false
+cast	int32	bool	same_kind	false
+cast	int32	bool	unsafe	true
+cast	int32	int8	no	false
+cast	int32	int8	equiv	false
+cast	int32	int8	safe	false
+cast	int32	int8	same_kind	true
+cast	int32	int8	unsafe	true
+cast	int32	uint8	no	false
+cast	int32	uint8	equiv	false
+cast	int32	uint8	safe	false
+cast	int32	uint8	same_kind	false
+cast	int32	uint8	unsafe	true
+cast	int32	int16	no	false
+cast	int32	int16	equiv	false
+cast	int32	int16	safe	false
+cast	int32	int16	same_kind	true
+cast	int32	int16	unsafe	true
+cast	int32	uint16	no	false
+cast	int32	uint16	equiv	false
+cast	int32	uint16	safe	false
+cast	int32	uint16	same_kind	false
+cast	int32	uint16	unsafe	true
+cast	int32	int32	no	true
+cast	int32	int32	equiv	true
+cast	int32	int32	safe	true
+cast	int32	int32	same_kind	true
+cast	int32	int32	unsafe	true
+cast	int32	uint32	no	false
+cast	int32	uint32	equiv	false
+cast	int32	uint32	safe	false
+cast	int32	uint32	same_kind	false
+cast	int32	uint32	unsafe	true
+cast	int32	int64	no	false
+cast	int32	int64	equiv	false
+cast	int32	int64	safe	true
+cast	int32	int64	same_kind	true
+cast	int32	int64	unsafe	true
+cast	int32	uint64	no	false
+cast	int32	uint64	equiv	false
+cast	int32	uint64	safe	false
+cast	int32	uint64	same_kind	false
+cast	int32	uint64	unsafe	true
+cast	int32	float32	no	false
+cast	int32	float32	equiv	false
+cast	int32	float32	safe	false
+cast	int32	float32	same_kind	true
+cast	int32	float32	unsafe	true
+cast	int32	float64	no	false
+cast	int32	float64	equiv	false
+cast	int32	float64	safe	true
+cast	int32	float64	same_kind	true
+cast	int32	float64	unsafe	true
+cast	int32	complex64	no	false
+cast	int32	complex64	equiv	false
+cast	int32	complex64	safe	false
+cast	int32	complex64	same_kind	true
+cast	int32	complex64	unsafe	true
+cast	int32	complex128	no	false
+cast	int32	complex128	equiv	false
+cast	int32	complex128	safe	true
+cast	int32	complex128	same_kind	true
+cast	int32	complex128	unsafe	true
+cast	uint32	bool	no	false
+cast	uint32	bool	equiv	false
+cast	uint32	bool	safe	false
+cast	uint32	bool	same_kind	false
+cast	uint32	bool	unsafe	true
+cast	uint32	int8	no	false
+cast	uint32	int8	equiv	false
+cast	uint32	int8	safe	false
+cast	uint32	int8	same_kind	true
+cast	uint32	int8	unsafe	true
+cast	uint32	uint8	no	false
+cast	uint32	uint8	equiv	false
+cast	uint32	uint8	safe	false
+cast	uint32	uint8	same_kind	true
+cast	uint32	uint8	unsafe	true
+cast	uint32	int16	no	false
+cast	uint32	int16	equiv	false
+cast	uint32	int16	safe	false
+cast	uint32	int16	same_kind	true
+cast	uint32	int16	unsafe	true
+cast	uint32	uint16	no	false
+cast	uint32	uint16	equiv	false
+cast	uint32	uint16	safe	false
+cast	uint32	uint16	same_kind	true
+cast	uint32	uint16	unsafe	true
+cast	uint32	int32	no	false
+cast	uint32	int32	equiv	false
+cast	uint32	int32	safe	false
+cast	uint32	int32	same_kind	true
+cast	uint32	int32	unsafe	true
+cast	uint32	uint32	no	true
+cast	uint32	uint32	equiv	true
+cast	uint32	uint32	safe	true
+cast	uint32	uint32	same_kind	true
+cast	uint32	uint32	unsafe	true
+cast	uint32	int64	no	false
+cast	uint32	int64	equiv	false
+cast	uint32	int64	safe	true
+cast	uint32	int64	same_kind	true
+cast	uint32	int64	unsafe	true
+cast	uint32	uint64	no	false
+cast	uint32	uint64	equiv	false
+cast	uint32	uint64	safe	true
+cast	uint32	uint64	same_kind	true
+cast	uint32	uint64	unsafe	true
+cast	uint32	float32	no	false
+cast	uint32	float32	equiv	false
+cast	uint32	float32	safe	false
+cast	uint32	float32	same_kind	true
+cast	uint32	float32	unsafe	true
+cast	uint32	float64	no	false
+cast	uint32	float64	equiv	false
+cast	uint32	float64	safe	true
+cast	uint32	float64	same_kind	true
+cast	uint32	float64	unsafe	true
+cast	uint32	complex64	no	false
+cast	uint32	complex64	equiv	false
+cast	uint32	complex64	safe	false
+cast	uint32	complex64	same_kind	true
+cast	uint32	complex64	unsafe	true
+cast	uint32	complex128	no	false
+cast	uint32	complex128	equiv	false
+cast	uint32	complex128	safe	true
+cast	uint32	complex128	same_kind	true
+cast	uint32	complex128	unsafe	true
+cast	int64	bool	no	false
+cast	int64	bool	equiv	false
+cast	int64	bool	safe	false
+cast	int64	bool	same_kind	false
+cast	int64	bool	unsafe	true
+cast	int64	int8	no	false
+cast	int64	int8	equiv	false
+cast	int64	int8	safe	false
+cast	int64	int8	same_kind	true
+cast	int64	int8	unsafe	true
+cast	int64	uint8	no	false
+cast	int64	uint8	equiv	false
+cast	int64	uint8	safe	false
+cast	int64	uint8	same_kind	false
+cast	int64	uint8	unsafe	true
+cast	int64	int16	no	false
+cast	int64	int16	equiv	false
+cast	int64	int16	safe	false
+cast	int64	int16	same_kind	true
+cast	int64	int16	unsafe	true
+cast	int64	uint16	no	false
+cast	int64	uint16	equiv	false
+cast	int64	uint16	safe	false
+cast	int64	uint16	same_kind	false
+cast	int64	uint16	unsafe	true
+cast	int64	int32	no	false
+cast	int64	int32	equiv	false
+cast	int64	int32	safe	false
+cast	int64	int32	same_kind	true
+cast	int64	int32	unsafe	true
+cast	int64	uint32	no	false
+cast	int64	uint32	equiv	false
+cast	int64	uint32	safe	false
+cast	int64	uint32	same_kind	false
+cast	int64	uint32	unsafe	true
+cast	int64	int64	no	true
+cast	int64	int64	equiv	true
+cast	int64	int64	safe	true
+cast	int64	int64	same_kind	true
+cast	int64	int64	unsafe	true
+cast	int64	uint64	no	false
+cast	int64	uint64	equiv	false
+cast	int64	uint64	safe	false
+cast	int64	uint64	same_kind	false
+cast	int64	uint64	unsafe	true
+cast	int64	float32	no	false
+cast	int64	float32	equiv	false
+cast	int64	float32	safe	false
+cast	int64	float32	same_kind	true
+cast	int64	float32	unsafe	true
+cast	int64	float64	no	false
+cast	int64	float64	equiv	false
+cast	int64	float64	safe	true
+cast	int64	float64	same_kind	true
+cast	int64	float64	unsafe	true
+cast	int64	complex64	no	false
+cast	int64	complex64	equiv	false
+cast	int64	complex64	safe	false
+cast	int64	complex64	same_kind	true
+cast	int64	complex64	unsafe	true
+cast	int64	complex128	no	false
+cast	int64	complex128	equiv	false
+cast	int64	complex128	safe	true
+cast	int64	complex128	same_kind	true
+cast	int64	complex128	unsafe	true
+cast	uint64	bool	no	false
+cast	uint64	bool	equiv	false
+cast	uint64	bool	safe	false
+cast	uint64	bool	same_kind	false
+cast	uint64	bool	unsafe	true
+cast	uint64	int8	no	false
+cast	uint64	int8	equiv	false
+cast	uint64	int8	safe	false
+cast	uint64	int8	same_kind	true
+cast	uint64	int8	unsafe	true
+cast	uint64	uint8	no	false
+cast	uint64	uint8	equiv	false
+cast	uint64	uint8	safe	false
+cast	uint64	uint8	same_kind	true
+cast	uint64	uint8	unsafe	true
+cast	uint64	int16	no	false
+cast	uint64	int16	equiv	false
+cast	uint64	int16	safe	false
+cast	uint64	int16	same_kind	true
+cast	uint64	int16	unsafe	true
+cast	uint64	uint16	no	false
+cast	uint64	uint16	equiv	false
+cast	uint64	uint16	safe	false
+cast	uint64	uint16	same_kind	true
+cast	uint64	uint16	unsafe	true
+cast	uint64	int32	no	false
+cast	uint64	int32	equiv	false
+cast	uint64	int32	safe	false
+cast	uint64	int32	same_kind	true
+cast	uint64	int32	unsafe	true
+cast	uint64	uint32	no	false
+cast	uint64	uint32	equiv	false
+cast	uint64	uint32	safe	false
+cast	uint64	uint32	same_kind	true
+cast	uint64	uint32	unsafe	true
+cast	uint64	int64	no	false
+cast	uint64	int64	equiv	false
+cast	uint64	int64	safe	false
+cast	uint64	int64	same_kind	true
+cast	uint64	int64	unsafe	true
+cast	uint64	uint64	no	true
+cast	uint64	uint64	equiv	true
+cast	uint64	uint64	safe	true
+cast	uint64	uint64	same_kind	true
+cast	uint64	uint64	unsafe	true
+cast	uint64	float32	no	false
+cast	uint64	float32	equiv	false
+cast	uint64	float32	safe	false
+cast	uint64	float32	same_kind	true
+cast	uint64	float32	unsafe	true
+cast	uint64	float64	no	false
+cast	uint64	float64	equiv	false
+cast	uint64	float64	safe	true
+cast	uint64	float64	same_kind	true
+cast	uint64	float64	unsafe	true
+cast	uint64	complex64	no	false
+cast	uint64	complex64	equiv	false
+cast	uint64	complex64	safe	false
+cast	uint64	complex64	same_kind	true
+cast	uint64	complex64	unsafe	true
+cast	uint64	complex128	no	false
+cast	uint64	complex128	equiv	false
+cast	uint64	complex128	safe	true
+cast	uint64	complex128	same_kind	true
+cast	uint64	complex128	unsafe	true
+cast	float32	bool	no	false
+cast	float32	bool	equiv	false
+cast	float32	bool	safe	false
+cast	float32	bool	same_kind	false
+cast	float32	bool	unsafe	true
+cast	float32	int8	no	false
+cast	float32	int8	equiv	false
+cast	float32	int8	safe	false
+cast	float32	int8	same_kind	false
+cast	float32	int8	unsafe	true
+cast	float32	uint8	no	false
+cast	float32	uint8	equiv	false
+cast	float32	uint8	safe	false
+cast	float32	uint8	same_kind	false
+cast	float32	uint8	unsafe	true
+cast	float32	int16	no	false
+cast	float32	int16	equiv	false
+cast	float32	int16	safe	false
+cast	float32	int16	same_kind	false
+cast	float32	int16	unsafe	true
+cast	float32	uint16	no	false
+cast	float32	uint16	equiv	false
+cast	float32	uint16	safe	false
+cast	float32	uint16	same_kind	false
+cast	float32	uint16	unsafe	true
+cast	float32	int32	no	false
+cast	float32	int32	equiv	false
+cast	float32	int32	safe	false
+cast	float32	int32	same_kind	false
+cast	float32	int32	unsafe	true
+cast	float32	uint32	no	false
+cast	float32	uint32	equiv	false
+cast	float32	uint32	safe	false
+cast	float32	uint32	same_kind	false
+cast	float32	uint32	unsafe	true
+cast	float32	int64	no	false
+cast	float32	int64	equiv	false
+cast	float32	int64	safe	false
+cast	float32	int64	same_kind	false
+cast	float32	int64	unsafe	true
+cast	float32	uint64	no	false
+cast	float32	uint64	equiv	false
+cast	float32	uint64	safe	false
+cast	float32	uint64	same_kind	false
+cast	float32	uint64	unsafe	true
+cast	float32	float32	no	true
+cast	float32	float32	equiv	true
+cast	float32	float32	safe	true
+cast	float32	float32	same_kind	true
+cast	float32	float32	unsafe	true
+cast	float32	float64	no	false
+cast	float32	float64	equiv	false
+cast	float32	float64	safe	true
+cast	float32	float64	same_kind	true
+cast	float32	float64	unsafe	true
+cast	float32	complex64	no	false
+cast	float32	complex64	equiv	false
+cast	float32	complex64	safe	true
+cast	float32	complex64	same_kind	true
+cast	float32	complex64	unsafe	true
+cast	float32	complex128	no	false
+cast	float32	complex128	equiv	false
+cast	float32	complex128	safe	true
+cast	float32	complex128	same_kind	true
+cast	float32	complex128	unsafe	true
+cast	float64	bool	no	false
+cast	float64	bool	equiv	false
+cast	float64	bool	safe	false
+cast	float64	bool	same_kind	false
+cast	float64	bool	unsafe	true
+cast	float64	int8	no	false
+cast	float64	int8	equiv	false
+cast	float64	int8	safe	false
+cast	float64	int8	same_kind	false
+cast	float64	int8	unsafe	true
+cast	float64	uint8	no	false
+cast	float64	uint8	equiv	false
+cast	float64	uint8	safe	false
+cast	float64	uint8	same_kind	false
+cast	float64	uint8	unsafe	true
+cast	float64	int16	no	false
+cast	float64	int16	equiv	false
+cast	float64	int16	safe	false
+cast	float64	int16	same_kind	false
+cast	float64	int16	unsafe	true
+cast	float64	uint16	no	false
+cast	float64	uint16	equiv	false
+cast	float64	uint16	safe	false
+cast	float64	uint16	same_kind	false
+cast	float64	uint16	unsafe	true
+cast	float64	int32	no	false
+cast	float64	int32	equiv	false
+cast	float64	int32	safe	false
+cast	float64	int32	same_kind	false
+cast	float64	int32	unsafe	true
+cast	float64	uint32	no	false
+cast	float64	uint32	equiv	false
+cast	float64	uint32	safe	false
+cast	float64	uint32	same_kind	false
+cast	float64	uint32	unsafe	true
+cast	float64	int64	no	false
+cast	float64	int64	equiv	false
+cast	float64	int64	safe	false
+cast	float64	int64	same_kind	false
+cast	float64	int64	unsafe	true
+cast	float64	uint64	no	false
+cast	float64	uint64	equiv	false
+cast	float64	uint64	safe	false
+cast	float64	uint64	same_kind	false
+cast	float64	uint64	unsafe	true
+cast	float64	float32	no	false
+cast	float64	float32	equiv	false
+cast	float64	float32	safe	false
+cast	float64	float32	same_kind	true
+cast	float64	float32	unsafe	true
+cast	float64	float64	no	true
+cast	float64	float64	equiv	true
+cast	float64	float64	safe	true
+cast	float64	float64	same_kind	true
+cast	float64	float64	unsafe	true
+cast	float64	complex64	no	false
+cast	float64	complex64	equiv	false
+cast	float64	complex64	safe	false
+cast	float64	complex64	same_kind	true
+cast	float64	complex64	unsafe	true
+cast	float64	complex128	no	false
+cast	float64	complex128	equiv	false
+cast	float64	complex128	safe	true
+cast	float64	complex128	same_kind	true
+cast	float64	complex128	unsafe	true
+cast	complex64	bool	no	false
+cast	complex64	bool	equiv	false
+cast	complex64	bool	safe	false
+cast	complex64	bool	same_kind	false
+cast	complex64	bool	unsafe	true
+cast	complex64	int8	no	false
+cast	complex64	int8	equiv	false
+cast	complex64	int8	safe	false
+cast	complex64	int8	same_kind	false
+cast	complex64	int8	unsafe	true
+cast	complex64	uint8	no	false
+cast	complex64	uint8	equiv	false
+cast	complex64	uint8	safe	false
+cast	complex64	uint8	same_kind	false
+cast	complex64	uint8	unsafe	true
+cast	complex64	int16	no	false
+cast	complex64	int16	equiv	false
+cast	complex64	int16	safe	false
+cast	complex64	int16	same_kind	false
+cast	complex64	int16	unsafe	true
+cast	complex64	uint16	no	false
+cast	complex64	uint16	equiv	false
+cast	complex64	uint16	safe	false
+cast	complex64	uint16	same_kind	false
+cast	complex64	uint16	unsafe	true
+cast	complex64	int32	no	false
+cast	complex64	int32	equiv	false
+cast	complex64	int32	safe	false
+cast	complex64	int32	same_kind	false
+cast	complex64	int32	unsafe	true
+cast	complex64	uint32	no	false
+cast	complex64	uint32	equiv	false
+cast	complex64	uint32	safe	false
+cast	complex64	uint32	same_kind	false
+cast	complex64	uint32	unsafe	true
+cast	complex64	int64	no	false
+cast	complex64	int64	equiv	false
+cast	complex64	int64	safe	false
+cast	complex64	int64	same_kind	false
+cast	complex64	int64	unsafe	true
+cast	complex64	uint64	no	false
+cast	complex64	uint64	equiv	false
+cast	complex64	uint64	safe	false
+cast	complex64	uint64	same_kind	false
+cast	complex64	uint64	unsafe	true
+cast	complex64	float32	no	false
+cast	complex64	float32	equiv	false
+cast	complex64	float32	safe	false
+cast	complex64	float32	same_kind	false
+cast	complex64	float32	unsafe	true
+cast	complex64	float64	no	false
+cast	complex64	float64	equiv	false
+cast	complex64	float64	safe	false
+cast	complex64	float64	same_kind	false
+cast	complex64	float64	unsafe	true
+cast	complex64	complex64	no	true
+cast	complex64	complex64	equiv	true
+cast	complex64	complex64	safe	true
+cast	complex64	complex64	same_kind	true
+cast	complex64	complex64	unsafe	true
+cast	complex64	complex128	no	false
+cast	complex64	complex128	equiv	false
+cast	complex64	complex128	safe	true
+cast	complex64	complex128	same_kind	true
+cast	complex64	complex128	unsafe	true
+cast	complex128	bool	no	false
+cast	complex128	bool	equiv	false
+cast	complex128	bool	safe	false
+cast	complex128	bool	same_kind	false
+cast	complex128	bool	unsafe	true
+cast	complex128	int8	no	false
+cast	complex128	int8	equiv	false
+cast	complex128	int8	safe	false
+cast	complex128	int8	same_kind	false
+cast	complex128	int8	unsafe	true
+cast	complex128	uint8	no	false
+cast	complex128	uint8	equiv	false
+cast	complex128	uint8	safe	false
+cast	complex128	uint8	same_kind	false
+cast	complex128	uint8	unsafe	true
+cast	complex128	int16	no	false
+cast	complex128	int16	equiv	false
+cast	complex128	int16	safe	false
+cast	complex128	int16	same_kind	false
+cast	complex128	int16	unsafe	true
+cast	complex128	uint16	no	false
+cast	complex128	uint16	equiv	false
+cast	complex128	uint16	safe	false
+cast	complex128	uint16	same_kind	false
+cast	complex128	uint16	unsafe	true
+cast	complex128	int32	no	false
+cast	complex128	int32	equiv	false
+cast	complex128	int32	safe	false
+cast	complex128	int32	same_kind	false
+cast	complex128	int32	unsafe	true
+cast	complex128	uint32	no	false
+cast	complex128	uint32	equiv	false
+cast	complex128	uint32	safe	false
+cast	complex128	uint32	same_kind	false
+cast	complex128	uint32	unsafe	true
+cast	complex128	int64	no	false
+cast	complex128	int64	equiv	false
+cast	complex128	int64	safe	false
+cast	complex128	int64	same_kind	false
+cast	complex128	int64	unsafe	true
+cast	complex128	uint64	no	false
+cast	complex128	uint64	equiv	false
+cast	complex128	uint64	safe	false
+cast	complex128	uint64	same_kind	false
+cast	complex128	uint64	unsafe	true
+cast	complex128	float32	no	false
+cast	complex128	float32	equiv	false
+cast	complex128	float32	safe	false
+cast	complex128	float32	same_kind	false
+cast	complex128	float32	unsafe	true
+cast	complex128	float64	no	false
+cast	complex128	float64	equiv	false
+cast	complex128	float64	safe	false
+cast	complex128	float64	same_kind	false
+cast	complex128	float64	unsafe	true
+cast	complex128	complex64	no	false
+cast	complex128	complex64	equiv	false
+cast	complex128	complex64	safe	false
+cast	complex128	complex64	same_kind	true
+cast	complex128	complex64	unsafe	true
+cast	complex128	complex128	no	true
+cast	complex128	complex128	equiv	true
+cast	complex128	complex128	safe	true
+cast	complex128	complex128	same_kind	true
+cast	complex128	complex128	unsafe	true
+result	i:0	int64
+result	i:1	int64
+result	i:-1	int64
+result	i:127	int64
+result	i:128	int64
+result	i:255	int64
+result	i:256	int64
+result	i:-128	int64
+result	i:-129	int64
+result	i:32768	int64
+result	i:65536	int64
+result	i:-32769	int64
+result	i:2147483648	int64
+result	i:4294967296	int64
+result	i:-2147483649	int64
+result	i:9223372036854775807	int64
+result	i:9223372036854775808	uint64
+result	i:18446744073709551615	uint64
+result	i:18446744073709551616	error
+result	i:-9223372036854775808	int64
+result	i:-9223372036854775809	error
+result	i:1267650600228229401496703205376	error
+result	i:-1267650600228229401496703205376	error
+result	f:0.0	float64
+result	f:1.0	float64
+result	f:-2.5	float64
+result	f:1e-10	float64
+result	f:64999.0	float64
+result	f:65000.0	float64
+result	f:65001.0	float64
+result	f:3.3e+38	float64
+result	f:3.4e+38	float64
+result	f:3.5e+38	float64
+result	f:1e+300	float64
+result	f:inf	float64
+result	f:-inf	float64
+result	f:nan	float64
+result	c	complex128
+result	true	bool
+result	i:0	i:0	int64
+result	i:0	i:1	int64
+result	i:0	i:-1	int64
+result	i:0	i:127	int64
+result	i:0	i:128	int64
+result	i:0	i:255	int64
+result	i:0	i:256	int64
+result	i:0	i:-128	int64
+result	i:0	i:-129	int64
+result	i:0	i:32768	int64
+result	i:0	i:65536	int64
+result	i:0	i:-32769	int64
+result	i:0	i:2147483648	int64
+result	i:0	i:4294967296	int64
+result	i:0	i:-2147483649	int64
+result	i:0	i:9223372036854775807	int64
+result	i:0	i:9223372036854775808	error
+result	i:0	i:18446744073709551615	error
+result	i:0	i:18446744073709551616	error
+result	i:0	i:-9223372036854775808	int64
+result	i:0	i:-9223372036854775809	error
+result	i:0	i:1267650600228229401496703205376	error
+result	i:0	i:-1267650600228229401496703205376	error
+result	i:0	f:0.0	float64
+result	i:0	f:1.0	float64
+result	i:0	f:-2.5	float64
+result	i:0	f:1e-10	float64
+result	i:0	f:64999.0	float64
+result	i:0	f:65000.0	float64
+result	i:0	f:65001.0	float64
+result	i:0	f:3.3e+38	float64
+result	i:0	f:3.4e+38	float64
+result	i:0	f:3.5e+38	float64
+result	i:0	f:1e+300	float64
+result	i:0	f:inf	float64
+result	i:0	f:-inf	float64
+result	i:0	f:nan	float64
+result	i:0	c	complex128
+result	i:0	true	int64
+result	i:1	i:0	int64
+result	i:1	i:1	int64
+result	i:1	i:-1	int64
+result	i:1	i:127	int64
+result	i:1	i:128	int64
+result	i:1	i:255	int64
+result	i:1	i:256	int64
+result	i:1	i:-128	int64
+result	i:1	i:-129	int64
+result	i:1	i:32768	int64
+result	i:1	i:65536	int64
+result	i:1	i:-32769	int64
+result	i:1	i:2147483648	int64
+result	i:1	i:4294967296	int64
+result	i:1	i:-2147483649	int64
+result	i:1	i:9223372036854775807	int64
+result	i:1	i:9223372036854775808	error
+result	i:1	i:18446744073709551615	error
+result	i:1	i:18446744073709551616	error
+result	i:1	i:-9223372036854775808	int64
+result	i:1	i:-9223372036854775809	error
+result	i:1	i:1267650600228229401496703205376	error
+result	i:1	i:-1267650600228229401496703205376	error
+result	i:1	f:0.0	float64
+result	i:1	f:1.0	float64
+result	i:1	f:-2.5	float64
+result	i:1	f:1e-10	float64
+result	i:1	f:64999.0	float64
+result	i:1	f:65000.0	float64
+result	i:1	f:65001.0	float64
+result	i:1	f:3.3e+38	float64
+result	i:1	f:3.4e+38	float64
+result	i:1	f:3.5e+38	float64
+result	i:1	f:1e+300	float64
+result	i:1	f:inf	float64
+result	i:1	f:-inf	float64
+result	i:1	f:nan	float64
+result	i:1	c	complex128
+result	i:1	true	int64
+result	i:-1	i:0	int64
+result	i:-1	i:1	int64
+result	i:-1	i:-1	int64
+result	i:-1	i:127	int64
+result	i:-1	i:128	int64
+result	i:-1	i:255	int64
+result	i:-1	i:256	int64
+result	i:-1	i:-128	int64
+result	i:-1	i:-129	int64
+result	i:-1	i:32768	int64
+result	i:-1	i:65536	int64
+result	i:-1	i:-32769	int64
+result	i:-1	i:2147483648	int64
+result	i:-1	i:4294967296	int64
+result	i:-1	i:-2147483649	int64
+result	i:-1	i:9223372036854775807	int64
+result	i:-1	i:9223372036854775808	error
+result	i:-1	i:18446744073709551615	error
+result	i:-1	i:18446744073709551616	error
+result	i:-1	i:-9223372036854775808	int64
+result	i:-1	i:-9223372036854775809	error
+result	i:-1	i:1267650600228229401496703205376	error
+result	i:-1	i:-1267650600228229401496703205376	error
+result	i:-1	f:0.0	float64
+result	i:-1	f:1.0	float64
+result	i:-1	f:-2.5	float64
+result	i:-1	f:1e-10	float64
+result	i:-1	f:64999.0	float64
+result	i:-1	f:65000.0	float64
+result	i:-1	f:65001.0	float64
+result	i:-1	f:3.3e+38	float64
+result	i:-1	f:3.4e+38	float64
+result	i:-1	f:3.5e+38	float64
+result	i:-1	f:1e+300	float64
+result	i:-1	f:inf	float64
+result	i:-1	f:-inf	float64
+result	i:-1	f:nan	float64
+result	i:-1	c	complex128
+result	i:-1	true	int64
+result	i:127	i:0	int64
+result	i:127	i:1	int64
+result	i:127	i:-1	int64
+result	i:127	i:127	int64
+result	i:127	i:128	int64
+result	i:127	i:255	int64
+result	i:127	i:256	int64
+result	i:127	i:-128	int64
+result	i:127	i:-129	int64
+result	i:127	i:32768	int64
+result	i:127	i:65536	int64
+result	i:127	i:-32769	int64
+result	i:127	i:2147483648	int64
+result	i:127	i:4294967296	int64
+result	i:127	i:-2147483649	int64
+result	i:127	i:9223372036854775807	int64
+result	i:127	i:9223372036854775808	error
+result	i:127	i:18446744073709551615	error
+result	i:127	i:18446744073709551616	error
+result	i:127	i:-9223372036854775808	int64
+result	i:127	i:-9223372036854775809	error
+result	i:127	i:1267650600228229401496703205376	error
+result	i:127	i:-1267650600228229401496703205376	error
+result	i:127	f:0.0	float64
+result	i:127	f:1.0	float64
+result	i:127	f:-2.5	float64
+result	i:127	f:1e-10	float64
+result	i:127	f:64999.0	float64
+result	i:127	f:65000.0	float64
+result	i:127	f:65001.0	float64
+result	i:127	f:3.3e+38	float64
+result	i:127	f:3.4e+38	float64
+result	i:127	f:3.5e+38	float64
+result	i:127	f:1e+300	float64
+result	i:127	f:inf	float64
+result	i:127	f:-inf	float64
+result	i:127	f:nan	float64
+result	i:127	c	complex128
+result	i:127	true	int64
+result	i:128	i:0	int64
+result	i:128	i:1	int64
+result	i:128	i:-1	int64
+result	i:128	i:127	int64
+result	i:128	i:128	int64
+result	i:128	i:255	int64
+result	i:128	i:256	int64
+result	i:128	i:-128	int64
+result	i:128	i:-129	int64
+result	i:128	i:32768	int64
+result	i:128	i:65536	int64
+result	i:128	i:-32769	int64
+result	i:128	i:2147483648	int64
+result	i:128	i:4294967296	int64
+result	i:128	i:-2147483649	int64
+result	i:128	i:9223372036854775807	int64
+result	i:128	i:9223372036854775808	error
+result	i:128	i:18446744073709551615	error
+result	i:128	i:18446744073709551616	error
+result	i:128	i:-9223372036854775808	int64
+result	i:128	i:-9223372036854775809	error
+result	i:128	i:1267650600228229401496703205376	error
+result	i:128	i:-1267650600228229401496703205376	error
+result	i:128	f:0.0	float64
+result	i:128	f:1.0	float64
+result	i:128	f:-2.5	float64
+result	i:128	f:1e-10	float64
+result	i:128	f:64999.0	float64
+result	i:128	f:65000.0	float64
+result	i:128	f:65001.0	float64
+result	i:128	f:3.3e+38	float64
+result	i:128	f:3.4e+38	float64
+result	i:128	f:3.5e+38	float64
+result	i:128	f:1e+300	float64
+result	i:128	f:inf	float64
+result	i:128	f:-inf	float64
+result	i:128	f:nan	float64
+result	i:128	c	complex128
+result	i:128	true	int64
+result	i:255	i:0	int64
+result	i:255	i:1	int64
+result	i:255	i:-1	int64
+result	i:255	i:127	int64
+result	i:255	i:128	int64
+result	i:255	i:255	int64
+result	i:255	i:256	int64
+result	i:255	i:-128	int64
+result	i:255	i:-129	int64
+result	i:255	i:32768	int64
+result	i:255	i:65536	int64
+result	i:255	i:-32769	int64
+result	i:255	i:2147483648	int64
+result	i:255	i:4294967296	int64
+result	i:255	i:-2147483649	int64
+result	i:255	i:9223372036854775807	int64
+result	i:255	i:9223372036854775808	error
+result	i:255	i:18446744073709551615	error
+result	i:255	i:18446744073709551616	error
+result	i:255	i:-9223372036854775808	int64
+result	i:255	i:-9223372036854775809	error
+result	i:255	i:1267650600228229401496703205376	error
+result	i:255	i:-1267650600228229401496703205376	error
+result	i:255	f:0.0	float64
+result	i:255	f:1.0	float64
+result	i:255	f:-2.5	float64
+result	i:255	f:1e-10	float64
+result	i:255	f:64999.0	float64
+result	i:255	f:65000.0	float64
+result	i:255	f:65001.0	float64
+result	i:255	f:3.3e+38	float64
+result	i:255	f:3.4e+38	float64
+result	i:255	f:3.5e+38	float64
+result	i:255	f:1e+300	float64
+result	i:255	f:inf	float64
+result	i:255	f:-inf	float64
+result	i:255	f:nan	float64
+result	i:255	c	complex128
+result	i:255	true	int64
+result	i:256	i:0	int64
+result	i:256	i:1	int64
+result	i:256	i:-1	int64
+result	i:256	i:127	int64
+result	i:256	i:128	int64
+result	i:256	i:255	int64
+result	i:256	i:256	int64
+result	i:256	i:-128	int64
+result	i:256	i:-129	int64
+result	i:256	i:32768	int64
+result	i:256	i:65536	int64
+result	i:256	i:-32769	int64
+result	i:256	i:2147483648	int64
+result	i:256	i:4294967296	int64
+result	i:256	i:-2147483649	int64
+result	i:256	i:9223372036854775807	int64
+result	i:256	i:9223372036854775808	error
+result	i:256	i:18446744073709551615	error
+result	i:256	i:18446744073709551616	error
+result	i:256	i:-9223372036854775808	int64
+result	i:256	i:-9223372036854775809	error
+result	i:256	i:1267650600228229401496703205376	error
+result	i:256	i:-1267650600228229401496703205376	error
+result	i:256	f:0.0	float64
+result	i:256	f:1.0	float64
+result	i:256	f:-2.5	float64
+result	i:256	f:1e-10	float64
+result	i:256	f:64999.0	float64
+result	i:256	f:65000.0	float64
+result	i:256	f:65001.0	float64
+result	i:256	f:3.3e+38	float64
+result	i:256	f:3.4e+38	float64
+result	i:256	f:3.5e+38	float64
+result	i:256	f:1e+300	float64
+result	i:256	f:inf	float64
+result	i:256	f:-inf	float64
+result	i:256	f:nan	float64
+result	i:256	c	complex128
+result	i:256	true	int64
+result	i:-128	i:0	int64
+result	i:-128	i:1	int64
+result	i:-128	i:-1	int64
+result	i:-128	i:127	int64
+result	i:-128	i:128	int64
+result	i:-128	i:255	int64
+result	i:-128	i:256	int64
+result	i:-128	i:-128	int64
+result	i:-128	i:-129	int64
+result	i:-128	i:32768	int64
+result	i:-128	i:65536	int64
+result	i:-128	i:-32769	int64
+result	i:-128	i:2147483648	int64
+result	i:-128	i:4294967296	int64
+result	i:-128	i:-2147483649	int64
+result	i:-128	i:9223372036854775807	int64
+result	i:-128	i:9223372036854775808	error
+result	i:-128	i:18446744073709551615	error
+result	i:-128	i:18446744073709551616	error
+result	i:-128	i:-9223372036854775808	int64
+result	i:-128	i:-9223372036854775809	error
+result	i:-128	i:1267650600228229401496703205376	error
+result	i:-128	i:-1267650600228229401496703205376	error
+result	i:-128	f:0.0	float64
+result	i:-128	f:1.0	float64
+result	i:-128	f:-2.5	float64
+result	i:-128	f:1e-10	float64
+result	i:-128	f:64999.0	float64
+result	i:-128	f:65000.0	float64
+result	i:-128	f:65001.0	float64
+result	i:-128	f:3.3e+38	float64
+result	i:-128	f:3.4e+38	float64
+result	i:-128	f:3.5e+38	float64
+result	i:-128	f:1e+300	float64
+result	i:-128	f:inf	float64
+result	i:-128	f:-inf	float64
+result	i:-128	f:nan	float64
+result	i:-128	c	complex128
+result	i:-128	true	int64
+result	i:-129	i:0	int64
+result	i:-129	i:1	int64
+result	i:-129	i:-1	int64
+result	i:-129	i:127	int64
+result	i:-129	i:128	int64
+result	i:-129	i:255	int64
+result	i:-129	i:256	int64
+result	i:-129	i:-128	int64
+result	i:-129	i:-129	int64
+result	i:-129	i:32768	int64
+result	i:-129	i:65536	int64
+result	i:-129	i:-32769	int64
+result	i:-129	i:2147483648	int64
+result	i:-129	i:4294967296	int64
+result	i:-129	i:-2147483649	int64
+result	i:-129	i:9223372036854775807	int64
+result	i:-129	i:9223372036854775808	error
+result	i:-129	i:18446744073709551615	error
+result	i:-129	i:18446744073709551616	error
+result	i:-129	i:-9223372036854775808	int64
+result	i:-129	i:-9223372036854775809	error
+result	i:-129	i:1267650600228229401496703205376	error
+result	i:-129	i:-1267650600228229401496703205376	error
+result	i:-129	f:0.0	float64
+result	i:-129	f:1.0	float64
+result	i:-129	f:-2.5	float64
+result	i:-129	f:1e-10	float64
+result	i:-129	f:64999.0	float64
+result	i:-129	f:65000.0	float64
+result	i:-129	f:65001.0	float64
+result	i:-129	f:3.3e+38	float64
+result	i:-129	f:3.4e+38	float64
+result	i:-129	f:3.5e+38	float64
+result	i:-129	f:1e+300	float64
+result	i:-129	f:inf	float64
+result	i:-129	f:-inf	float64
+result	i:-129	f:nan	float64
+result	i:-129	c	complex128
+result	i:-129	true	int64
+result	i:32768	i:0	int64
+result	i:32768	i:1	int64
+result	i:32768	i:-1	int64
+result	i:32768	i:127	int64
+result	i:32768	i:128	int64
+result	i:32768	i:255	int64
+result	i:32768	i:256	int64
+result	i:32768	i:-128	int64
+result	i:32768	i:-129	int64
+result	i:32768	i:32768	int64
+result	i:32768	i:65536	int64
+result	i:32768	i:-32769	int64
+result	i:32768	i:2147483648	int64
+result	i:32768	i:4294967296	int64
+result	i:32768	i:-2147483649	int64
+result	i:32768	i:9223372036854775807	int64
+result	i:32768	i:9223372036854775808	error
+result	i:32768	i:18446744073709551615	error
+result	i:32768	i:18446744073709551616	error
+result	i:32768	i:-9223372036854775808	int64
+result	i:32768	i:-9223372036854775809	error
+result	i:32768	i:1267650600228229401496703205376	error
+result	i:32768	i:-1267650600228229401496703205376	error
+result	i:32768	f:0.0	float64
+result	i:32768	f:1.0	float64
+result	i:32768	f:-2.5	float64
+result	i:32768	f:1e-10	float64
+result	i:32768	f:64999.0	float64
+result	i:32768	f:65000.0	float64
+result	i:32768	f:65001.0	float64
+result	i:32768	f:3.3e+38	float64
+result	i:32768	f:3.4e+38	float64
+result	i:32768	f:3.5e+38	float64
+result	i:32768	f:1e+300	float64
+result	i:32768	f:inf	float64
+result	i:32768	f:-inf	float64
+result	i:32768	f:nan	float64
+result	i:32768	c	complex128
+result	i:32768	true	int64
+result	i:65536	i:0	int64
+result	i:65536	i:1	int64
+result	i:65536	i:-1	int64
+result	i:65536	i:127	int64
+result	i:65536	i:128	int64
+result	i:65536	i:255	int64
+result	i:65536	i:256	int64
+result	i:65536	i:-128	int64
+result	i:65536	i:-129	int64
+result	i:65536	i:32768	int64
+result	i:65536	i:65536	int64
+result	i:65536	i:-32769	int64
+result	i:65536	i:2147483648	int64
+result	i:65536	i:4294967296	int64
+result	i:65536	i:-2147483649	int64
+result	i:65536	i:9223372036854775807	int64
+result	i:65536	i:9223372036854775808	error
+result	i:65536	i:18446744073709551615	error
+result	i:65536	i:18446744073709551616	error
+result	i:65536	i:-9223372036854775808	int64
+result	i:65536	i:-9223372036854775809	error
+result	i:65536	i:1267650600228229401496703205376	error
+result	i:65536	i:-1267650600228229401496703205376	error
+result	i:65536	f:0.0	float64
+result	i:65536	f:1.0	float64
+result	i:65536	f:-2.5	float64
+result	i:65536	f:1e-10	float64
+result	i:65536	f:64999.0	float64
+result	i:65536	f:65000.0	float64
+result	i:65536	f:65001.0	float64
+result	i:65536	f:3.3e+38	float64
+result	i:65536	f:3.4e+38	float64
+result	i:65536	f:3.5e+38	float64
+result	i:65536	f:1e+300	float64
+result	i:65536	f:inf	float64
+result	i:65536	f:-inf	float64
+result	i:65536	f:nan	float64
+result	i:65536	c	complex128
+result	i:65536	true	int64
+result	i:-32769	i:0	int64
+result	i:-32769	i:1	int64
+result	i:-32769	i:-1	int64
+result	i:-32769	i:127	int64
+result	i:-32769	i:128	int64
+result	i:-32769	i:255	int64
+result	i:-32769	i:256	int64
+result	i:-32769	i:-128	int64
+result	i:-32769	i:-129	int64
+result	i:-32769	i:32768	int64
+result	i:-32769	i:65536	int64
+result	i:-32769	i:-32769	int64
+result	i:-32769	i:2147483648	int64
+result	i:-32769	i:4294967296	int64
+result	i:-32769	i:-2147483649	int64
+result	i:-32769	i:9223372036854775807	int64
+result	i:-32769	i:9223372036854775808	error
+result	i:-32769	i:18446744073709551615	error
+result	i:-32769	i:18446744073709551616	error
+result	i:-32769	i:-9223372036854775808	int64
+result	i:-32769	i:-9223372036854775809	error
+result	i:-32769	i:1267650600228229401496703205376	error
+result	i:-32769	i:-1267650600228229401496703205376	error
+result	i:-32769	f:0.0	float64
+result	i:-32769	f:1.0	float64
+result	i:-32769	f:-2.5	float64
+result	i:-32769	f:1e-10	float64
+result	i:-32769	f:64999.0	float64
+result	i:-32769	f:65000.0	float64
+result	i:-32769	f:65001.0	float64
+result	i:-32769	f:3.3e+38	float64
+result	i:-32769	f:3.4e+38	float64
+result	i:-32769	f:3.5e+38	float64
+result	i:-32769	f:1e+300	float64
+result	i:-32769	f:inf	float64
+result	i:-32769	f:-inf	float64
+result	i:-32769	f:nan	float64
+result	i:-32769	c	complex128
+result	i:-32769	true	int64
+result	i:2147483648	i:0	int64
+result	i:2147483648	i:1	int64
+result	i:2147483648	i:-1	int64
+result	i:2147483648	i:127	int64
+result	i:2147483648	i:128	int64
+result	i:2147483648	i:255	int64
+result	i:2147483648	i:256	int64
+result	i:2147483648	i:-128	int64
+result	i:2147483648	i:-129	int64
+result	i:2147483648	i:32768	int64
+result	i:2147483648	i:65536	int64
+result	i:2147483648	i:-32769	int64
+result	i:2147483648	i:2147483648	int64
+result	i:2147483648	i:4294967296	int64
+result	i:2147483648	i:-2147483649	int64
+result	i:2147483648	i:9223372036854775807	int64
+result	i:2147483648	i:9223372036854775808	error
+result	i:2147483648	i:18446744073709551615	error
+result	i:2147483648	i:18446744073709551616	error
+result	i:2147483648	i:-9223372036854775808	int64
+result	i:2147483648	i:-9223372036854775809	error
+result	i:2147483648	i:1267650600228229401496703205376	error
+result	i:2147483648	i:-1267650600228229401496703205376	error
+result	i:2147483648	f:0.0	float64
+result	i:2147483648	f:1.0	float64
+result	i:2147483648	f:-2.5	float64
+result	i:2147483648	f:1e-10	float64
+result	i:2147483648	f:64999.0	float64
+result	i:2147483648	f:65000.0	float64
+result	i:2147483648	f:65001.0	float64
+result	i:2147483648	f:3.3e+38	float64
+result	i:2147483648	f:3.4e+38	float64
+result	i:2147483648	f:3.5e+38	float64
+result	i:2147483648	f:1e+300	float64
+result	i:2147483648	f:inf	float64
+result	i:2147483648	f:-inf	float64
+result	i:2147483648	f:nan	float64
+result	i:2147483648	c	complex128
+result	i:2147483648	true	int64
+result	i:4294967296	i:0	int64
+result	i:4294967296	i:1	int64
+result	i:4294967296	i:-1	int64
+result	i:4294967296	i:127	int64
+result	i:4294967296	i:128	int64
+result	i:4294967296	i:255	int64
+result	i:4294967296	i:256	int64
+result	i:4294967296	i:-128	int64
+result	i:4294967296	i:-129	int64
+result	i:4294967296	i:32768	int64
+result	i:4294967296	i:65536	int64
+result	i:4294967296	i:-32769	int64
+result	i:4294967296	i:2147483648	int64
+result	i:4294967296	i:4294967296	int64
+result	i:4294967296	i:-2147483649	int64
+result	i:4294967296	i:9223372036854775807	int64
+result	i:4294967296	i:9223372036854775808	error
+result	i:4294967296	i:18446744073709551615	error
+result	i:4294967296	i:18446744073709551616	error
+result	i:4294967296	i:-9223372036854775808	int64
+result	i:4294967296	i:-9223372036854775809	error
+result	i:4294967296	i:1267650600228229401496703205376	error
+result	i:4294967296	i:-1267650600228229401496703205376	error
+result	i:4294967296	f:0.0	float64
+result	i:4294967296	f:1.0	float64
+result	i:4294967296	f:-2.5	float64
+result	i:4294967296	f:1e-10	float64
+result	i:4294967296	f:64999.0	float64
+result	i:4294967296	f:65000.0	float64
+result	i:4294967296	f:65001.0	float64
+result	i:4294967296	f:3.3e+38	float64
+result	i:4294967296	f:3.4e+38	float64
+result	i:4294967296	f:3.5e+38	float64
+result	i:4294967296	f:1e+300	float64
+result	i:4294967296	f:inf	float64
+result	i:4294967296	f:-inf	float64
+result	i:4294967296	f:nan	float64
+result	i:4294967296	c	complex128
+result	i:4294967296	true	int64
+result	i:-2147483649	i:0	int64
+result	i:-2147483649	i:1	int64
+result	i:-2147483649	i:-1	int64
+result	i:-2147483649	i:127	int64
+result	i:-2147483649	i:128	int64
+result	i:-2147483649	i:255	int64
+result	i:-2147483649	i:256	int64
+result	i:-2147483649	i:-128	int64
+result	i:-2147483649	i:-129	int64
+result	i:-2147483649	i:32768	int64
+result	i:-2147483649	i:65536	int64
+result	i:-2147483649	i:-32769	int64
+result	i:-2147483649	i:2147483648	int64
+result	i:-2147483649	i:4294967296	int64
+result	i:-2147483649	i:-2147483649	int64
+result	i:-2147483649	i:9223372036854775807	int64
+result	i:-2147483649	i:9223372036854775808	error
+result	i:-2147483649	i:18446744073709551615	error
+result	i:-2147483649	i:18446744073709551616	error
+result	i:-2147483649	i:-9223372036854775808	int64
+result	i:-2147483649	i:-9223372036854775809	error
+result	i:-2147483649	i:1267650600228229401496703205376	error
+result	i:-2147483649	i:-1267650600228229401496703205376	error
+result	i:-2147483649	f:0.0	float64
+result	i:-2147483649	f:1.0	float64
+result	i:-2147483649	f:-2.5	float64
+result	i:-2147483649	f:1e-10	float64
+result	i:-2147483649	f:64999.0	float64
+result	i:-2147483649	f:65000.0	float64
+result	i:-2147483649	f:65001.0	float64
+result	i:-2147483649	f:3.3e+38	float64
+result	i:-2147483649	f:3.4e+38	float64
+result	i:-2147483649	f:3.5e+38	float64
+result	i:-2147483649	f:1e+300	float64
+result	i:-2147483649	f:inf	float64
+result	i:-2147483649	f:-inf	float64
+result	i:-2147483649	f:nan	float64
+result	i:-2147483649	c	complex128
+result	i:-2147483649	true	int64
+result	i:9223372036854775807	i:0	int64
+result	i:9223372036854775807	i:1	int64
+result	i:9223372036854775807	i:-1	int64
+result	i:9223372036854775807	i:127	int64
+result	i:9223372036854775807	i:128	int64
+result	i:9223372036854775807	i:255	int64
+result	i:9223372036854775807	i:256	int64
+result	i:9223372036854775807	i:-128	int64
+result	i:9223372036854775807	i:-129	int64
+result	i:9223372036854775807	i:32768	int64
+result	i:9223372036854775807	i:65536	int64
+result	i:9223372036854775807	i:-32769	int64
+result	i:9223372036854775807	i:2147483648	int64
+result	i:9223372036854775807	i:4294967296	int64
+result	i:9223372036854775807	i:-2147483649	int64
+result	i:9223372036854775807	i:9223372036854775807	int64
+result	i:9223372036854775807	i:9223372036854775808	error
+result	i:9223372036854775807	i:18446744073709551615	error
+result	i:9223372036854775807	i:18446744073709551616	error
+result	i:9223372036854775807	i:-9223372036854775808	int64
+result	i:9223372036854775807	i:-9223372036854775809	error
+result	i:9223372036854775807	i:1267650600228229401496703205376	error
+result	i:9223372036854775807	i:-1267650600228229401496703205376	error
+result	i:9223372036854775807	f:0.0	float64
+result	i:9223372036854775807	f:1.0	float64
+result	i:9223372036854775807	f:-2.5	float64
+result	i:9223372036854775807	f:1e-10	float64
+result	i:9223372036854775807	f:64999.0	float64
+result	i:9223372036854775807	f:65000.0	float64
+result	i:9223372036854775807	f:65001.0	float64
+result	i:9223372036854775807	f:3.3e+38	float64
+result	i:9223372036854775807	f:3.4e+38	float64
+result	i:9223372036854775807	f:3.5e+38	float64
+result	i:9223372036854775807	f:1e+300	float64
+result	i:9223372036854775807	f:inf	float64
+result	i:9223372036854775807	f:-inf	float64
+result	i:9223372036854775807	f:nan	float64
+result	i:9223372036854775807	c	complex128
+result	i:9223372036854775807	true	int64
+result	i:9223372036854775808	i:0	error
+result	i:9223372036854775808	i:1	error
+result	i:9223372036854775808	i:-1	error
+result	i:9223372036854775808	i:127	error
+result	i:9223372036854775808	i:128	error
+result	i:9223372036854775808	i:255	error
+result	i:9223372036854775808	i:256	error
+result	i:9223372036854775808	i:-128	error
+result	i:9223372036854775808	i:-129	error
+result	i:9223372036854775808	i:32768	error
+result	i:9223372036854775808	i:65536	error
+result	i:9223372036854775808	i:-32769	error
+result	i:9223372036854775808	i:2147483648	error
+result	i:9223372036854775808	i:4294967296	error
+result	i:9223372036854775808	i:-2147483649	error
+result	i:9223372036854775808	i:9223372036854775807	error
+result	i:9223372036854775808	i:9223372036854775808	error
+result	i:9223372036854775808	i:18446744073709551615	error
+result	i:9223372036854775808	i:18446744073709551616	error
+result	i:9223372036854775808	i:-9223372036854775808	error
+result	i:9223372036854775808	i:-9223372036854775809	error
+result	i:9223372036854775808	i:1267650600228229401496703205376	error
+result	i:9223372036854775808	i:-1267650600228229401496703205376	error
+result	i:9223372036854775808	f:0.0	float64
+result	i:9223372036854775808	f:1.0	float64
+result	i:9223372036854775808	f:-2.5	float64
+result	i:9223372036854775808	f:1e-10	float64
+result	i:9223372036854775808	f:64999.0	float64
+result	i:9223372036854775808	f:65000.0	float64
+result	i:9223372036854775808	f:65001.0	float64
+result	i:9223372036854775808	f:3.3e+38	float64
+result	i:9223372036854775808	f:3.4e+38	float64
+result	i:9223372036854775808	f:3.5e+38	float64
+result	i:9223372036854775808	f:1e+300	float64
+result	i:9223372036854775808	f:inf	float64
+result	i:9223372036854775808	f:-inf	float64
+result	i:9223372036854775808	f:nan	float64
+result	i:9223372036854775808	c	complex128
+result	i:9223372036854775808	true	error
+result	i:18446744073709551615	i:0	error
+result	i:18446744073709551615	i:1	error
+result	i:18446744073709551615	i:-1	error
+result	i:18446744073709551615	i:127	error
+result	i:18446744073709551615	i:128	error
+result	i:18446744073709551615	i:255	error
+result	i:18446744073709551615	i:256	error
+result	i:18446744073709551615	i:-128	error
+result	i:18446744073709551615	i:-129	error
+result	i:18446744073709551615	i:32768	error
+result	i:18446744073709551615	i:65536	error
+result	i:18446744073709551615	i:-32769	error
+result	i:18446744073709551615	i:2147483648	error
+result	i:18446744073709551615	i:4294967296	error
+result	i:18446744073709551615	i:-2147483649	error
+result	i:18446744073709551615	i:9223372036854775807	error
+result	i:18446744073709551615	i:9223372036854775808	error
+result	i:18446744073709551615	i:18446744073709551615	error
+result	i:18446744073709551615	i:18446744073709551616	error
+result	i:18446744073709551615	i:-9223372036854775808	error
+result	i:18446744073709551615	i:-9223372036854775809	error
+result	i:18446744073709551615	i:1267650600228229401496703205376	error
+result	i:18446744073709551615	i:-1267650600228229401496703205376	error
+result	i:18446744073709551615	f:0.0	float64
+result	i:18446744073709551615	f:1.0	float64
+result	i:18446744073709551615	f:-2.5	float64
+result	i:18446744073709551615	f:1e-10	float64
+result	i:18446744073709551615	f:64999.0	float64
+result	i:18446744073709551615	f:65000.0	float64
+result	i:18446744073709551615	f:65001.0	float64
+result	i:18446744073709551615	f:3.3e+38	float64
+result	i:18446744073709551615	f:3.4e+38	float64
+result	i:18446744073709551615	f:3.5e+38	float64
+result	i:18446744073709551615	f:1e+300	float64
+result	i:18446744073709551615	f:inf	float64
+result	i:18446744073709551615	f:-inf	float64
+result	i:18446744073709551615	f:nan	float64
+result	i:18446744073709551615	c	complex128
+result	i:18446744073709551615	true	error
+result	i:18446744073709551616	i:0	error
+result	i:18446744073709551616	i:1	error
+result	i:18446744073709551616	i:-1	error
+result	i:18446744073709551616	i:127	error
+result	i:18446744073709551616	i:128	error
+result	i:18446744073709551616	i:255	error
+result	i:18446744073709551616	i:256	error
+result	i:18446744073709551616	i:-128	error
+result	i:18446744073709551616	i:-129	error
+result	i:18446744073709551616	i:32768	error
+result	i:18446744073709551616	i:65536	error
+result	i:18446744073709551616	i:-32769	error
+result	i:18446744073709551616	i:2147483648	error
+result	i:18446744073709551616	i:4294967296	error
+result	i:18446744073709551616	i:-2147483649	error
+result	i:18446744073709551616	i:9223372036854775807	error
+result	i:18446744073709551616	i:9223372036854775808	error
+result	i:18446744073709551616	i:18446744073709551615	error
+result	i:18446744073709551616	i:18446744073709551616	error
+result	i:18446744073709551616	i:-9223372036854775808	error
+result	i:18446744073709551616	i:-9223372036854775809	error
+result	i:18446744073709551616	i:1267650600228229401496703205376	error
+result	i:18446744073709551616	i:-1267650600228229401496703205376	error
+result	i:18446744073709551616	f:0.0	float64
+result	i:18446744073709551616	f:1.0	float64
+result	i:18446744073709551616	f:-2.5	float64
+result	i:18446744073709551616	f:1e-10	float64
+result	i:18446744073709551616	f:64999.0	float64
+result	i:18446744073709551616	f:65000.0	float64
+result	i:18446744073709551616	f:65001.0	float64
+result	i:18446744073709551616	f:3.3e+38	float64
+result	i:18446744073709551616	f:3.4e+38	float64
+result	i:18446744073709551616	f:3.5e+38	float64
+result	i:18446744073709551616	f:1e+300	float64
+result	i:18446744073709551616	f:inf	float64
+result	i:18446744073709551616	f:-inf	float64
+result	i:18446744073709551616	f:nan	float64
+result	i:18446744073709551616	c	complex128
+result	i:18446744073709551616	true	error
+result	i:-9223372036854775808	i:0	int64
+result	i:-9223372036854775808	i:1	int64
+result	i:-9223372036854775808	i:-1	int64
+result	i:-9223372036854775808	i:127	int64
+result	i:-9223372036854775808	i:128	int64
+result	i:-9223372036854775808	i:255	int64
+result	i:-9223372036854775808	i:256	int64
+result	i:-9223372036854775808	i:-128	int64
+result	i:-9223372036854775808	i:-129	int64
+result	i:-9223372036854775808	i:32768	int64
+result	i:-9223372036854775808	i:65536	int64
+result	i:-9223372036854775808	i:-32769	int64
+result	i:-9223372036854775808	i:2147483648	int64
+result	i:-9223372036854775808	i:4294967296	int64
+result	i:-9223372036854775808	i:-2147483649	int64
+result	i:-9223372036854775808	i:9223372036854775807	int64
+result	i:-9223372036854775808	i:9223372036854775808	error
+result	i:-9223372036854775808	i:18446744073709551615	error
+result	i:-9223372036854775808	i:18446744073709551616	error
+result	i:-9223372036854775808	i:-9223372036854775808	int64
+result	i:-9223372036854775808	i:-9223372036854775809	error
+result	i:-9223372036854775808	i:1267650600228229401496703205376	error
+result	i:-9223372036854775808	i:-1267650600228229401496703205376	error
+result	i:-9223372036854775808	f:0.0	float64
+result	i:-9223372036854775808	f:1.0	float64
+result	i:-9223372036854775808	f:-2.5	float64
+result	i:-9223372036854775808	f:1e-10	float64
+result	i:-9223372036854775808	f:64999.0	float64
+result	i:-9223372036854775808	f:65000.0	float64
+result	i:-9223372036854775808	f:65001.0	float64
+result	i:-9223372036854775808	f:3.3e+38	float64
+result	i:-9223372036854775808	f:3.4e+38	float64
+result	i:-9223372036854775808	f:3.5e+38	float64
+result	i:-9223372036854775808	f:1e+300	float64
+result	i:-9223372036854775808	f:inf	float64
+result	i:-9223372036854775808	f:-inf	float64
+result	i:-9223372036854775808	f:nan	float64
+result	i:-9223372036854775808	c	complex128
+result	i:-9223372036854775808	true	int64
+result	i:-9223372036854775809	i:0	error
+result	i:-9223372036854775809	i:1	error
+result	i:-9223372036854775809	i:-1	error
+result	i:-9223372036854775809	i:127	error
+result	i:-9223372036854775809	i:128	error
+result	i:-9223372036854775809	i:255	error
+result	i:-9223372036854775809	i:256	error
+result	i:-9223372036854775809	i:-128	error
+result	i:-9223372036854775809	i:-129	error
+result	i:-9223372036854775809	i:32768	error
+result	i:-9223372036854775809	i:65536	error
+result	i:-9223372036854775809	i:-32769	error
+result	i:-9223372036854775809	i:2147483648	error
+result	i:-9223372036854775809	i:4294967296	error
+result	i:-9223372036854775809	i:-2147483649	error
+result	i:-9223372036854775809	i:9223372036854775807	error
+result	i:-9223372036854775809	i:9223372036854775808	error
+result	i:-9223372036854775809	i:18446744073709551615	error
+result	i:-9223372036854775809	i:18446744073709551616	error
+result	i:-9223372036854775809	i:-9223372036854775808	error
+result	i:-9223372036854775809	i:-9223372036854775809	error
+result	i:-9223372036854775809	i:1267650600228229401496703205376	error
+result	i:-9223372036854775809	i:-1267650600228229401496703205376	error
+result	i:-9223372036854775809	f:0.0	float64
+result	i:-9223372036854775809	f:1.0	float64
+result	i:-9223372036854775809	f:-2.5	float64
+result	i:-9223372036854775809	f:1e-10	float64
+result	i:-9223372036854775809	f:64999.0	float64
+result	i:-9223372036854775809	f:65000.0	float64
+result	i:-9223372036854775809	f:65001.0	float64
+result	i:-9223372036854775809	f:3.3e+38	float64
+result	i:-9223372036854775809	f:3.4e+38	float64
+result	i:-9223372036854775809	f:3.5e+38	float64
+result	i:-9223372036854775809	f:1e+300	float64
+result	i:-9223372036854775809	f:inf	float64
+result	i:-9223372036854775809	f:-inf	float64
+result	i:-9223372036854775809	f:nan	float64
+result	i:-9223372036854775809	c	complex128
+result	i:-9223372036854775809	true	error
+result	i:1267650600228229401496703205376	i:0	error
+result	i:1267650600228229401496703205376	i:1	error
+result	i:1267650600228229401496703205376	i:-1	error
+result	i:1267650600228229401496703205376	i:127	error
+result	i:1267650600228229401496703205376	i:128	error
+result	i:1267650600228229401496703205376	i:255	error
+result	i:1267650600228229401496703205376	i:256	error
+result	i:1267650600228229401496703205376	i:-128	error
+result	i:1267650600228229401496703205376	i:-129	error
+result	i:1267650600228229401496703205376	i:32768	error
+result	i:1267650600228229401496703205376	i:65536	error
+result	i:1267650600228229401496703205376	i:-32769	error
+result	i:1267650600228229401496703205376	i:2147483648	error
+result	i:1267650600228229401496703205376	i:4294967296	error
+result	i:1267650600228229401496703205376	i:-2147483649	error
+result	i:1267650600228229401496703205376	i:9223372036854775807	error
+result	i:1267650600228229401496703205376	i:9223372036854775808	error
+result	i:1267650600228229401496703205376	i:18446744073709551615	error
+result	i:1267650600228229401496703205376	i:18446744073709551616	error
+result	i:1267650600228229401496703205376	i:-9223372036854775808	error
+result	i:1267650600228229401496703205376	i:-9223372036854775809	error
+result	i:1267650600228229401496703205376	i:1267650600228229401496703205376	error
+result	i:1267650600228229401496703205376	i:-1267650600228229401496703205376	error
+result	i:1267650600228229401496703205376	f:0.0	float64
+result	i:1267650600228229401496703205376	f:1.0	float64
+result	i:1267650600228229401496703205376	f:-2.5	float64
+result	i:1267650600228229401496703205376	f:1e-10	float64
+result	i:1267650600228229401496703205376	f:64999.0	float64
+result	i:1267650600228229401496703205376	f:65000.0	float64
+result	i:1267650600228229401496703205376	f:65001.0	float64
+result	i:1267650600228229401496703205376	f:3.3e+38	float64
+result	i:1267650600228229401496703205376	f:3.4e+38	float64
+result	i:1267650600228229401496703205376	f:3.5e+38	float64
+result	i:1267650600228229401496703205376	f:1e+300	float64
+result	i:1267650600228229401496703205376	f:inf	float64
+result	i:1267650600228229401496703205376	f:-inf	float64
+result	i:1267650600228229401496703205376	f:nan	float64
+result	i:1267650600228229401496703205376	c	complex128
+result	i:1267650600228229401496703205376	true	error
+result	i:-1267650600228229401496703205376	i:0	error
+result	i:-1267650600228229401496703205376	i:1	error
+result	i:-1267650600228229401496703205376	i:-1	error
+result	i:-1267650600228229401496703205376	i:127	error
+result	i:-1267650600228229401496703205376	i:128	error
+result	i:-1267650600228229401496703205376	i:255	error
+result	i:-1267650600228229401496703205376	i:256	error
+result	i:-1267650600228229401496703205376	i:-128	error
+result	i:-1267650600228229401496703205376	i:-129	error
+result	i:-1267650600228229401496703205376	i:32768	error
+result	i:-1267650600228229401496703205376	i:65536	error
+result	i:-1267650600228229401496703205376	i:-32769	error
+result	i:-1267650600228229401496703205376	i:2147483648	error
+result	i:-1267650600228229401496703205376	i:4294967296	error
+result	i:-1267650600228229401496703205376	i:-2147483649	error
+result	i:-1267650600228229401496703205376	i:9223372036854775807	error
+result	i:-1267650600228229401496703205376	i:9223372036854775808	error
+result	i:-1267650600228229401496703205376	i:18446744073709551615	error
+result	i:-1267650600228229401496703205376	i:18446744073709551616	error
+result	i:-1267650600228229401496703205376	i:-9223372036854775808	error
+result	i:-1267650600228229401496703205376	i:-9223372036854775809	error
+result	i:-1267650600228229401496703205376	i:1267650600228229401496703205376	error
+result	i:-1267650600228229401496703205376	i:-1267650600228229401496703205376	error
+result	i:-1267650600228229401496703205376	f:0.0	float64
+result	i:-1267650600228229401496703205376	f:1.0	float64
+result	i:-1267650600228229401496703205376	f:-2.5	float64
+result	i:-1267650600228229401496703205376	f:1e-10	float64
+result	i:-1267650600228229401496703205376	f:64999.0	float64
+result	i:-1267650600228229401496703205376	f:65000.0	float64
+result	i:-1267650600228229401496703205376	f:65001.0	float64
+result	i:-1267650600228229401496703205376	f:3.3e+38	float64
+result	i:-1267650600228229401496703205376	f:3.4e+38	float64
+result	i:-1267650600228229401496703205376	f:3.5e+38	float64
+result	i:-1267650600228229401496703205376	f:1e+300	float64
+result	i:-1267650600228229401496703205376	f:inf	float64
+result	i:-1267650600228229401496703205376	f:-inf	float64
+result	i:-1267650600228229401496703205376	f:nan	float64
+result	i:-1267650600228229401496703205376	c	complex128
+result	i:-1267650600228229401496703205376	true	error
+result	f:0.0	i:0	float64
+result	f:0.0	i:1	float64
+result	f:0.0	i:-1	float64
+result	f:0.0	i:127	float64
+result	f:0.0	i:128	float64
+result	f:0.0	i:255	float64
+result	f:0.0	i:256	float64
+result	f:0.0	i:-128	float64
+result	f:0.0	i:-129	float64
+result	f:0.0	i:32768	float64
+result	f:0.0	i:65536	float64
+result	f:0.0	i:-32769	float64
+result	f:0.0	i:2147483648	float64
+result	f:0.0	i:4294967296	float64
+result	f:0.0	i:-2147483649	float64
+result	f:0.0	i:9223372036854775807	float64
+result	f:0.0	i:9223372036854775808	float64
+result	f:0.0	i:18446744073709551615	float64
+result	f:0.0	i:18446744073709551616	float64
+result	f:0.0	i:-9223372036854775808	float64
+result	f:0.0	i:-9223372036854775809	float64
+result	f:0.0	i:1267650600228229401496703205376	float64
+result	f:0.0	i:-1267650600228229401496703205376	float64
+result	f:0.0	f:0.0	float64
+result	f:0.0	f:1.0	float64
+result	f:0.0	f:-2.5	float64
+result	f:0.0	f:1e-10	float64
+result	f:0.0	f:64999.0	float64
+result	f:0.0	f:65000.0	float64
+result	f:0.0	f:65001.0	float64
+result	f:0.0	f:3.3e+38	float64
+result	f:0.0	f:3.4e+38	float64
+result	f:0.0	f:3.5e+38	float64
+result	f:0.0	f:1e+300	float64
+result	f:0.0	f:inf	float64
+result	f:0.0	f:-inf	float64
+result	f:0.0	f:nan	float64
+result	f:0.0	c	complex128
+result	f:0.0	true	float64
+result	f:1.0	i:0	float64
+result	f:1.0	i:1	float64
+result	f:1.0	i:-1	float64
+result	f:1.0	i:127	float64
+result	f:1.0	i:128	float64
+result	f:1.0	i:255	float64
+result	f:1.0	i:256	float64
+result	f:1.0	i:-128	float64
+result	f:1.0	i:-129	float64
+result	f:1.0	i:32768	float64
+result	f:1.0	i:65536	float64
+result	f:1.0	i:-32769	float64
+result	f:1.0	i:2147483648	float64
+result	f:1.0	i:4294967296	float64
+result	f:1.0	i:-2147483649	float64
+result	f:1.0	i:9223372036854775807	float64
+result	f:1.0	i:9223372036854775808	float64
+result	f:1.0	i:18446744073709551615	float64
+result	f:1.0	i:18446744073709551616	float64
+result	f:1.0	i:-9223372036854775808	float64
+result	f:1.0	i:-9223372036854775809	float64
+result	f:1.0	i:1267650600228229401496703205376	float64
+result	f:1.0	i:-1267650600228229401496703205376	float64
+result	f:1.0	f:0.0	float64
+result	f:1.0	f:1.0	float64
+result	f:1.0	f:-2.5	float64
+result	f:1.0	f:1e-10	float64
+result	f:1.0	f:64999.0	float64
+result	f:1.0	f:65000.0	float64
+result	f:1.0	f:65001.0	float64
+result	f:1.0	f:3.3e+38	float64
+result	f:1.0	f:3.4e+38	float64
+result	f:1.0	f:3.5e+38	float64
+result	f:1.0	f:1e+300	float64
+result	f:1.0	f:inf	float64
+result	f:1.0	f:-inf	float64
+result	f:1.0	f:nan	float64
+result	f:1.0	c	complex128
+result	f:1.0	true	float64
+result	f:-2.5	i:0	float64
+result	f:-2.5	i:1	float64
+result	f:-2.5	i:-1	float64
+result	f:-2.5	i:127	float64
+result	f:-2.5	i:128	float64
+result	f:-2.5	i:255	float64
+result	f:-2.5	i:256	float64
+result	f:-2.5	i:-128	float64
+result	f:-2.5	i:-129	float64
+result	f:-2.5	i:32768	float64
+result	f:-2.5	i:65536	float64
+result	f:-2.5	i:-32769	float64
+result	f:-2.5	i:2147483648	float64
+result	f:-2.5	i:4294967296	float64
+result	f:-2.5	i:-2147483649	float64
+result	f:-2.5	i:9223372036854775807	float64
+result	f:-2.5	i:9223372036854775808	float64
+result	f:-2.5	i:18446744073709551615	float64
+result	f:-2.5	i:18446744073709551616	float64
+result	f:-2.5	i:-9223372036854775808	float64
+result	f:-2.5	i:-9223372036854775809	float64
+result	f:-2.5	i:1267650600228229401496703205376	float64
+result	f:-2.5	i:-1267650600228229401496703205376	float64
+result	f:-2.5	f:0.0	float64
+result	f:-2.5	f:1.0	float64
+result	f:-2.5	f:-2.5	float64
+result	f:-2.5	f:1e-10	float64
+result	f:-2.5	f:64999.0	float64
+result	f:-2.5	f:65000.0	float64
+result	f:-2.5	f:65001.0	float64
+result	f:-2.5	f:3.3e+38	float64
+result	f:-2.5	f:3.4e+38	float64
+result	f:-2.5	f:3.5e+38	float64
+result	f:-2.5	f:1e+300	float64
+result	f:-2.5	f:inf	float64
+result	f:-2.5	f:-inf	float64
+result	f:-2.5	f:nan	float64
+result	f:-2.5	c	complex128
+result	f:-2.5	true	float64
+result	f:1e-10	i:0	float64
+result	f:1e-10	i:1	float64
+result	f:1e-10	i:-1	float64
+result	f:1e-10	i:127	float64
+result	f:1e-10	i:128	float64
+result	f:1e-10	i:255	float64
+result	f:1e-10	i:256	float64
+result	f:1e-10	i:-128	float64
+result	f:1e-10	i:-129	float64
+result	f:1e-10	i:32768	float64
+result	f:1e-10	i:65536	float64
+result	f:1e-10	i:-32769	float64
+result	f:1e-10	i:2147483648	float64
+result	f:1e-10	i:4294967296	float64
+result	f:1e-10	i:-2147483649	float64
+result	f:1e-10	i:9223372036854775807	float64
+result	f:1e-10	i:9223372036854775808	float64
+result	f:1e-10	i:18446744073709551615	float64
+result	f:1e-10	i:18446744073709551616	float64
+result	f:1e-10	i:-9223372036854775808	float64
+result	f:1e-10	i:-9223372036854775809	float64
+result	f:1e-10	i:1267650600228229401496703205376	float64
+result	f:1e-10	i:-1267650600228229401496703205376	float64
+result	f:1e-10	f:0.0	float64
+result	f:1e-10	f:1.0	float64
+result	f:1e-10	f:-2.5	float64
+result	f:1e-10	f:1e-10	float64
+result	f:1e-10	f:64999.0	float64
+result	f:1e-10	f:65000.0	float64
+result	f:1e-10	f:65001.0	float64
+result	f:1e-10	f:3.3e+38	float64
+result	f:1e-10	f:3.4e+38	float64
+result	f:1e-10	f:3.5e+38	float64
+result	f:1e-10	f:1e+300	float64
+result	f:1e-10	f:inf	float64
+result	f:1e-10	f:-inf	float64
+result	f:1e-10	f:nan	float64
+result	f:1e-10	c	complex128
+result	f:1e-10	true	float64
+result	f:64999.0	i:0	float64
+result	f:64999.0	i:1	float64
+result	f:64999.0	i:-1	float64
+result	f:64999.0	i:127	float64
+result	f:64999.0	i:128	float64
+result	f:64999.0	i:255	float64
+result	f:64999.0	i:256	float64
+result	f:64999.0	i:-128	float64
+result	f:64999.0	i:-129	float64
+result	f:64999.0	i:32768	float64
+result	f:64999.0	i:65536	float64
+result	f:64999.0	i:-32769	float64
+result	f:64999.0	i:2147483648	float64
+result	f:64999.0	i:4294967296	float64
+result	f:64999.0	i:-2147483649	float64
+result	f:64999.0	i:9223372036854775807	float64
+result	f:64999.0	i:9223372036854775808	float64
+result	f:64999.0	i:18446744073709551615	float64
+result	f:64999.0	i:18446744073709551616	float64
+result	f:64999.0	i:-9223372036854775808	float64
+result	f:64999.0	i:-9223372036854775809	float64
+result	f:64999.0	i:1267650600228229401496703205376	float64
+result	f:64999.0	i:-1267650600228229401496703205376	float64
+result	f:64999.0	f:0.0	float64
+result	f:64999.0	f:1.0	float64
+result	f:64999.0	f:-2.5	float64
+result	f:64999.0	f:1e-10	float64
+result	f:64999.0	f:64999.0	float64
+result	f:64999.0	f:65000.0	float64
+result	f:64999.0	f:65001.0	float64
+result	f:64999.0	f:3.3e+38	float64
+result	f:64999.0	f:3.4e+38	float64
+result	f:64999.0	f:3.5e+38	float64
+result	f:64999.0	f:1e+300	float64
+result	f:64999.0	f:inf	float64
+result	f:64999.0	f:-inf	float64
+result	f:64999.0	f:nan	float64
+result	f:64999.0	c	complex128
+result	f:64999.0	true	float64
+result	f:65000.0	i:0	float64
+result	f:65000.0	i:1	float64
+result	f:65000.0	i:-1	float64
+result	f:65000.0	i:127	float64
+result	f:65000.0	i:128	float64
+result	f:65000.0	i:255	float64
+result	f:65000.0	i:256	float64
+result	f:65000.0	i:-128	float64
+result	f:65000.0	i:-129	float64
+result	f:65000.0	i:32768	float64
+result	f:65000.0	i:65536	float64
+result	f:65000.0	i:-32769	float64
+result	f:65000.0	i:2147483648	float64
+result	f:65000.0	i:4294967296	float64
+result	f:65000.0	i:-2147483649	float64
+result	f:65000.0	i:9223372036854775807	float64
+result	f:65000.0	i:9223372036854775808	float64
+result	f:65000.0	i:18446744073709551615	float64
+result	f:65000.0	i:18446744073709551616	float64
+result	f:65000.0	i:-9223372036854775808	float64
+result	f:65000.0	i:-9223372036854775809	float64
+result	f:65000.0	i:1267650600228229401496703205376	float64
+result	f:65000.0	i:-1267650600228229401496703205376	float64
+result	f:65000.0	f:0.0	float64
+result	f:65000.0	f:1.0	float64
+result	f:65000.0	f:-2.5	float64
+result	f:65000.0	f:1e-10	float64
+result	f:65000.0	f:64999.0	float64
+result	f:65000.0	f:65000.0	float64
+result	f:65000.0	f:65001.0	float64
+result	f:65000.0	f:3.3e+38	float64
+result	f:65000.0	f:3.4e+38	float64
+result	f:65000.0	f:3.5e+38	float64
+result	f:65000.0	f:1e+300	float64
+result	f:65000.0	f:inf	float64
+result	f:65000.0	f:-inf	float64
+result	f:65000.0	f:nan	float64
+result	f:65000.0	c	complex128
+result	f:65000.0	true	float64
+result	f:65001.0	i:0	float64
+result	f:65001.0	i:1	float64
+result	f:65001.0	i:-1	float64
+result	f:65001.0	i:127	float64
+result	f:65001.0	i:128	float64
+result	f:65001.0	i:255	float64
+result	f:65001.0	i:256	float64
+result	f:65001.0	i:-128	float64
+result	f:65001.0	i:-129	float64
+result	f:65001.0	i:32768	float64
+result	f:65001.0	i:65536	float64
+result	f:65001.0	i:-32769	float64
+result	f:65001.0	i:2147483648	float64
+result	f:65001.0	i:4294967296	float64
+result	f:65001.0	i:-2147483649	float64
+result	f:65001.0	i:9223372036854775807	float64
+result	f:65001.0	i:9223372036854775808	float64
+result	f:65001.0	i:18446744073709551615	float64
+result	f:65001.0	i:18446744073709551616	float64
+result	f:65001.0	i:-9223372036854775808	float64
+result	f:65001.0	i:-9223372036854775809	float64
+result	f:65001.0	i:1267650600228229401496703205376	float64
+result	f:65001.0	i:-1267650600228229401496703205376	float64
+result	f:65001.0	f:0.0	float64
+result	f:65001.0	f:1.0	float64
+result	f:65001.0	f:-2.5	float64
+result	f:65001.0	f:1e-10	float64
+result	f:65001.0	f:64999.0	float64
+result	f:65001.0	f:65000.0	float64
+result	f:65001.0	f:65001.0	float64
+result	f:65001.0	f:3.3e+38	float64
+result	f:65001.0	f:3.4e+38	float64
+result	f:65001.0	f:3.5e+38	float64
+result	f:65001.0	f:1e+300	float64
+result	f:65001.0	f:inf	float64
+result	f:65001.0	f:-inf	float64
+result	f:65001.0	f:nan	float64
+result	f:65001.0	c	complex128
+result	f:65001.0	true	float64
+result	f:3.3e+38	i:0	float64
+result	f:3.3e+38	i:1	float64
+result	f:3.3e+38	i:-1	float64
+result	f:3.3e+38	i:127	float64
+result	f:3.3e+38	i:128	float64
+result	f:3.3e+38	i:255	float64
+result	f:3.3e+38	i:256	float64
+result	f:3.3e+38	i:-128	float64
+result	f:3.3e+38	i:-129	float64
+result	f:3.3e+38	i:32768	float64
+result	f:3.3e+38	i:65536	float64
+result	f:3.3e+38	i:-32769	float64
+result	f:3.3e+38	i:2147483648	float64
+result	f:3.3e+38	i:4294967296	float64
+result	f:3.3e+38	i:-2147483649	float64
+result	f:3.3e+38	i:9223372036854775807	float64
+result	f:3.3e+38	i:9223372036854775808	float64
+result	f:3.3e+38	i:18446744073709551615	float64
+result	f:3.3e+38	i:18446744073709551616	float64
+result	f:3.3e+38	i:-9223372036854775808	float64
+result	f:3.3e+38	i:-9223372036854775809	float64
+result	f:3.3e+38	i:1267650600228229401496703205376	float64
+result	f:3.3e+38	i:-1267650600228229401496703205376	float64
+result	f:3.3e+38	f:0.0	float64
+result	f:3.3e+38	f:1.0	float64
+result	f:3.3e+38	f:-2.5	float64
+result	f:3.3e+38	f:1e-10	float64
+result	f:3.3e+38	f:64999.0	float64
+result	f:3.3e+38	f:65000.0	float64
+result	f:3.3e+38	f:65001.0	float64
+result	f:3.3e+38	f:3.3e+38	float64
+result	f:3.3e+38	f:3.4e+38	float64
+result	f:3.3e+38	f:3.5e+38	float64
+result	f:3.3e+38	f:1e+300	float64
+result	f:3.3e+38	f:inf	float64
+result	f:3.3e+38	f:-inf	float64
+result	f:3.3e+38	f:nan	float64
+result	f:3.3e+38	c	complex128
+result	f:3.3e+38	true	float64
+result	f:3.4e+38	i:0	float64
+result	f:3.4e+38	i:1	float64
+result	f:3.4e+38	i:-1	float64
+result	f:3.4e+38	i:127	float64
+result	f:3.4e+38	i:128	float64
+result	f:3.4e+38	i:255	float64
+result	f:3.4e+38	i:256	float64
+result	f:3.4e+38	i:-128	float64
+result	f:3.4e+38	i:-129	float64
+result	f:3.4e+38	i:32768	float64
+result	f:3.4e+38	i:65536	float64
+result	f:3.4e+38	i:-32769	float64
+result	f:3.4e+38	i:2147483648	float64
+result	f:3.4e+38	i:4294967296	float64
+result	f:3.4e+38	i:-2147483649	float64
+result	f:3.4e+38	i:9223372036854775807	float64
+result	f:3.4e+38	i:9223372036854775808	float64
+result	f:3.4e+38	i:18446744073709551615	float64
+result	f:3.4e+38	i:18446744073709551616	float64
+result	f:3.4e+38	i:-9223372036854775808	float64
+result	f:3.4e+38	i:-9223372036854775809	float64
+result	f:3.4e+38	i:1267650600228229401496703205376	float64
+result	f:3.4e+38	i:-1267650600228229401496703205376	float64
+result	f:3.4e+38	f:0.0	float64
+result	f:3.4e+38	f:1.0	float64
+result	f:3.4e+38	f:-2.5	float64
+result	f:3.4e+38	f:1e-10	float64
+result	f:3.4e+38	f:64999.0	float64
+result	f:3.4e+38	f:65000.0	float64
+result	f:3.4e+38	f:65001.0	float64
+result	f:3.4e+38	f:3.3e+38	float64
+result	f:3.4e+38	f:3.4e+38	float64
+result	f:3.4e+38	f:3.5e+38	float64
+result	f:3.4e+38	f:1e+300	float64
+result	f:3.4e+38	f:inf	float64
+result	f:3.4e+38	f:-inf	float64
+result	f:3.4e+38	f:nan	float64
+result	f:3.4e+38	c	complex128
+result	f:3.4e+38	true	float64
+result	f:3.5e+38	i:0	float64
+result	f:3.5e+38	i:1	float64
+result	f:3.5e+38	i:-1	float64
+result	f:3.5e+38	i:127	float64
+result	f:3.5e+38	i:128	float64
+result	f:3.5e+38	i:255	float64
+result	f:3.5e+38	i:256	float64
+result	f:3.5e+38	i:-128	float64
+result	f:3.5e+38	i:-129	float64
+result	f:3.5e+38	i:32768	float64
+result	f:3.5e+38	i:65536	float64
+result	f:3.5e+38	i:-32769	float64
+result	f:3.5e+38	i:2147483648	float64
+result	f:3.5e+38	i:4294967296	float64
+result	f:3.5e+38	i:-2147483649	float64
+result	f:3.5e+38	i:9223372036854775807	float64
+result	f:3.5e+38	i:9223372036854775808	float64
+result	f:3.5e+38	i:18446744073709551615	float64
+result	f:3.5e+38	i:18446744073709551616	float64
+result	f:3.5e+38	i:-9223372036854775808	float64
+result	f:3.5e+38	i:-9223372036854775809	float64
+result	f:3.5e+38	i:1267650600228229401496703205376	float64
+result	f:3.5e+38	i:-1267650600228229401496703205376	float64
+result	f:3.5e+38	f:0.0	float64
+result	f:3.5e+38	f:1.0	float64
+result	f:3.5e+38	f:-2.5	float64
+result	f:3.5e+38	f:1e-10	float64
+result	f:3.5e+38	f:64999.0	float64
+result	f:3.5e+38	f:65000.0	float64
+result	f:3.5e+38	f:65001.0	float64
+result	f:3.5e+38	f:3.3e+38	float64
+result	f:3.5e+38	f:3.4e+38	float64
+result	f:3.5e+38	f:3.5e+38	float64
+result	f:3.5e+38	f:1e+300	float64
+result	f:3.5e+38	f:inf	float64
+result	f:3.5e+38	f:-inf	float64
+result	f:3.5e+38	f:nan	float64
+result	f:3.5e+38	c	complex128
+result	f:3.5e+38	true	float64
+result	f:1e+300	i:0	float64
+result	f:1e+300	i:1	float64
+result	f:1e+300	i:-1	float64
+result	f:1e+300	i:127	float64
+result	f:1e+300	i:128	float64
+result	f:1e+300	i:255	float64
+result	f:1e+300	i:256	float64
+result	f:1e+300	i:-128	float64
+result	f:1e+300	i:-129	float64
+result	f:1e+300	i:32768	float64
+result	f:1e+300	i:65536	float64
+result	f:1e+300	i:-32769	float64
+result	f:1e+300	i:2147483648	float64
+result	f:1e+300	i:4294967296	float64
+result	f:1e+300	i:-2147483649	float64
+result	f:1e+300	i:9223372036854775807	float64
+result	f:1e+300	i:9223372036854775808	float64
+result	f:1e+300	i:18446744073709551615	float64
+result	f:1e+300	i:18446744073709551616	float64
+result	f:1e+300	i:-9223372036854775808	float64
+result	f:1e+300	i:-9223372036854775809	float64
+result	f:1e+300	i:1267650600228229401496703205376	float64
+result	f:1e+300	i:-1267650600228229401496703205376	float64
+result	f:1e+300	f:0.0	float64
+result	f:1e+300	f:1.0	float64
+result	f:1e+300	f:-2.5	float64
+result	f:1e+300	f:1e-10	float64
+result	f:1e+300	f:64999.0	float64
+result	f:1e+300	f:65000.0	float64
+result	f:1e+300	f:65001.0	float64
+result	f:1e+300	f:3.3e+38	float64
+result	f:1e+300	f:3.4e+38	float64
+result	f:1e+300	f:3.5e+38	float64
+result	f:1e+300	f:1e+300	float64
+result	f:1e+300	f:inf	float64
+result	f:1e+300	f:-inf	float64
+result	f:1e+300	f:nan	float64
+result	f:1e+300	c	complex128
+result	f:1e+300	true	float64
+result	f:inf	i:0	float64
+result	f:inf	i:1	float64
+result	f:inf	i:-1	float64
+result	f:inf	i:127	float64
+result	f:inf	i:128	float64
+result	f:inf	i:255	float64
+result	f:inf	i:256	float64
+result	f:inf	i:-128	float64
+result	f:inf	i:-129	float64
+result	f:inf	i:32768	float64
+result	f:inf	i:65536	float64
+result	f:inf	i:-32769	float64
+result	f:inf	i:2147483648	float64
+result	f:inf	i:4294967296	float64
+result	f:inf	i:-2147483649	float64
+result	f:inf	i:9223372036854775807	float64
+result	f:inf	i:9223372036854775808	float64
+result	f:inf	i:18446744073709551615	float64
+result	f:inf	i:18446744073709551616	float64
+result	f:inf	i:-9223372036854775808	float64
+result	f:inf	i:-9223372036854775809	float64
+result	f:inf	i:1267650600228229401496703205376	float64
+result	f:inf	i:-1267650600228229401496703205376	float64
+result	f:inf	f:0.0	float64
+result	f:inf	f:1.0	float64
+result	f:inf	f:-2.5	float64
+result	f:inf	f:1e-10	float64
+result	f:inf	f:64999.0	float64
+result	f:inf	f:65000.0	float64
+result	f:inf	f:65001.0	float64
+result	f:inf	f:3.3e+38	float64
+result	f:inf	f:3.4e+38	float64
+result	f:inf	f:3.5e+38	float64
+result	f:inf	f:1e+300	float64
+result	f:inf	f:inf	float64
+result	f:inf	f:-inf	float64
+result	f:inf	f:nan	float64
+result	f:inf	c	complex128
+result	f:inf	true	float64
+result	f:-inf	i:0	float64
+result	f:-inf	i:1	float64
+result	f:-inf	i:-1	float64
+result	f:-inf	i:127	float64
+result	f:-inf	i:128	float64
+result	f:-inf	i:255	float64
+result	f:-inf	i:256	float64
+result	f:-inf	i:-128	float64
+result	f:-inf	i:-129	float64
+result	f:-inf	i:32768	float64
+result	f:-inf	i:65536	float64
+result	f:-inf	i:-32769	float64
+result	f:-inf	i:2147483648	float64
+result	f:-inf	i:4294967296	float64
+result	f:-inf	i:-2147483649	float64
+result	f:-inf	i:9223372036854775807	float64
+result	f:-inf	i:9223372036854775808	float64
+result	f:-inf	i:18446744073709551615	float64
+result	f:-inf	i:18446744073709551616	float64
+result	f:-inf	i:-9223372036854775808	float64
+result	f:-inf	i:-9223372036854775809	float64
+result	f:-inf	i:1267650600228229401496703205376	float64
+result	f:-inf	i:-1267650600228229401496703205376	float64
+result	f:-inf	f:0.0	float64
+result	f:-inf	f:1.0	float64
+result	f:-inf	f:-2.5	float64
+result	f:-inf	f:1e-10	float64
+result	f:-inf	f:64999.0	float64
+result	f:-inf	f:65000.0	float64
+result	f:-inf	f:65001.0	float64
+result	f:-inf	f:3.3e+38	float64
+result	f:-inf	f:3.4e+38	float64
+result	f:-inf	f:3.5e+38	float64
+result	f:-inf	f:1e+300	float64
+result	f:-inf	f:inf	float64
+result	f:-inf	f:-inf	float64
+result	f:-inf	f:nan	float64
+result	f:-inf	c	complex128
+result	f:-inf	true	float64
+result	f:nan	i:0	float64
+result	f:nan	i:1	float64
+result	f:nan	i:-1	float64
+result	f:nan	i:127	float64
+result	f:nan	i:128	float64
+result	f:nan	i:255	float64
+result	f:nan	i:256	float64
+result	f:nan	i:-128	float64
+result	f:nan	i:-129	float64
+result	f:nan	i:32768	float64
+result	f:nan	i:65536	float64
+result	f:nan	i:-32769	float64
+result	f:nan	i:2147483648	float64
+result	f:nan	i:4294967296	float64
+result	f:nan	i:-2147483649	float64
+result	f:nan	i:9223372036854775807	float64
+result	f:nan	i:9223372036854775808	float64
+result	f:nan	i:18446744073709551615	float64
+result	f:nan	i:18446744073709551616	float64
+result	f:nan	i:-9223372036854775808	float64
+result	f:nan	i:-9223372036854775809	float64
+result	f:nan	i:1267650600228229401496703205376	float64
+result	f:nan	i:-1267650600228229401496703205376	float64
+result	f:nan	f:0.0	float64
+result	f:nan	f:1.0	float64
+result	f:nan	f:-2.5	float64
+result	f:nan	f:1e-10	float64
+result	f:nan	f:64999.0	float64
+result	f:nan	f:65000.0	float64
+result	f:nan	f:65001.0	float64
+result	f:nan	f:3.3e+38	float64
+result	f:nan	f:3.4e+38	float64
+result	f:nan	f:3.5e+38	float64
+result	f:nan	f:1e+300	float64
+result	f:nan	f:inf	float64
+result	f:nan	f:-inf	float64
+result	f:nan	f:nan	float64
+result	f:nan	c	complex128
+result	f:nan	true	float64
+result	c	i:0	complex128
+result	c	i:1	complex128
+result	c	i:-1	complex128
+result	c	i:127	complex128
+result	c	i:128	complex128
+result	c	i:255	complex128
+result	c	i:256	complex128
+result	c	i:-128	complex128
+result	c	i:-129	complex128
+result	c	i:32768	complex128
+result	c	i:65536	complex128
+result	c	i:-32769	complex128
+result	c	i:2147483648	complex128
+result	c	i:4294967296	complex128
+result	c	i:-2147483649	complex128
+result	c	i:9223372036854775807	complex128
+result	c	i:9223372036854775808	complex128
+result	c	i:18446744073709551615	complex128
+result	c	i:18446744073709551616	complex128
+result	c	i:-9223372036854775808	complex128
+result	c	i:-9223372036854775809	complex128
+result	c	i:1267650600228229401496703205376	complex128
+result	c	i:-1267650600228229401496703205376	complex128
+result	c	f:0.0	complex128
+result	c	f:1.0	complex128
+result	c	f:-2.5	complex128
+result	c	f:1e-10	complex128
+result	c	f:64999.0	complex128
+result	c	f:65000.0	complex128
+result	c	f:65001.0	complex128
+result	c	f:3.3e+38	complex128
+result	c	f:3.4e+38	complex128
+result	c	f:3.5e+38	complex128
+result	c	f:1e+300	complex128
+result	c	f:inf	complex128
+result	c	f:-inf	complex128
+result	c	f:nan	complex128
+result	c	c	complex128
+result	c	true	complex128
+result	true	i:0	int64
+result	true	i:1	int64
+result	true	i:-1	int64
+result	true	i:127	int64
+result	true	i:128	int64
+result	true	i:255	int64
+result	true	i:256	int64
+result	true	i:-128	int64
+result	true	i:-129	int64
+result	true	i:32768	int64
+result	true	i:65536	int64
+result	true	i:-32769	int64
+result	true	i:2147483648	int64
+result	true	i:4294967296	int64
+result	true	i:-2147483649	int64
+result	true	i:9223372036854775807	int64
+result	true	i:9223372036854775808	error
+result	true	i:18446744073709551615	error
+result	true	i:18446744073709551616	error
+result	true	i:-9223372036854775808	int64
+result	true	i:-9223372036854775809	error
+result	true	i:1267650600228229401496703205376	error
+result	true	i:-1267650600228229401496703205376	error
+result	true	f:0.0	float64
+result	true	f:1.0	float64
+result	true	f:-2.5	float64
+result	true	f:1e-10	float64
+result	true	f:64999.0	float64
+result	true	f:65000.0	float64
+result	true	f:65001.0	float64
+result	true	f:3.3e+38	float64
+result	true	f:3.4e+38	float64
+result	true	f:3.5e+38	float64
+result	true	f:1e+300	float64
+result	true	f:inf	float64
+result	true	f:-inf	float64
+result	true	f:nan	float64
+result	true	c	complex128
+result	true	true	bool
+result	bool	i:0	int64
+result	bool	i:1	int64
+result	bool	i:-1	int64
+result	bool	i:127	int64
+result	bool	i:128	int64
+result	bool	i:255	int64
+result	bool	i:256	int64
+result	bool	i:-128	int64
+result	bool	i:-129	int64
+result	bool	i:32768	int64
+result	bool	i:65536	int64
+result	bool	i:-32769	int64
+result	bool	i:2147483648	int64
+result	bool	i:4294967296	int64
+result	bool	i:-2147483649	int64
+result	bool	i:9223372036854775807	int64
+result	bool	i:9223372036854775808	error
+result	bool	i:18446744073709551615	error
+result	bool	i:18446744073709551616	error
+result	bool	i:-9223372036854775808	int64
+result	bool	i:-9223372036854775809	error
+result	bool	i:1267650600228229401496703205376	error
+result	bool	i:-1267650600228229401496703205376	error
+result	bool	f:0.0	float64
+result	bool	f:1.0	float64
+result	bool	f:-2.5	float64
+result	bool	f:1e-10	float64
+result	bool	f:64999.0	float64
+result	bool	f:65000.0	float64
+result	bool	f:65001.0	float64
+result	bool	f:3.3e+38	float64
+result	bool	f:3.4e+38	float64
+result	bool	f:3.5e+38	float64
+result	bool	f:1e+300	float64
+result	bool	f:inf	float64
+result	bool	f:-inf	float64
+result	bool	f:nan	float64
+result	bool	c	complex128
+result	bool	true	bool
+result	int8	i:0	int8
+result	int8	i:1	int8
+result	int8	i:-1	int8
+result	int8	i:127	int8
+result	int8	i:128	error
+result	int8	i:255	error
+result	int8	i:256	error
+result	int8	i:-128	int8
+result	int8	i:-129	error
+result	int8	i:32768	error
+result	int8	i:65536	error
+result	int8	i:-32769	error
+result	int8	i:2147483648	error
+result	int8	i:4294967296	error
+result	int8	i:-2147483649	error
+result	int8	i:9223372036854775807	error
+result	int8	i:9223372036854775808	error
+result	int8	i:18446744073709551615	error
+result	int8	i:18446744073709551616	error
+result	int8	i:-9223372036854775808	error
+result	int8	i:-9223372036854775809	error
+result	int8	i:1267650600228229401496703205376	error
+result	int8	i:-1267650600228229401496703205376	error
+result	int8	f:0.0	float64
+result	int8	f:1.0	float64
+result	int8	f:-2.5	float64
+result	int8	f:1e-10	float64
+result	int8	f:64999.0	float64
+result	int8	f:65000.0	float64
+result	int8	f:65001.0	float64
+result	int8	f:3.3e+38	float64
+result	int8	f:3.4e+38	float64
+result	int8	f:3.5e+38	float64
+result	int8	f:1e+300	float64
+result	int8	f:inf	float64
+result	int8	f:-inf	float64
+result	int8	f:nan	float64
+result	int8	c	complex128
+result	int8	true	int8
+result	uint8	i:0	uint8
+result	uint8	i:1	uint8
+result	uint8	i:-1	error
+result	uint8	i:127	uint8
+result	uint8	i:128	uint8
+result	uint8	i:255	uint8
+result	uint8	i:256	error
+result	uint8	i:-128	error
+result	uint8	i:-129	error
+result	uint8	i:32768	error
+result	uint8	i:65536	error
+result	uint8	i:-32769	error
+result	uint8	i:2147483648	error
+result	uint8	i:4294967296	error
+result	uint8	i:-2147483649	error
+result	uint8	i:9223372036854775807	error
+result	uint8	i:9223372036854775808	error
+result	uint8	i:18446744073709551615	error
+result	uint8	i:18446744073709551616	error
+result	uint8	i:-9223372036854775808	error
+result	uint8	i:-9223372036854775809	error
+result	uint8	i:1267650600228229401496703205376	error
+result	uint8	i:-1267650600228229401496703205376	error
+result	uint8	f:0.0	float64
+result	uint8	f:1.0	float64
+result	uint8	f:-2.5	float64
+result	uint8	f:1e-10	float64
+result	uint8	f:64999.0	float64
+result	uint8	f:65000.0	float64
+result	uint8	f:65001.0	float64
+result	uint8	f:3.3e+38	float64
+result	uint8	f:3.4e+38	float64
+result	uint8	f:3.5e+38	float64
+result	uint8	f:1e+300	float64
+result	uint8	f:inf	float64
+result	uint8	f:-inf	float64
+result	uint8	f:nan	float64
+result	uint8	c	complex128
+result	uint8	true	uint8
+result	int16	i:0	int16
+result	int16	i:1	int16
+result	int16	i:-1	int16
+result	int16	i:127	int16
+result	int16	i:128	int16
+result	int16	i:255	int16
+result	int16	i:256	int16
+result	int16	i:-128	int16
+result	int16	i:-129	int16
+result	int16	i:32768	error
+result	int16	i:65536	error
+result	int16	i:-32769	error
+result	int16	i:2147483648	error
+result	int16	i:4294967296	error
+result	int16	i:-2147483649	error
+result	int16	i:9223372036854775807	error
+result	int16	i:9223372036854775808	error
+result	int16	i:18446744073709551615	error
+result	int16	i:18446744073709551616	error
+result	int16	i:-9223372036854775808	error
+result	int16	i:-9223372036854775809	error
+result	int16	i:1267650600228229401496703205376	error
+result	int16	i:-1267650600228229401496703205376	error
+result	int16	f:0.0	float64
+result	int16	f:1.0	float64
+result	int16	f:-2.5	float64
+result	int16	f:1e-10	float64
+result	int16	f:64999.0	float64
+result	int16	f:65000.0	float64
+result	int16	f:65001.0	float64
+result	int16	f:3.3e+38	float64
+result	int16	f:3.4e+38	float64
+result	int16	f:3.5e+38	float64
+result	int16	f:1e+300	float64
+result	int16	f:inf	float64
+result	int16	f:-inf	float64
+result	int16	f:nan	float64
+result	int16	c	complex128
+result	int16	true	int16
+result	uint16	i:0	uint16
+result	uint16	i:1	uint16
+result	uint16	i:-1	error
+result	uint16	i:127	uint16
+result	uint16	i:128	uint16
+result	uint16	i:255	uint16
+result	uint16	i:256	uint16
+result	uint16	i:-128	error
+result	uint16	i:-129	error
+result	uint16	i:32768	uint16
+result	uint16	i:65536	error
+result	uint16	i:-32769	error
+result	uint16	i:2147483648	error
+result	uint16	i:4294967296	error
+result	uint16	i:-2147483649	error
+result	uint16	i:9223372036854775807	error
+result	uint16	i:9223372036854775808	error
+result	uint16	i:18446744073709551615	error
+result	uint16	i:18446744073709551616	error
+result	uint16	i:-9223372036854775808	error
+result	uint16	i:-9223372036854775809	error
+result	uint16	i:1267650600228229401496703205376	error
+result	uint16	i:-1267650600228229401496703205376	error
+result	uint16	f:0.0	float64
+result	uint16	f:1.0	float64
+result	uint16	f:-2.5	float64
+result	uint16	f:1e-10	float64
+result	uint16	f:64999.0	float64
+result	uint16	f:65000.0	float64
+result	uint16	f:65001.0	float64
+result	uint16	f:3.3e+38	float64
+result	uint16	f:3.4e+38	float64
+result	uint16	f:3.5e+38	float64
+result	uint16	f:1e+300	float64
+result	uint16	f:inf	float64
+result	uint16	f:-inf	float64
+result	uint16	f:nan	float64
+result	uint16	c	complex128
+result	uint16	true	uint16
+result	int32	i:0	int32
+result	int32	i:1	int32
+result	int32	i:-1	int32
+result	int32	i:127	int32
+result	int32	i:128	int32
+result	int32	i:255	int32
+result	int32	i:256	int32
+result	int32	i:-128	int32
+result	int32	i:-129	int32
+result	int32	i:32768	int32
+result	int32	i:65536	int32
+result	int32	i:-32769	int32
+result	int32	i:2147483648	error
+result	int32	i:4294967296	error
+result	int32	i:-2147483649	error
+result	int32	i:9223372036854775807	error
+result	int32	i:9223372036854775808	error
+result	int32	i:18446744073709551615	error
+result	int32	i:18446744073709551616	error
+result	int32	i:-9223372036854775808	error
+result	int32	i:-9223372036854775809	error
+result	int32	i:1267650600228229401496703205376	error
+result	int32	i:-1267650600228229401496703205376	error
+result	int32	f:0.0	float64
+result	int32	f:1.0	float64
+result	int32	f:-2.5	float64
+result	int32	f:1e-10	float64
+result	int32	f:64999.0	float64
+result	int32	f:65000.0	float64
+result	int32	f:65001.0	float64
+result	int32	f:3.3e+38	float64
+result	int32	f:3.4e+38	float64
+result	int32	f:3.5e+38	float64
+result	int32	f:1e+300	float64
+result	int32	f:inf	float64
+result	int32	f:-inf	float64
+result	int32	f:nan	float64
+result	int32	c	complex128
+result	int32	true	int32
+result	uint32	i:0	uint32
+result	uint32	i:1	uint32
+result	uint32	i:-1	error
+result	uint32	i:127	uint32
+result	uint32	i:128	uint32
+result	uint32	i:255	uint32
+result	uint32	i:256	uint32
+result	uint32	i:-128	error
+result	uint32	i:-129	error
+result	uint32	i:32768	uint32
+result	uint32	i:65536	uint32
+result	uint32	i:-32769	error
+result	uint32	i:2147483648	uint32
+result	uint32	i:4294967296	error
+result	uint32	i:-2147483649	error
+result	uint32	i:9223372036854775807	error
+result	uint32	i:9223372036854775808	error
+result	uint32	i:18446744073709551615	error
+result	uint32	i:18446744073709551616	error
+result	uint32	i:-9223372036854775808	error
+result	uint32	i:-9223372036854775809	error
+result	uint32	i:1267650600228229401496703205376	error
+result	uint32	i:-1267650600228229401496703205376	error
+result	uint32	f:0.0	float64
+result	uint32	f:1.0	float64
+result	uint32	f:-2.5	float64
+result	uint32	f:1e-10	float64
+result	uint32	f:64999.0	float64
+result	uint32	f:65000.0	float64
+result	uint32	f:65001.0	float64
+result	uint32	f:3.3e+38	float64
+result	uint32	f:3.4e+38	float64
+result	uint32	f:3.5e+38	float64
+result	uint32	f:1e+300	float64
+result	uint32	f:inf	float64
+result	uint32	f:-inf	float64
+result	uint32	f:nan	float64
+result	uint32	c	complex128
+result	uint32	true	uint32
+result	int64	i:0	int64
+result	int64	i:1	int64
+result	int64	i:-1	int64
+result	int64	i:127	int64
+result	int64	i:128	int64
+result	int64	i:255	int64
+result	int64	i:256	int64
+result	int64	i:-128	int64
+result	int64	i:-129	int64
+result	int64	i:32768	int64
+result	int64	i:65536	int64
+result	int64	i:-32769	int64
+result	int64	i:2147483648	int64
+result	int64	i:4294967296	int64
+result	int64	i:-2147483649	int64
+result	int64	i:9223372036854775807	int64
+result	int64	i:9223372036854775808	error
+result	int64	i:18446744073709551615	error
+result	int64	i:18446744073709551616	error
+result	int64	i:-9223372036854775808	int64
+result	int64	i:-9223372036854775809	error
+result	int64	i:1267650600228229401496703205376	error
+result	int64	i:-1267650600228229401496703205376	error
+result	int64	f:0.0	float64
+result	int64	f:1.0	float64
+result	int64	f:-2.5	float64
+result	int64	f:1e-10	float64
+result	int64	f:64999.0	float64
+result	int64	f:65000.0	float64
+result	int64	f:65001.0	float64
+result	int64	f:3.3e+38	float64
+result	int64	f:3.4e+38	float64
+result	int64	f:3.5e+38	float64
+result	int64	f:1e+300	float64
+result	int64	f:inf	float64
+result	int64	f:-inf	float64
+result	int64	f:nan	float64
+result	int64	c	complex128
+result	int64	true	int64
+result	uint64	i:0	uint64
+result	uint64	i:1	uint64
+result	uint64	i:-1	error
+result	uint64	i:127	uint64
+result	uint64	i:128	uint64
+result	uint64	i:255	uint64
+result	uint64	i:256	uint64
+result	uint64	i:-128	error
+result	uint64	i:-129	error
+result	uint64	i:32768	uint64
+result	uint64	i:65536	uint64
+result	uint64	i:-32769	error
+result	uint64	i:2147483648	uint64
+result	uint64	i:4294967296	uint64
+result	uint64	i:-2147483649	error
+result	uint64	i:9223372036854775807	uint64
+result	uint64	i:9223372036854775808	uint64
+result	uint64	i:18446744073709551615	uint64
+result	uint64	i:18446744073709551616	error
+result	uint64	i:-9223372036854775808	error
+result	uint64	i:-9223372036854775809	error
+result	uint64	i:1267650600228229401496703205376	error
+result	uint64	i:-1267650600228229401496703205376	error
+result	uint64	f:0.0	float64
+result	uint64	f:1.0	float64
+result	uint64	f:-2.5	float64
+result	uint64	f:1e-10	float64
+result	uint64	f:64999.0	float64
+result	uint64	f:65000.0	float64
+result	uint64	f:65001.0	float64
+result	uint64	f:3.3e+38	float64
+result	uint64	f:3.4e+38	float64
+result	uint64	f:3.5e+38	float64
+result	uint64	f:1e+300	float64
+result	uint64	f:inf	float64
+result	uint64	f:-inf	float64
+result	uint64	f:nan	float64
+result	uint64	c	complex128
+result	uint64	true	uint64
+result	float32	i:0	float32
+result	float32	i:1	float32
+result	float32	i:-1	float32
+result	float32	i:127	float32
+result	float32	i:128	float32
+result	float32	i:255	float32
+result	float32	i:256	float32
+result	float32	i:-128	float32
+result	float32	i:-129	float32
+result	float32	i:32768	float32
+result	float32	i:65536	float32
+result	float32	i:-32769	float32
+result	float32	i:2147483648	float32
+result	float32	i:4294967296	float32
+result	float32	i:-2147483649	float32
+result	float32	i:9223372036854775807	float32
+result	float32	i:9223372036854775808	float32
+result	float32	i:18446744073709551615	float32
+result	float32	i:18446744073709551616	float32
+result	float32	i:-9223372036854775808	float32
+result	float32	i:-9223372036854775809	float32
+result	float32	i:1267650600228229401496703205376	float32
+result	float32	i:-1267650600228229401496703205376	float32
+result	float32	f:0.0	float32
+result	float32	f:1.0	float32
+result	float32	f:-2.5	float32
+result	float32	f:1e-10	float32
+result	float32	f:64999.0	float32
+result	float32	f:65000.0	float32
+result	float32	f:65001.0	float32
+result	float32	f:3.3e+38	float32
+result	float32	f:3.4e+38	float32
+result	float32	f:3.5e+38	float32
+result	float32	f:1e+300	float32
+result	float32	f:inf	float32
+result	float32	f:-inf	float32
+result	float32	f:nan	float32
+result	float32	c	complex64
+result	float32	true	float32
+result	float64	i:0	float64
+result	float64	i:1	float64
+result	float64	i:-1	float64
+result	float64	i:127	float64
+result	float64	i:128	float64
+result	float64	i:255	float64
+result	float64	i:256	float64
+result	float64	i:-128	float64
+result	float64	i:-129	float64
+result	float64	i:32768	float64
+result	float64	i:65536	float64
+result	float64	i:-32769	float64
+result	float64	i:2147483648	float64
+result	float64	i:4294967296	float64
+result	float64	i:-2147483649	float64
+result	float64	i:9223372036854775807	float64
+result	float64	i:9223372036854775808	float64
+result	float64	i:18446744073709551615	float64
+result	float64	i:18446744073709551616	float64
+result	float64	i:-9223372036854775808	float64
+result	float64	i:-9223372036854775809	float64
+result	float64	i:1267650600228229401496703205376	float64
+result	float64	i:-1267650600228229401496703205376	float64
+result	float64	f:0.0	float64
+result	float64	f:1.0	float64
+result	float64	f:-2.5	float64
+result	float64	f:1e-10	float64
+result	float64	f:64999.0	float64
+result	float64	f:65000.0	float64
+result	float64	f:65001.0	float64
+result	float64	f:3.3e+38	float64
+result	float64	f:3.4e+38	float64
+result	float64	f:3.5e+38	float64
+result	float64	f:1e+300	float64
+result	float64	f:inf	float64
+result	float64	f:-inf	float64
+result	float64	f:nan	float64
+result	float64	c	complex128
+result	float64	true	float64
+result	complex64	i:0	complex64
+result	complex64	i:1	complex64
+result	complex64	i:-1	complex64
+result	complex64	i:127	complex64
+result	complex64	i:128	complex64
+result	complex64	i:255	complex64
+result	complex64	i:256	complex64
+result	complex64	i:-128	complex64
+result	complex64	i:-129	complex64
+result	complex64	i:32768	complex64
+result	complex64	i:65536	complex64
+result	complex64	i:-32769	complex64
+result	complex64	i:2147483648	complex64
+result	complex64	i:4294967296	complex64
+result	complex64	i:-2147483649	complex64
+result	complex64	i:9223372036854775807	complex64
+result	complex64	i:9223372036854775808	complex64
+result	complex64	i:18446744073709551615	complex64
+result	complex64	i:18446744073709551616	complex64
+result	complex64	i:-9223372036854775808	complex64
+result	complex64	i:-9223372036854775809	complex64
+result	complex64	i:1267650600228229401496703205376	complex64
+result	complex64	i:-1267650600228229401496703205376	complex64
+result	complex64	f:0.0	complex64
+result	complex64	f:1.0	complex64
+result	complex64	f:-2.5	complex64
+result	complex64	f:1e-10	complex64
+result	complex64	f:64999.0	complex64
+result	complex64	f:65000.0	complex64
+result	complex64	f:65001.0	complex64
+result	complex64	f:3.3e+38	complex64
+result	complex64	f:3.4e+38	complex64
+result	complex64	f:3.5e+38	complex64
+result	complex64	f:1e+300	complex64
+result	complex64	f:inf	complex64
+result	complex64	f:-inf	complex64
+result	complex64	f:nan	complex64
+result	complex64	c	complex64
+result	complex64	true	complex64
+result	complex128	i:0	complex128
+result	complex128	i:1	complex128
+result	complex128	i:-1	complex128
+result	complex128	i:127	complex128
+result	complex128	i:128	complex128
+result	complex128	i:255	complex128
+result	complex128	i:256	complex128
+result	complex128	i:-128	complex128
+result	complex128	i:-129	complex128
+result	complex128	i:32768	complex128
+result	complex128	i:65536	complex128
+result	complex128	i:-32769	complex128
+result	complex128	i:2147483648	complex128
+result	complex128	i:4294967296	complex128
+result	complex128	i:-2147483649	complex128
+result	complex128	i:9223372036854775807	complex128
+result	complex128	i:9223372036854775808	complex128
+result	complex128	i:18446744073709551615	complex128
+result	complex128	i:18446744073709551616	complex128
+result	complex128	i:-9223372036854775808	complex128
+result	complex128	i:-9223372036854775809	complex128
+result	complex128	i:1267650600228229401496703205376	complex128
+result	complex128	i:-1267650600228229401496703205376	complex128
+result	complex128	f:0.0	complex128
+result	complex128	f:1.0	complex128
+result	complex128	f:-2.5	complex128
+result	complex128	f:1e-10	complex128
+result	complex128	f:64999.0	complex128
+result	complex128	f:65000.0	complex128
+result	complex128	f:65001.0	complex128
+result	complex128	f:3.3e+38	complex128
+result	complex128	f:3.4e+38	complex128
+result	complex128	f:3.5e+38	complex128
+result	complex128	f:1e+300	complex128
+result	complex128	f:inf	complex128
+result	complex128	f:-inf	complex128
+result	complex128	f:nan	complex128
+result	complex128	c	complex128
+result	complex128	true	complex128
+result	i:-1	bool	int64
+result	i:300	bool	int64
+result	i:9223372036854775808	bool	error
+result	f:1.0	bool	float64
+result	c	bool	complex128
+result	true	bool	bool
+result	i:-1	int8	int8
+result	i:300	int8	error
+result	i:9223372036854775808	int8	error
+result	f:1.0	int8	float64
+result	c	int8	complex128
+result	true	int8	int8
+result	i:-1	uint8	error
+result	i:300	uint8	error
+result	i:9223372036854775808	uint8	error
+result	f:1.0	uint8	float64
+result	c	uint8	complex128
+result	true	uint8	uint8
+result	i:-1	int16	int16
+result	i:300	int16	int16
+result	i:9223372036854775808	int16	error
+result	f:1.0	int16	float64
+result	c	int16	complex128
+result	true	int16	int16
+result	i:-1	uint16	error
+result	i:300	uint16	uint16
+result	i:9223372036854775808	uint16	error
+result	f:1.0	uint16	float64
+result	c	uint16	complex128
+result	true	uint16	uint16
+result	i:-1	int32	int32
+result	i:300	int32	int32
+result	i:9223372036854775808	int32	error
+result	f:1.0	int32	float64
+result	c	int32	complex128
+result	true	int32	int32
+result	i:-1	uint32	error
+result	i:300	uint32	uint32
+result	i:9223372036854775808	uint32	error
+result	f:1.0	uint32	float64
+result	c	uint32	complex128
+result	true	uint32	uint32
+result	i:-1	int64	int64
+result	i:300	int64	int64
+result	i:9223372036854775808	int64	error
+result	f:1.0	int64	float64
+result	c	int64	complex128
+result	true	int64	int64
+result	i:-1	uint64	error
+result	i:300	uint64	uint64
+result	i:9223372036854775808	uint64	uint64
+result	f:1.0	uint64	float64
+result	c	uint64	complex128
+result	true	uint64	uint64
+result	i:-1	float32	float32
+result	i:300	float32	float32
+result	i:9223372036854775808	float32	float32
+result	f:1.0	float32	float32
+result	c	float32	complex64
+result	true	float32	float32
+result	i:-1	float64	float64
+result	i:300	float64	float64
+result	i:9223372036854775808	float64	float64
+result	f:1.0	float64	float64
+result	c	float64	complex128
+result	true	float64	float64
+result	i:-1	complex64	complex64
+result	i:300	complex64	complex64
+result	i:9223372036854775808	complex64	complex64
+result	f:1.0	complex64	complex64
+result	c	complex64	complex64
+result	true	complex64	complex64
+result	i:-1	complex128	complex128
+result	i:300	complex128	complex128
+result	i:9223372036854775808	complex128	complex128
+result	f:1.0	complex128	complex128
+result	c	complex128	complex128
+result	true	complex128	complex128
+result	bool	bool	i:-1	int64
+result	bool	bool	i:300	int64
+result	bool	bool	i:9223372036854775808	error
+result	bool	bool	f:1.0	float64
+result	bool	bool	c	complex128
+result	bool	bool	true	bool
+result	bool	int8	i:-1	int8
+result	bool	int8	i:300	error
+result	bool	int8	i:9223372036854775808	error
+result	bool	int8	f:1.0	float64
+result	bool	int8	c	complex128
+result	bool	int8	true	int8
+result	bool	uint8	i:-1	error
+result	bool	uint8	i:300	error
+result	bool	uint8	i:9223372036854775808	error
+result	bool	uint8	f:1.0	float64
+result	bool	uint8	c	complex128
+result	bool	uint8	true	uint8
+result	bool	int16	i:-1	int16
+result	bool	int16	i:300	int16
+result	bool	int16	i:9223372036854775808	error
+result	bool	int16	f:1.0	float64
+result	bool	int16	c	complex128
+result	bool	int16	true	int16
+result	bool	uint16	i:-1	error
+result	bool	uint16	i:300	uint16
+result	bool	uint16	i:9223372036854775808	error
+result	bool	uint16	f:1.0	float64
+result	bool	uint16	c	complex128
+result	bool	uint16	true	uint16
+result	bool	int32	i:-1	int32
+result	bool	int32	i:300	int32
+result	bool	int32	i:9223372036854775808	error
+result	bool	int32	f:1.0	float64
+result	bool	int32	c	complex128
+result	bool	int32	true	int32
+result	bool	uint32	i:-1	error
+result	bool	uint32	i:300	uint32
+result	bool	uint32	i:9223372036854775808	error
+result	bool	uint32	f:1.0	float64
+result	bool	uint32	c	complex128
+result	bool	uint32	true	uint32
+result	bool	int64	i:-1	int64
+result	bool	int64	i:300	int64
+result	bool	int64	i:9223372036854775808	error
+result	bool	int64	f:1.0	float64
+result	bool	int64	c	complex128
+result	bool	int64	true	int64
+result	bool	uint64	i:-1	error
+result	bool	uint64	i:300	uint64
+result	bool	uint64	i:9223372036854775808	uint64
+result	bool	uint64	f:1.0	float64
+result	bool	uint64	c	complex128
+result	bool	uint64	true	uint64
+result	bool	float32	i:-1	float32
+result	bool	float32	i:300	float32
+result	bool	float32	i:9223372036854775808	float32
+result	bool	float32	f:1.0	float32
+result	bool	float32	c	complex64
+result	bool	float32	true	float32
+result	bool	float64	i:-1	float64
+result	bool	float64	i:300	float64
+result	bool	float64	i:9223372036854775808	float64
+result	bool	float64	f:1.0	float64
+result	bool	float64	c	complex128
+result	bool	float64	true	float64
+result	bool	complex64	i:-1	complex64
+result	bool	complex64	i:300	complex64
+result	bool	complex64	i:9223372036854775808	complex64
+result	bool	complex64	f:1.0	complex64
+result	bool	complex64	c	complex64
+result	bool	complex64	true	complex64
+result	bool	complex128	i:-1	complex128
+result	bool	complex128	i:300	complex128
+result	bool	complex128	i:9223372036854775808	complex128
+result	bool	complex128	f:1.0	complex128
+result	bool	complex128	c	complex128
+result	bool	complex128	true	complex128
+result	int8	bool	i:-1	int8
+result	int8	bool	i:300	error
+result	int8	bool	i:9223372036854775808	error
+result	int8	bool	f:1.0	float64
+result	int8	bool	c	complex128
+result	int8	bool	true	int8
+result	int8	int8	i:-1	int8
+result	int8	int8	i:300	error
+result	int8	int8	i:9223372036854775808	error
+result	int8	int8	f:1.0	float64
+result	int8	int8	c	complex128
+result	int8	int8	true	int8
+result	int8	uint8	i:-1	int16
+result	int8	uint8	i:300	int16
+result	int8	uint8	i:9223372036854775808	error
+result	int8	uint8	f:1.0	float64
+result	int8	uint8	c	complex128
+result	int8	uint8	true	int16
+result	int8	int16	i:-1	int16
+result	int8	int16	i:300	int16
+result	int8	int16	i:9223372036854775808	error
+result	int8	int16	f:1.0	float64
+result	int8	int16	c	complex128
+result	int8	int16	true	int16
+result	int8	uint16	i:-1	int32
+result	int8	uint16	i:300	int32
+result	int8	uint16	i:9223372036854775808	error
+result	int8	uint16	f:1.0	float64
+result	int8	uint16	c	complex128
+result	int8	uint16	true	int32
+result	int8	int32	i:-1	int32
+result	int8	int32	i:300	int32
+result	int8	int32	i:9223372036854775808	error
+result	int8	int32	f:1.0	float64
+result	int8	int32	c	complex128
+result	int8	int32	true	int32
+result	int8	uint32	i:-1	int64
+result	int8	uint32	i:300	int64
+result	int8	uint32	i:9223372036854775808	error
+result	int8	uint32	f:1.0	float64
+result	int8	uint32	c	complex128
+result	int8	uint32	true	int64
+result	int8	int64	i:-1	int64
+result	int8	int64	i:300	int64
+result	int8	int64	i:9223372036854775808	error
+result	int8	int64	f:1.0	float64
+result	int8	int64	c	complex128
+result	int8	int64	true	int64
+result	int8	uint64	i:-1	float64
+result	int8	uint64	i:300	float64
+result	int8	uint64	i:9223372036854775808	float64
+result	int8	uint64	f:1.0	float64
+result	int8	uint64	c	complex128
+result	int8	uint64	true	float64
+result	int8	float32	i:-1	float32
+result	int8	float32	i:300	float32
+result	int8	float32	i:9223372036854775808	float32
+result	int8	float32	f:1.0	float32
+result	int8	float32	c	complex64
+result	int8	float32	true	float32
+result	int8	float64	i:-1	float64
+result	int8	float64	i:300	float64
+result	int8	float64	i:9223372036854775808	float64
+result	int8	float64	f:1.0	float64
+result	int8	float64	c	complex128
+result	int8	float64	true	float64
+result	int8	complex64	i:-1	complex64
+result	int8	complex64	i:300	complex64
+result	int8	complex64	i:9223372036854775808	complex64
+result	int8	complex64	f:1.0	complex64
+result	int8	complex64	c	complex64
+result	int8	complex64	true	complex64
+result	int8	complex128	i:-1	complex128
+result	int8	complex128	i:300	complex128
+result	int8	complex128	i:9223372036854775808	complex128
+result	int8	complex128	f:1.0	complex128
+result	int8	complex128	c	complex128
+result	int8	complex128	true	complex128
+result	uint8	bool	i:-1	error
+result	uint8	bool	i:300	error
+result	uint8	bool	i:9223372036854775808	error
+result	uint8	bool	f:1.0	float64
+result	uint8	bool	c	complex128
+result	uint8	bool	true	uint8
+result	uint8	int8	i:-1	int16
+result	uint8	int8	i:300	int16
+result	uint8	int8	i:9223372036854775808	error
+result	uint8	int8	f:1.0	float64
+result	uint8	int8	c	complex128
+result	uint8	int8	true	int16
+result	uint8	uint8	i:-1	error
+result	uint8	uint8	i:300	error
+result	uint8	uint8	i:9223372036854775808	error
+result	uint8	uint8	f:1.0	float64
+result	uint8	uint8	c	complex128
+result	uint8	uint8	true	uint8
+result	uint8	int16	i:-1	int16
+result	uint8	int16	i:300	int16
+result	uint8	int16	i:9223372036854775808	error
+result	uint8	int16	f:1.0	float64
+result	uint8	int16	c	complex128
+result	uint8	int16	true	int16
+result	uint8	uint16	i:-1	error
+result	uint8	uint16	i:300	uint16
+result	uint8	uint16	i:9223372036854775808	error
+result	uint8	uint16	f:1.0	float64
+result	uint8	uint16	c	complex128
+result	uint8	uint16	true	uint16
+result	uint8	int32	i:-1	int32
+result	uint8	int32	i:300	int32
+result	uint8	int32	i:9223372036854775808	error
+result	uint8	int32	f:1.0	float64
+result	uint8	int32	c	complex128
+result	uint8	int32	true	int32
+result	uint8	uint32	i:-1	error
+result	uint8	uint32	i:300	uint32
+result	uint8	uint32	i:9223372036854775808	error
+result	uint8	uint32	f:1.0	float64
+result	uint8	uint32	c	complex128
+result	uint8	uint32	true	uint32
+result	uint8	int64	i:-1	int64
+result	uint8	int64	i:300	int64
+result	uint8	int64	i:9223372036854775808	error
+result	uint8	int64	f:1.0	float64
+result	uint8	int64	c	complex128
+result	uint8	int64	true	int64
+result	uint8	uint64	i:-1	error
+result	uint8	uint64	i:300	uint64
+result	uint8	uint64	i:9223372036854775808	uint64
+result	uint8	uint64	f:1.0	float64
+result	uint8	uint64	c	complex128
+result	uint8	uint64	true	uint64
+result	uint8	float32	i:-1	float32
+result	uint8	float32	i:300	float32
+result	uint8	float32	i:9223372036854775808	float32
+result	uint8	float32	f:1.0	float32
+result	uint8	float32	c	complex64
+result	uint8	float32	true	float32
+result	uint8	float64	i:-1	float64
+result	uint8	float64	i:300	float64
+result	uint8	float64	i:9223372036854775808	float64
+result	uint8	float64	f:1.0	float64
+result	uint8	float64	c	complex128
+result	uint8	float64	true	float64
+result	uint8	complex64	i:-1	complex64
+result	uint8	complex64	i:300	complex64
+result	uint8	complex64	i:9223372036854775808	complex64
+result	uint8	complex64	f:1.0	complex64
+result	uint8	complex64	c	complex64
+result	uint8	complex64	true	complex64
+result	uint8	complex128	i:-1	complex128
+result	uint8	complex128	i:300	complex128
+result	uint8	complex128	i:9223372036854775808	complex128
+result	uint8	complex128	f:1.0	complex128
+result	uint8	complex128	c	complex128
+result	uint8	complex128	true	complex128
+result	int16	bool	i:-1	int16
+result	int16	bool	i:300	int16
+result	int16	bool	i:9223372036854775808	error
+result	int16	bool	f:1.0	float64
+result	int16	bool	c	complex128
+result	int16	bool	true	int16
+result	int16	int8	i:-1	int16
+result	int16	int8	i:300	int16
+result	int16	int8	i:9223372036854775808	error
+result	int16	int8	f:1.0	float64
+result	int16	int8	c	complex128
+result	int16	int8	true	int16
+result	int16	uint8	i:-1	int16
+result	int16	uint8	i:300	int16
+result	int16	uint8	i:9223372036854775808	error
+result	int16	uint8	f:1.0	float64
+result	int16	uint8	c	complex128
+result	int16	uint8	true	int16
+result	int16	int16	i:-1	int16
+result	int16	int16	i:300	int16
+result	int16	int16	i:9223372036854775808	error
+result	int16	int16	f:1.0	float64
+result	int16	int16	c	complex128
+result	int16	int16	true	int16
+result	int16	uint16	i:-1	int32
+result	int16	uint16	i:300	int32
+result	int16	uint16	i:9223372036854775808	error
+result	int16	uint16	f:1.0	float64
+result	int16	uint16	c	complex128
+result	int16	uint16	true	int32
+result	int16	int32	i:-1	int32
+result	int16	int32	i:300	int32
+result	int16	int32	i:9223372036854775808	error
+result	int16	int32	f:1.0	float64
+result	int16	int32	c	complex128
+result	int16	int32	true	int32
+result	int16	uint32	i:-1	int64
+result	int16	uint32	i:300	int64
+result	int16	uint32	i:9223372036854775808	error
+result	int16	uint32	f:1.0	float64
+result	int16	uint32	c	complex128
+result	int16	uint32	true	int64
+result	int16	int64	i:-1	int64
+result	int16	int64	i:300	int64
+result	int16	int64	i:9223372036854775808	error
+result	int16	int64	f:1.0	float64
+result	int16	int64	c	complex128
+result	int16	int64	true	int64
+result	int16	uint64	i:-1	float64
+result	int16	uint64	i:300	float64
+result	int16	uint64	i:9223372036854775808	float64
+result	int16	uint64	f:1.0	float64
+result	int16	uint64	c	complex128
+result	int16	uint64	true	float64
+result	int16	float32	i:-1	float32
+result	int16	float32	i:300	float32
+result	int16	float32	i:9223372036854775808	float32
+result	int16	float32	f:1.0	float32
+result	int16	float32	c	complex64
+result	int16	float32	true	float32
+result	int16	float64	i:-1	float64
+result	int16	float64	i:300	float64
+result	int16	float64	i:9223372036854775808	float64
+result	int16	float64	f:1.0	float64
+result	int16	float64	c	complex128
+result	int16	float64	true	float64
+result	int16	complex64	i:-1	complex64
+result	int16	complex64	i:300	complex64
+result	int16	complex64	i:9223372036854775808	complex64
+result	int16	complex64	f:1.0	complex64
+result	int16	complex64	c	complex64
+result	int16	complex64	true	complex64
+result	int16	complex128	i:-1	complex128
+result	int16	complex128	i:300	complex128
+result	int16	complex128	i:9223372036854775808	complex128
+result	int16	complex128	f:1.0	complex128
+result	int16	complex128	c	complex128
+result	int16	complex128	true	complex128
+result	uint16	bool	i:-1	error
+result	uint16	bool	i:300	uint16
+result	uint16	bool	i:9223372036854775808	error
+result	uint16	bool	f:1.0	float64
+result	uint16	bool	c	complex128
+result	uint16	bool	true	uint16
+result	uint16	int8	i:-1	int32
+result	uint16	int8	i:300	int32
+result	uint16	int8	i:9223372036854775808	error
+result	uint16	int8	f:1.0	float64
+result	uint16	int8	c	complex128
+result	uint16	int8	true	int32
+result	uint16	uint8	i:-1	error
+result	uint16	uint8	i:300	uint16
+result	uint16	uint8	i:9223372036854775808	error
+result	uint16	uint8	f:1.0	float64
+result	uint16	uint8	c	complex128
+result	uint16	uint8	true	uint16
+result	uint16	int16	i:-1	int32
+result	uint16	int16	i:300	int32
+result	uint16	int16	i:9223372036854775808	error
+result	uint16	int16	f:1.0	float64
+result	uint16	int16	c	complex128
+result	uint16	int16	true	int32
+result	uint16	uint16	i:-1	error
+result	uint16	uint16	i:300	uint16
+result	uint16	uint16	i:9223372036854775808	error
+result	uint16	uint16	f:1.0	float64
+result	uint16	uint16	c	complex128
+result	uint16	uint16	true	uint16
+result	uint16	int32	i:-1	int32
+result	uint16	int32	i:300	int32
+result	uint16	int32	i:9223372036854775808	error
+result	uint16	int32	f:1.0	float64
+result	uint16	int32	c	complex128
+result	uint16	int32	true	int32
+result	uint16	uint32	i:-1	error
+result	uint16	uint32	i:300	uint32
+result	uint16	uint32	i:9223372036854775808	error
+result	uint16	uint32	f:1.0	float64
+result	uint16	uint32	c	complex128
+result	uint16	uint32	true	uint32
+result	uint16	int64	i:-1	int64
+result	uint16	int64	i:300	int64
+result	uint16	int64	i:9223372036854775808	error
+result	uint16	int64	f:1.0	float64
+result	uint16	int64	c	complex128
+result	uint16	int64	true	int64
+result	uint16	uint64	i:-1	error
+result	uint16	uint64	i:300	uint64
+result	uint16	uint64	i:9223372036854775808	uint64
+result	uint16	uint64	f:1.0	float64
+result	uint16	uint64	c	complex128
+result	uint16	uint64	true	uint64
+result	uint16	float32	i:-1	float32
+result	uint16	float32	i:300	float32
+result	uint16	float32	i:9223372036854775808	float32
+result	uint16	float32	f:1.0	float32
+result	uint16	float32	c	complex64
+result	uint16	float32	true	float32
+result	uint16	float64	i:-1	float64
+result	uint16	float64	i:300	float64
+result	uint16	float64	i:9223372036854775808	float64
+result	uint16	float64	f:1.0	float64
+result	uint16	float64	c	complex128
+result	uint16	float64	true	float64
+result	uint16	complex64	i:-1	complex64
+result	uint16	complex64	i:300	complex64
+result	uint16	complex64	i:9223372036854775808	complex64
+result	uint16	complex64	f:1.0	complex64
+result	uint16	complex64	c	complex64
+result	uint16	complex64	true	complex64
+result	uint16	complex128	i:-1	complex128
+result	uint16	complex128	i:300	complex128
+result	uint16	complex128	i:9223372036854775808	complex128
+result	uint16	complex128	f:1.0	complex128
+result	uint16	complex128	c	complex128
+result	uint16	complex128	true	complex128
+result	int32	bool	i:-1	int32
+result	int32	bool	i:300	int32
+result	int32	bool	i:9223372036854775808	error
+result	int32	bool	f:1.0	float64
+result	int32	bool	c	complex128
+result	int32	bool	true	int32
+result	int32	int8	i:-1	int32
+result	int32	int8	i:300	int32
+result	int32	int8	i:9223372036854775808	error
+result	int32	int8	f:1.0	float64
+result	int32	int8	c	complex128
+result	int32	int8	true	int32
+result	int32	uint8	i:-1	int32
+result	int32	uint8	i:300	int32
+result	int32	uint8	i:9223372036854775808	error
+result	int32	uint8	f:1.0	float64
+result	int32	uint8	c	complex128
+result	int32	uint8	true	int32
+result	int32	int16	i:-1	int32
+result	int32	int16	i:300	int32
+result	int32	int16	i:9223372036854775808	error
+result	int32	int16	f:1.0	float64
+result	int32	int16	c	complex128
+result	int32	int16	true	int32
+result	int32	uint16	i:-1	int32
+result	int32	uint16	i:300	int32
+result	int32	uint16	i:9223372036854775808	error
+result	int32	uint16	f:1.0	float64
+result	int32	uint16	c	complex128
+result	int32	uint16	true	int32
+result	int32	int32	i:-1	int32
+result	int32	int32	i:300	int32
+result	int32	int32	i:9223372036854775808	error
+result	int32	int32	f:1.0	float64
+result	int32	int32	c	complex128
+result	int32	int32	true	int32
+result	int32	uint32	i:-1	int64
+result	int32	uint32	i:300	int64
+result	int32	uint32	i:9223372036854775808	error
+result	int32	uint32	f:1.0	float64
+result	int32	uint32	c	complex128
+result	int32	uint32	true	int64
+result	int32	int64	i:-1	int64
+result	int32	int64	i:300	int64
+result	int32	int64	i:9223372036854775808	error
+result	int32	int64	f:1.0	float64
+result	int32	int64	c	complex128
+result	int32	int64	true	int64
+result	int32	uint64	i:-1	float64
+result	int32	uint64	i:300	float64
+result	int32	uint64	i:9223372036854775808	float64
+result	int32	uint64	f:1.0	float64
+result	int32	uint64	c	complex128
+result	int32	uint64	true	float64
+result	int32	float32	i:-1	float64
+result	int32	float32	i:300	float64
+result	int32	float32	i:9223372036854775808	float64
+result	int32	float32	f:1.0	float64
+result	int32	float32	c	complex128
+result	int32	float32	true	float64
+result	int32	float64	i:-1	float64
+result	int32	float64	i:300	float64
+result	int32	float64	i:9223372036854775808	float64
+result	int32	float64	f:1.0	float64
+result	int32	float64	c	complex128
+result	int32	float64	true	float64
+result	int32	complex64	i:-1	complex128
+result	int32	complex64	i:300	complex128
+result	int32	complex64	i:9223372036854775808	complex128
+result	int32	complex64	f:1.0	complex128
+result	int32	complex64	c	complex128
+result	int32	complex64	true	complex128
+result	int32	complex128	i:-1	complex128
+result	int32	complex128	i:300	complex128
+result	int32	complex128	i:9223372036854775808	complex128
+result	int32	complex128	f:1.0	complex128
+result	int32	complex128	c	complex128
+result	int32	complex128	true	complex128
+result	uint32	bool	i:-1	error
+result	uint32	bool	i:300	uint32
+result	uint32	bool	i:9223372036854775808	error
+result	uint32	bool	f:1.0	float64
+result	uint32	bool	c	complex128
+result	uint32	bool	true	uint32
+result	uint32	int8	i:-1	int64
+result	uint32	int8	i:300	int64
+result	uint32	int8	i:9223372036854775808	error
+result	uint32	int8	f:1.0	float64
+result	uint32	int8	c	complex128
+result	uint32	int8	true	int64
+result	uint32	uint8	i:-1	error
+result	uint32	uint8	i:300	uint32
+result	uint32	uint8	i:9223372036854775808	error
+result	uint32	uint8	f:1.0	float64
+result	uint32	uint8	c	complex128
+result	uint32	uint8	true	uint32
+result	uint32	int16	i:-1	int64
+result	uint32	int16	i:300	int64
+result	uint32	int16	i:9223372036854775808	error
+result	uint32	int16	f:1.0	float64
+result	uint32	int16	c	complex128
+result	uint32	int16	true	int64
+result	uint32	uint16	i:-1	error
+result	uint32	uint16	i:300	uint32
+result	uint32	uint16	i:9223372036854775808	error
+result	uint32	uint16	f:1.0	float64
+result	uint32	uint16	c	complex128
+result	uint32	uint16	true	uint32
+result	uint32	int32	i:-1	int64
+result	uint32	int32	i:300	int64
+result	uint32	int32	i:9223372036854775808	error
+result	uint32	int32	f:1.0	float64
+result	uint32	int32	c	complex128
+result	uint32	int32	true	int64
+result	uint32	uint32	i:-1	error
+result	uint32	uint32	i:300	uint32
+result	uint32	uint32	i:9223372036854775808	error
+result	uint32	uint32	f:1.0	float64
+result	uint32	uint32	c	complex128
+result	uint32	uint32	true	uint32
+result	uint32	int64	i:-1	int64
+result	uint32	int64	i:300	int64
+result	uint32	int64	i:9223372036854775808	error
+result	uint32	int64	f:1.0	float64
+result	uint32	int64	c	complex128
+result	uint32	int64	true	int64
+result	uint32	uint64	i:-1	error
+result	uint32	uint64	i:300	uint64
+result	uint32	uint64	i:9223372036854775808	uint64
+result	uint32	uint64	f:1.0	float64
+result	uint32	uint64	c	complex128
+result	uint32	uint64	true	uint64
+result	uint32	float32	i:-1	float64
+result	uint32	float32	i:300	float64
+result	uint32	float32	i:9223372036854775808	float64
+result	uint32	float32	f:1.0	float64
+result	uint32	float32	c	complex128
+result	uint32	float32	true	float64
+result	uint32	float64	i:-1	float64
+result	uint32	float64	i:300	float64
+result	uint32	float64	i:9223372036854775808	float64
+result	uint32	float64	f:1.0	float64
+result	uint32	float64	c	complex128
+result	uint32	float64	true	float64
+result	uint32	complex64	i:-1	complex128
+result	uint32	complex64	i:300	complex128
+result	uint32	complex64	i:9223372036854775808	complex128
+result	uint32	complex64	f:1.0	complex128
+result	uint32	complex64	c	complex128
+result	uint32	complex64	true	complex128
+result	uint32	complex128	i:-1	complex128
+result	uint32	complex128	i:300	complex128
+result	uint32	complex128	i:9223372036854775808	complex128
+result	uint32	complex128	f:1.0	complex128
+result	uint32	complex128	c	complex128
+result	uint32	complex128	true	complex128
+result	int64	bool	i:-1	int64
+result	int64	bool	i:300	int64
+result	int64	bool	i:9223372036854775808	error
+result	int64	bool	f:1.0	float64
+result	int64	bool	c	complex128
+result	int64	bool	true	int64
+result	int64	int8	i:-1	int64
+result	int64	int8	i:300	int64
+result	int64	int8	i:9223372036854775808	error
+result	int64	int8	f:1.0	float64
+result	int64	int8	c	complex128
+result	int64	int8	true	int64
+result	int64	uint8	i:-1	int64
+result	int64	uint8	i:300	int64
+result	int64	uint8	i:9223372036854775808	error
+result	int64	uint8	f:1.0	float64
+result	int64	uint8	c	complex128
+result	int64	uint8	true	int64
+result	int64	int16	i:-1	int64
+result	int64	int16	i:300	int64
+result	int64	int16	i:9223372036854775808	error
+result	int64	int16	f:1.0	float64
+result	int64	int16	c	complex128
+result	int64	int16	true	int64
+result	int64	uint16	i:-1	int64
+result	int64	uint16	i:300	int64
+result	int64	uint16	i:9223372036854775808	error
+result	int64	uint16	f:1.0	float64
+result	int64	uint16	c	complex128
+result	int64	uint16	true	int64
+result	int64	int32	i:-1	int64
+result	int64	int32	i:300	int64
+result	int64	int32	i:9223372036854775808	error
+result	int64	int32	f:1.0	float64
+result	int64	int32	c	complex128
+result	int64	int32	true	int64
+result	int64	uint32	i:-1	int64
+result	int64	uint32	i:300	int64
+result	int64	uint32	i:9223372036854775808	error
+result	int64	uint32	f:1.0	float64
+result	int64	uint32	c	complex128
+result	int64	uint32	true	int64
+result	int64	int64	i:-1	int64
+result	int64	int64	i:300	int64
+result	int64	int64	i:9223372036854775808	error
+result	int64	int64	f:1.0	float64
+result	int64	int64	c	complex128
+result	int64	int64	true	int64
+result	int64	uint64	i:-1	float64
+result	int64	uint64	i:300	float64
+result	int64	uint64	i:9223372036854775808	float64
+result	int64	uint64	f:1.0	float64
+result	int64	uint64	c	complex128
+result	int64	uint64	true	float64
+result	int64	float32	i:-1	float64
+result	int64	float32	i:300	float64
+result	int64	float32	i:9223372036854775808	float64
+result	int64	float32	f:1.0	float64
+result	int64	float32	c	complex128
+result	int64	float32	true	float64
+result	int64	float64	i:-1	float64
+result	int64	float64	i:300	float64
+result	int64	float64	i:9223372036854775808	float64
+result	int64	float64	f:1.0	float64
+result	int64	float64	c	complex128
+result	int64	float64	true	float64
+result	int64	complex64	i:-1	complex128
+result	int64	complex64	i:300	complex128
+result	int64	complex64	i:9223372036854775808	complex128
+result	int64	complex64	f:1.0	complex128
+result	int64	complex64	c	complex128
+result	int64	complex64	true	complex128
+result	int64	complex128	i:-1	complex128
+result	int64	complex128	i:300	complex128
+result	int64	complex128	i:9223372036854775808	complex128
+result	int64	complex128	f:1.0	complex128
+result	int64	complex128	c	complex128
+result	int64	complex128	true	complex128
+result	uint64	bool	i:-1	error
+result	uint64	bool	i:300	uint64
+result	uint64	bool	i:9223372036854775808	uint64
+result	uint64	bool	f:1.0	float64
+result	uint64	bool	c	complex128
+result	uint64	bool	true	uint64
+result	uint64	int8	i:-1	float64
+result	uint64	int8	i:300	float64
+result	uint64	int8	i:9223372036854775808	float64
+result	uint64	int8	f:1.0	float64
+result	uint64	int8	c	complex128
+result	uint64	int8	true	float64
+result	uint64	uint8	i:-1	error
+result	uint64	uint8	i:300	uint64
+result	uint64	uint8	i:9223372036854775808	uint64
+result	uint64	uint8	f:1.0	float64
+result	uint64	uint8	c	complex128
+result	uint64	uint8	true	uint64
+result	uint64	int16	i:-1	float64
+result	uint64	int16	i:300	float64
+result	uint64	int16	i:9223372036854775808	float64
+result	uint64	int16	f:1.0	float64
+result	uint64	int16	c	complex128
+result	uint64	int16	true	float64
+result	uint64	uint16	i:-1	error
+result	uint64	uint16	i:300	uint64
+result	uint64	uint16	i:9223372036854775808	uint64
+result	uint64	uint16	f:1.0	float64
+result	uint64	uint16	c	complex128
+result	uint64	uint16	true	uint64
+result	uint64	int32	i:-1	float64
+result	uint64	int32	i:300	float64
+result	uint64	int32	i:9223372036854775808	float64
+result	uint64	int32	f:1.0	float64
+result	uint64	int32	c	complex128
+result	uint64	int32	true	float64
+result	uint64	uint32	i:-1	error
+result	uint64	uint32	i:300	uint64
+result	uint64	uint32	i:9223372036854775808	uint64
+result	uint64	uint32	f:1.0	float64
+result	uint64	uint32	c	complex128
+result	uint64	uint32	true	uint64
+result	uint64	int64	i:-1	float64
+result	uint64	int64	i:300	float64
+result	uint64	int64	i:9223372036854775808	float64
+result	uint64	int64	f:1.0	float64
+result	uint64	int64	c	complex128
+result	uint64	int64	true	float64
+result	uint64	uint64	i:-1	error
+result	uint64	uint64	i:300	uint64
+result	uint64	uint64	i:9223372036854775808	uint64
+result	uint64	uint64	f:1.0	float64
+result	uint64	uint64	c	complex128
+result	uint64	uint64	true	uint64
+result	uint64	float32	i:-1	float64
+result	uint64	float32	i:300	float64
+result	uint64	float32	i:9223372036854775808	float64
+result	uint64	float32	f:1.0	float64
+result	uint64	float32	c	complex128
+result	uint64	float32	true	float64
+result	uint64	float64	i:-1	float64
+result	uint64	float64	i:300	float64
+result	uint64	float64	i:9223372036854775808	float64
+result	uint64	float64	f:1.0	float64
+result	uint64	float64	c	complex128
+result	uint64	float64	true	float64
+result	uint64	complex64	i:-1	complex128
+result	uint64	complex64	i:300	complex128
+result	uint64	complex64	i:9223372036854775808	complex128
+result	uint64	complex64	f:1.0	complex128
+result	uint64	complex64	c	complex128
+result	uint64	complex64	true	complex128
+result	uint64	complex128	i:-1	complex128
+result	uint64	complex128	i:300	complex128
+result	uint64	complex128	i:9223372036854775808	complex128
+result	uint64	complex128	f:1.0	complex128
+result	uint64	complex128	c	complex128
+result	uint64	complex128	true	complex128
+result	float32	bool	i:-1	float32
+result	float32	bool	i:300	float32
+result	float32	bool	i:9223372036854775808	float32
+result	float32	bool	f:1.0	float32
+result	float32	bool	c	complex64
+result	float32	bool	true	float32
+result	float32	int8	i:-1	float32
+result	float32	int8	i:300	float32
+result	float32	int8	i:9223372036854775808	float32
+result	float32	int8	f:1.0	float32
+result	float32	int8	c	complex64
+result	float32	int8	true	float32
+result	float32	uint8	i:-1	float32
+result	float32	uint8	i:300	float32
+result	float32	uint8	i:9223372036854775808	float32
+result	float32	uint8	f:1.0	float32
+result	float32	uint8	c	complex64
+result	float32	uint8	true	float32
+result	float32	int16	i:-1	float32
+result	float32	int16	i:300	float32
+result	float32	int16	i:9223372036854775808	float32
+result	float32	int16	f:1.0	float32
+result	float32	int16	c	complex64
+result	float32	int16	true	float32
+result	float32	uint16	i:-1	float32
+result	float32	uint16	i:300	float32
+result	float32	uint16	i:9223372036854775808	float32
+result	float32	uint16	f:1.0	float32
+result	float32	uint16	c	complex64
+result	float32	uint16	true	float32
+result	float32	int32	i:-1	float64
+result	float32	int32	i:300	float64
+result	float32	int32	i:9223372036854775808	float64
+result	float32	int32	f:1.0	float64
+result	float32	int32	c	complex128
+result	float32	int32	true	float64
+result	float32	uint32	i:-1	float64
+result	float32	uint32	i:300	float64
+result	float32	uint32	i:9223372036854775808	float64
+result	float32	uint32	f:1.0	float64
+result	float32	uint32	c	complex128
+result	float32	uint32	true	float64
+result	float32	int64	i:-1	float64
+result	float32	int64	i:300	float64
+result	float32	int64	i:9223372036854775808	float64
+result	float32	int64	f:1.0	float64
+result	float32	int64	c	complex128
+result	float32	int64	true	float64
+result	float32	uint64	i:-1	float64
+result	float32	uint64	i:300	float64
+result	float32	uint64	i:9223372036854775808	float64
+result	float32	uint64	f:1.0	float64
+result	float32	uint64	c	complex128
+result	float32	uint64	true	float64
+result	float32	float32	i:-1	float32
+result	float32	float32	i:300	float32
+result	float32	float32	i:9223372036854775808	float32
+result	float32	float32	f:1.0	float32
+result	float32	float32	c	complex64
+result	float32	float32	true	float32
+result	float32	float64	i:-1	float64
+result	float32	float64	i:300	float64
+result	float32	float64	i:9223372036854775808	float64
+result	float32	float64	f:1.0	float64
+result	float32	float64	c	complex128
+result	float32	float64	true	float64
+result	float32	complex64	i:-1	complex64
+result	float32	complex64	i:300	complex64
+result	float32	complex64	i:9223372036854775808	complex64
+result	float32	complex64	f:1.0	complex64
+result	float32	complex64	c	complex64
+result	float32	complex64	true	complex64
+result	float32	complex128	i:-1	complex128
+result	float32	complex128	i:300	complex128
+result	float32	complex128	i:9223372036854775808	complex128
+result	float32	complex128	f:1.0	complex128
+result	float32	complex128	c	complex128
+result	float32	complex128	true	complex128
+result	float64	bool	i:-1	float64
+result	float64	bool	i:300	float64
+result	float64	bool	i:9223372036854775808	float64
+result	float64	bool	f:1.0	float64
+result	float64	bool	c	complex128
+result	float64	bool	true	float64
+result	float64	int8	i:-1	float64
+result	float64	int8	i:300	float64
+result	float64	int8	i:9223372036854775808	float64
+result	float64	int8	f:1.0	float64
+result	float64	int8	c	complex128
+result	float64	int8	true	float64
+result	float64	uint8	i:-1	float64
+result	float64	uint8	i:300	float64
+result	float64	uint8	i:9223372036854775808	float64
+result	float64	uint8	f:1.0	float64
+result	float64	uint8	c	complex128
+result	float64	uint8	true	float64
+result	float64	int16	i:-1	float64
+result	float64	int16	i:300	float64
+result	float64	int16	i:9223372036854775808	float64
+result	float64	int16	f:1.0	float64
+result	float64	int16	c	complex128
+result	float64	int16	true	float64
+result	float64	uint16	i:-1	float64
+result	float64	uint16	i:300	float64
+result	float64	uint16	i:9223372036854775808	float64
+result	float64	uint16	f:1.0	float64
+result	float64	uint16	c	complex128
+result	float64	uint16	true	float64
+result	float64	int32	i:-1	float64
+result	float64	int32	i:300	float64
+result	float64	int32	i:9223372036854775808	float64
+result	float64	int32	f:1.0	float64
+result	float64	int32	c	complex128
+result	float64	int32	true	float64
+result	float64	uint32	i:-1	float64
+result	float64	uint32	i:300	float64
+result	float64	uint32	i:9223372036854775808	float64
+result	float64	uint32	f:1.0	float64
+result	float64	uint32	c	complex128
+result	float64	uint32	true	float64
+result	float64	int64	i:-1	float64
+result	float64	int64	i:300	float64
+result	float64	int64	i:9223372036854775808	float64
+result	float64	int64	f:1.0	float64
+result	float64	int64	c	complex128
+result	float64	int64	true	float64
+result	float64	uint64	i:-1	float64
+result	float64	uint64	i:300	float64
+result	float64	uint64	i:9223372036854775808	float64
+result	float64	uint64	f:1.0	float64
+result	float64	uint64	c	complex128
+result	float64	uint64	true	float64
+result	float64	float32	i:-1	float64
+result	float64	float32	i:300	float64
+result	float64	float32	i:9223372036854775808	float64
+result	float64	float32	f:1.0	float64
+result	float64	float32	c	complex128
+result	float64	float32	true	float64
+result	float64	float64	i:-1	float64
+result	float64	float64	i:300	float64
+result	float64	float64	i:9223372036854775808	float64
+result	float64	float64	f:1.0	float64
+result	float64	float64	c	complex128
+result	float64	float64	true	float64
+result	float64	complex64	i:-1	complex128
+result	float64	complex64	i:300	complex128
+result	float64	complex64	i:9223372036854775808	complex128
+result	float64	complex64	f:1.0	complex128
+result	float64	complex64	c	complex128
+result	float64	complex64	true	complex128
+result	float64	complex128	i:-1	complex128
+result	float64	complex128	i:300	complex128
+result	float64	complex128	i:9223372036854775808	complex128
+result	float64	complex128	f:1.0	complex128
+result	float64	complex128	c	complex128
+result	float64	complex128	true	complex128
+result	complex64	bool	i:-1	complex64
+result	complex64	bool	i:300	complex64
+result	complex64	bool	i:9223372036854775808	complex64
+result	complex64	bool	f:1.0	complex64
+result	complex64	bool	c	complex64
+result	complex64	bool	true	complex64
+result	complex64	int8	i:-1	complex64
+result	complex64	int8	i:300	complex64
+result	complex64	int8	i:9223372036854775808	complex64
+result	complex64	int8	f:1.0	complex64
+result	complex64	int8	c	complex64
+result	complex64	int8	true	complex64
+result	complex64	uint8	i:-1	complex64
+result	complex64	uint8	i:300	complex64
+result	complex64	uint8	i:9223372036854775808	complex64
+result	complex64	uint8	f:1.0	complex64
+result	complex64	uint8	c	complex64
+result	complex64	uint8	true	complex64
+result	complex64	int16	i:-1	complex64
+result	complex64	int16	i:300	complex64
+result	complex64	int16	i:9223372036854775808	complex64
+result	complex64	int16	f:1.0	complex64
+result	complex64	int16	c	complex64
+result	complex64	int16	true	complex64
+result	complex64	uint16	i:-1	complex64
+result	complex64	uint16	i:300	complex64
+result	complex64	uint16	i:9223372036854775808	complex64
+result	complex64	uint16	f:1.0	complex64
+result	complex64	uint16	c	complex64
+result	complex64	uint16	true	complex64
+result	complex64	int32	i:-1	complex128
+result	complex64	int32	i:300	complex128
+result	complex64	int32	i:9223372036854775808	complex128
+result	complex64	int32	f:1.0	complex128
+result	complex64	int32	c	complex128
+result	complex64	int32	true	complex128
+result	complex64	uint32	i:-1	complex128
+result	complex64	uint32	i:300	complex128
+result	complex64	uint32	i:9223372036854775808	complex128
+result	complex64	uint32	f:1.0	complex128
+result	complex64	uint32	c	complex128
+result	complex64	uint32	true	complex128
+result	complex64	int64	i:-1	complex128
+result	complex64	int64	i:300	complex128
+result	complex64	int64	i:9223372036854775808	complex128
+result	complex64	int64	f:1.0	complex128
+result	complex64	int64	c	complex128
+result	complex64	int64	true	complex128
+result	complex64	uint64	i:-1	complex128
+result	complex64	uint64	i:300	complex128
+result	complex64	uint64	i:9223372036854775808	complex128
+result	complex64	uint64	f:1.0	complex128
+result	complex64	uint64	c	complex128
+result	complex64	uint64	true	complex128
+result	complex64	float32	i:-1	complex64
+result	complex64	float32	i:300	complex64
+result	complex64	float32	i:9223372036854775808	complex64
+result	complex64	float32	f:1.0	complex64
+result	complex64	float32	c	complex64
+result	complex64	float32	true	complex64
+result	complex64	float64	i:-1	complex128
+result	complex64	float64	i:300	complex128
+result	complex64	float64	i:9223372036854775808	complex128
+result	complex64	float64	f:1.0	complex128
+result	complex64	float64	c	complex128
+result	complex64	float64	true	complex128
+result	complex64	complex64	i:-1	complex64
+result	complex64	complex64	i:300	complex64
+result	complex64	complex64	i:9223372036854775808	complex64
+result	complex64	complex64	f:1.0	complex64
+result	complex64	complex64	c	complex64
+result	complex64	complex64	true	complex64
+result	complex64	complex128	i:-1	complex128
+result	complex64	complex128	i:300	complex128
+result	complex64	complex128	i:9223372036854775808	complex128
+result	complex64	complex128	f:1.0	complex128
+result	complex64	complex128	c	complex128
+result	complex64	complex128	true	complex128
+result	complex128	bool	i:-1	complex128
+result	complex128	bool	i:300	complex128
+result	complex128	bool	i:9223372036854775808	complex128
+result	complex128	bool	f:1.0	complex128
+result	complex128	bool	c	complex128
+result	complex128	bool	true	complex128
+result	complex128	int8	i:-1	complex128
+result	complex128	int8	i:300	complex128
+result	complex128	int8	i:9223372036854775808	complex128
+result	complex128	int8	f:1.0	complex128
+result	complex128	int8	c	complex128
+result	complex128	int8	true	complex128
+result	complex128	uint8	i:-1	complex128
+result	complex128	uint8	i:300	complex128
+result	complex128	uint8	i:9223372036854775808	complex128
+result	complex128	uint8	f:1.0	complex128
+result	complex128	uint8	c	complex128
+result	complex128	uint8	true	complex128
+result	complex128	int16	i:-1	complex128
+result	complex128	int16	i:300	complex128
+result	complex128	int16	i:9223372036854775808	complex128
+result	complex128	int16	f:1.0	complex128
+result	complex128	int16	c	complex128
+result	complex128	int16	true	complex128
+result	complex128	uint16	i:-1	complex128
+result	complex128	uint16	i:300	complex128
+result	complex128	uint16	i:9223372036854775808	complex128
+result	complex128	uint16	f:1.0	complex128
+result	complex128	uint16	c	complex128
+result	complex128	uint16	true	complex128
+result	complex128	int32	i:-1	complex128
+result	complex128	int32	i:300	complex128
+result	complex128	int32	i:9223372036854775808	complex128
+result	complex128	int32	f:1.0	complex128
+result	complex128	int32	c	complex128
+result	complex128	int32	true	complex128
+result	complex128	uint32	i:-1	complex128
+result	complex128	uint32	i:300	complex128
+result	complex128	uint32	i:9223372036854775808	complex128
+result	complex128	uint32	f:1.0	complex128
+result	complex128	uint32	c	complex128
+result	complex128	uint32	true	complex128
+result	complex128	int64	i:-1	complex128
+result	complex128	int64	i:300	complex128
+result	complex128	int64	i:9223372036854775808	complex128
+result	complex128	int64	f:1.0	complex128
+result	complex128	int64	c	complex128
+result	complex128	int64	true	complex128
+result	complex128	uint64	i:-1	complex128
+result	complex128	uint64	i:300	complex128
+result	complex128	uint64	i:9223372036854775808	complex128
+result	complex128	uint64	f:1.0	complex128
+result	complex128	uint64	c	complex128
+result	complex128	uint64	true	complex128
+result	complex128	float32	i:-1	complex128
+result	complex128	float32	i:300	complex128
+result	complex128	float32	i:9223372036854775808	complex128
+result	complex128	float32	f:1.0	complex128
+result	complex128	float32	c	complex128
+result	complex128	float32	true	complex128
+result	complex128	float64	i:-1	complex128
+result	complex128	float64	i:300	complex128
+result	complex128	float64	i:9223372036854775808	complex128
+result	complex128	float64	f:1.0	complex128
+result	complex128	float64	c	complex128
+result	complex128	float64	true	complex128
+result	complex128	complex64	i:-1	complex128
+result	complex128	complex64	i:300	complex128
+result	complex128	complex64	i:9223372036854775808	complex128
+result	complex128	complex64	f:1.0	complex128
+result	complex128	complex64	c	complex128
+result	complex128	complex64	true	complex128
+result	complex128	complex128	i:-1	complex128
+result	complex128	complex128	i:300	complex128
+result	complex128	complex128	i:9223372036854775808	complex128
+result	complex128	complex128	f:1.0	complex128
+result	complex128	complex128	c	complex128
+result	complex128	complex128	true	complex128
+result	bool	i:-1	i:-1	int64
+result	bool	i:-1	i:300	int64
+result	bool	i:-1	i:9223372036854775808	error
+result	bool	i:-1	f:1.0	float64
+result	bool	i:-1	c	complex128
+result	bool	i:-1	true	int64
+result	bool	i:300	i:-1	int64
+result	bool	i:300	i:300	int64
+result	bool	i:300	i:9223372036854775808	error
+result	bool	i:300	f:1.0	float64
+result	bool	i:300	c	complex128
+result	bool	i:300	true	int64
+result	bool	i:9223372036854775808	i:-1	error
+result	bool	i:9223372036854775808	i:300	error
+result	bool	i:9223372036854775808	i:9223372036854775808	error
+result	bool	i:9223372036854775808	f:1.0	float64
+result	bool	i:9223372036854775808	c	complex128
+result	bool	i:9223372036854775808	true	error
+result	bool	f:1.0	i:-1	float64
+result	bool	f:1.0	i:300	float64
+result	bool	f:1.0	i:9223372036854775808	float64
+result	bool	f:1.0	f:1.0	float64
+result	bool	f:1.0	c	complex128
+result	bool	f:1.0	true	float64
+result	bool	c	i:-1	complex128
+result	bool	c	i:300	complex128
+result	bool	c	i:9223372036854775808	complex128
+result	bool	c	f:1.0	complex128
+result	bool	c	c	complex128
+result	bool	c	true	complex128
+result	bool	true	i:-1	int64
+result	bool	true	i:300	int64
+result	bool	true	i:9223372036854775808	error
+result	bool	true	f:1.0	float64
+result	bool	true	c	complex128
+result	bool	true	true	bool
+result	int8	i:-1	i:-1	int8
+result	int8	i:-1	i:300	error
+result	int8	i:-1	i:9223372036854775808	error
+result	int8	i:-1	f:1.0	float64
+result	int8	i:-1	c	complex128
+result	int8	i:-1	true	int8
+result	int8	i:300	i:-1	error
+result	int8	i:300	i:300	error
+result	int8	i:300	i:9223372036854775808	error
+result	int8	i:300	f:1.0	float64
+result	int8	i:300	c	complex128
+result	int8	i:300	true	error
+result	int8	i:9223372036854775808	i:-1	error
+result	int8	i:9223372036854775808	i:300	error
+result	int8	i:9223372036854775808	i:9223372036854775808	error
+result	int8	i:9223372036854775808	f:1.0	float64
+result	int8	i:9223372036854775808	c	complex128
+result	int8	i:9223372036854775808	true	error
+result	int8	f:1.0	i:-1	float64
+result	int8	f:1.0	i:300	float64
+result	int8	f:1.0	i:9223372036854775808	float64
+result	int8	f:1.0	f:1.0	float64
+result	int8	f:1.0	c	complex128
+result	int8	f:1.0	true	float64
+result	int8	c	i:-1	complex128
+result	int8	c	i:300	complex128
+result	int8	c	i:9223372036854775808	complex128
+result	int8	c	f:1.0	complex128
+result	int8	c	c	complex128
+result	int8	c	true	complex128
+result	int8	true	i:-1	int8
+result	int8	true	i:300	error
+result	int8	true	i:9223372036854775808	error
+result	int8	true	f:1.0	float64
+result	int8	true	c	complex128
+result	int8	true	true	int8
+result	uint8	i:-1	i:-1	error
+result	uint8	i:-1	i:300	error
+result	uint8	i:-1	i:9223372036854775808	error
+result	uint8	i:-1	f:1.0	float64
+result	uint8	i:-1	c	complex128
+result	uint8	i:-1	true	error
+result	uint8	i:300	i:-1	error
+result	uint8	i:300	i:300	error
+result	uint8	i:300	i:9223372036854775808	error
+result	uint8	i:300	f:1.0	float64
+result	uint8	i:300	c	complex128
+result	uint8	i:300	true	error
+result	uint8	i:9223372036854775808	i:-1	error
+result	uint8	i:9223372036854775808	i:300	error
+result	uint8	i:9223372036854775808	i:9223372036854775808	error
+result	uint8	i:9223372036854775808	f:1.0	float64
+result	uint8	i:9223372036854775808	c	complex128
+result	uint8	i:9223372036854775808	true	error
+result	uint8	f:1.0	i:-1	float64
+result	uint8	f:1.0	i:300	float64
+result	uint8	f:1.0	i:9223372036854775808	float64
+result	uint8	f:1.0	f:1.0	float64
+result	uint8	f:1.0	c	complex128
+result	uint8	f:1.0	true	float64
+result	uint8	c	i:-1	complex128
+result	uint8	c	i:300	complex128
+result	uint8	c	i:9223372036854775808	complex128
+result	uint8	c	f:1.0	complex128
+result	uint8	c	c	complex128
+result	uint8	c	true	complex128
+result	uint8	true	i:-1	error
+result	uint8	true	i:300	error
+result	uint8	true	i:9223372036854775808	error
+result	uint8	true	f:1.0	float64
+result	uint8	true	c	complex128
+result	uint8	true	true	uint8
+result	int16	i:-1	i:-1	int16
+result	int16	i:-1	i:300	int16
+result	int16	i:-1	i:9223372036854775808	error
+result	int16	i:-1	f:1.0	float64
+result	int16	i:-1	c	complex128
+result	int16	i:-1	true	int16
+result	int16	i:300	i:-1	int16
+result	int16	i:300	i:300	int16
+result	int16	i:300	i:9223372036854775808	error
+result	int16	i:300	f:1.0	float64
+result	int16	i:300	c	complex128
+result	int16	i:300	true	int16
+result	int16	i:9223372036854775808	i:-1	error
+result	int16	i:9223372036854775808	i:300	error
+result	int16	i:9223372036854775808	i:9223372036854775808	error
+result	int16	i:9223372036854775808	f:1.0	float64
+result	int16	i:9223372036854775808	c	complex128
+result	int16	i:9223372036854775808	true	error
+result	int16	f:1.0	i:-1	float64
+result	int16	f:1.0	i:300	float64
+result	int16	f:1.0	i:9223372036854775808	float64
+result	int16	f:1.0	f:1.0	float64
+result	int16	f:1.0	c	complex128
+result	int16	f:1.0	true	float64
+result	int16	c	i:-1	complex128
+result	int16	c	i:300	complex128
+result	int16	c	i:9223372036854775808	complex128
+result	int16	c	f:1.0	complex128
+result	int16	c	c	complex128
+result	int16	c	true	complex128
+result	int16	true	i:-1	int16
+result	int16	true	i:300	int16
+result	int16	true	i:9223372036854775808	error
+result	int16	true	f:1.0	float64
+result	int16	true	c	complex128
+result	int16	true	true	int16
+result	uint16	i:-1	i:-1	error
+result	uint16	i:-1	i:300	error
+result	uint16	i:-1	i:9223372036854775808	error
+result	uint16	i:-1	f:1.0	float64
+result	uint16	i:-1	c	complex128
+result	uint16	i:-1	true	error
+result	uint16	i:300	i:-1	error
+result	uint16	i:300	i:300	uint16
+result	uint16	i:300	i:9223372036854775808	error
+result	uint16	i:300	f:1.0	float64
+result	uint16	i:300	c	complex128
+result	uint16	i:300	true	uint16
+result	uint16	i:9223372036854775808	i:-1	error
+result	uint16	i:9223372036854775808	i:300	error
+result	uint16	i:9223372036854775808	i:9223372036854775808	error
+result	uint16	i:9223372036854775808	f:1.0	float64
+result	uint16	i:9223372036854775808	c	complex128
+result	uint16	i:9223372036854775808	true	error
+result	uint16	f:1.0	i:-1	float64
+result	uint16	f:1.0	i:300	float64
+result	uint16	f:1.0	i:9223372036854775808	float64
+result	uint16	f:1.0	f:1.0	float64
+result	uint16	f:1.0	c	complex128
+result	uint16	f:1.0	true	float64
+result	uint16	c	i:-1	complex128
+result	uint16	c	i:300	complex128
+result	uint16	c	i:9223372036854775808	complex128
+result	uint16	c	f:1.0	complex128
+result	uint16	c	c	complex128
+result	uint16	c	true	complex128
+result	uint16	true	i:-1	error
+result	uint16	true	i:300	uint16
+result	uint16	true	i:9223372036854775808	error
+result	uint16	true	f:1.0	float64
+result	uint16	true	c	complex128
+result	uint16	true	true	uint16
+result	int32	i:-1	i:-1	int32
+result	int32	i:-1	i:300	int32
+result	int32	i:-1	i:9223372036854775808	error
+result	int32	i:-1	f:1.0	float64
+result	int32	i:-1	c	complex128
+result	int32	i:-1	true	int32
+result	int32	i:300	i:-1	int32
+result	int32	i:300	i:300	int32
+result	int32	i:300	i:9223372036854775808	error
+result	int32	i:300	f:1.0	float64
+result	int32	i:300	c	complex128
+result	int32	i:300	true	int32
+result	int32	i:9223372036854775808	i:-1	error
+result	int32	i:9223372036854775808	i:300	error
+result	int32	i:9223372036854775808	i:9223372036854775808	error
+result	int32	i:9223372036854775808	f:1.0	float64
+result	int32	i:9223372036854775808	c	complex128
+result	int32	i:9223372036854775808	true	error
+result	int32	f:1.0	i:-1	float64
+result	int32	f:1.0	i:300	float64
+result	int32	f:1.0	i:9223372036854775808	float64
+result	int32	f:1.0	f:1.0	float64
+result	int32	f:1.0	c	complex128
+result	int32	f:1.0	true	float64
+result	int32	c	i:-1	complex128
+result	int32	c	i:300	complex128
+result	int32	c	i:9223372036854775808	complex128
+result	int32	c	f:1.0	complex128
+result	int32	c	c	complex128
+result	int32	c	true	complex128
+result	int32	true	i:-1	int32
+result	int32	true	i:300	int32
+result	int32	true	i:9223372036854775808	error
+result	int32	true	f:1.0	float64
+result	int32	true	c	complex128
+result	int32	true	true	int32
+result	uint32	i:-1	i:-1	error
+result	uint32	i:-1	i:300	error
+result	uint32	i:-1	i:9223372036854775808	error
+result	uint32	i:-1	f:1.0	float64
+result	uint32	i:-1	c	complex128
+result	uint32	i:-1	true	error
+result	uint32	i:300	i:-1	error
+result	uint32	i:300	i:300	uint32
+result	uint32	i:300	i:9223372036854775808	error
+result	uint32	i:300	f:1.0	float64
+result	uint32	i:300	c	complex128
+result	uint32	i:300	true	uint32
+result	uint32	i:9223372036854775808	i:-1	error
+result	uint32	i:9223372036854775808	i:300	error
+result	uint32	i:9223372036854775808	i:9223372036854775808	error
+result	uint32	i:9223372036854775808	f:1.0	float64
+result	uint32	i:9223372036854775808	c	complex128
+result	uint32	i:9223372036854775808	true	error
+result	uint32	f:1.0	i:-1	float64
+result	uint32	f:1.0	i:300	float64
+result	uint32	f:1.0	i:9223372036854775808	float64
+result	uint32	f:1.0	f:1.0	float64
+result	uint32	f:1.0	c	complex128
+result	uint32	f:1.0	true	float64
+result	uint32	c	i:-1	complex128
+result	uint32	c	i:300	complex128
+result	uint32	c	i:9223372036854775808	complex128
+result	uint32	c	f:1.0	complex128
+result	uint32	c	c	complex128
+result	uint32	c	true	complex128
+result	uint32	true	i:-1	error
+result	uint32	true	i:300	uint32
+result	uint32	true	i:9223372036854775808	error
+result	uint32	true	f:1.0	float64
+result	uint32	true	c	complex128
+result	uint32	true	true	uint32
+result	int64	i:-1	i:-1	int64
+result	int64	i:-1	i:300	int64
+result	int64	i:-1	i:9223372036854775808	error
+result	int64	i:-1	f:1.0	float64
+result	int64	i:-1	c	complex128
+result	int64	i:-1	true	int64
+result	int64	i:300	i:-1	int64
+result	int64	i:300	i:300	int64
+result	int64	i:300	i:9223372036854775808	error
+result	int64	i:300	f:1.0	float64
+result	int64	i:300	c	complex128
+result	int64	i:300	true	int64
+result	int64	i:9223372036854775808	i:-1	error
+result	int64	i:9223372036854775808	i:300	error
+result	int64	i:9223372036854775808	i:9223372036854775808	error
+result	int64	i:9223372036854775808	f:1.0	float64
+result	int64	i:9223372036854775808	c	complex128
+result	int64	i:9223372036854775808	true	error
+result	int64	f:1.0	i:-1	float64
+result	int64	f:1.0	i:300	float64
+result	int64	f:1.0	i:9223372036854775808	float64
+result	int64	f:1.0	f:1.0	float64
+result	int64	f:1.0	c	complex128
+result	int64	f:1.0	true	float64
+result	int64	c	i:-1	complex128
+result	int64	c	i:300	complex128
+result	int64	c	i:9223372036854775808	complex128
+result	int64	c	f:1.0	complex128
+result	int64	c	c	complex128
+result	int64	c	true	complex128
+result	int64	true	i:-1	int64
+result	int64	true	i:300	int64
+result	int64	true	i:9223372036854775808	error
+result	int64	true	f:1.0	float64
+result	int64	true	c	complex128
+result	int64	true	true	int64
+result	uint64	i:-1	i:-1	error
+result	uint64	i:-1	i:300	error
+result	uint64	i:-1	i:9223372036854775808	error
+result	uint64	i:-1	f:1.0	float64
+result	uint64	i:-1	c	complex128
+result	uint64	i:-1	true	error
+result	uint64	i:300	i:-1	error
+result	uint64	i:300	i:300	uint64
+result	uint64	i:300	i:9223372036854775808	uint64
+result	uint64	i:300	f:1.0	float64
+result	uint64	i:300	c	complex128
+result	uint64	i:300	true	uint64
+result	uint64	i:9223372036854775808	i:-1	error
+result	uint64	i:9223372036854775808	i:300	uint64
+result	uint64	i:9223372036854775808	i:9223372036854775808	uint64
+result	uint64	i:9223372036854775808	f:1.0	float64
+result	uint64	i:9223372036854775808	c	complex128
+result	uint64	i:9223372036854775808	true	uint64
+result	uint64	f:1.0	i:-1	float64
+result	uint64	f:1.0	i:300	float64
+result	uint64	f:1.0	i:9223372036854775808	float64
+result	uint64	f:1.0	f:1.0	float64
+result	uint64	f:1.0	c	complex128
+result	uint64	f:1.0	true	float64
+result	uint64	c	i:-1	complex128
+result	uint64	c	i:300	complex128
+result	uint64	c	i:9223372036854775808	complex128
+result	uint64	c	f:1.0	complex128
+result	uint64	c	c	complex128
+result	uint64	c	true	complex128
+result	uint64	true	i:-1	error
+result	uint64	true	i:300	uint64
+result	uint64	true	i:9223372036854775808	uint64
+result	uint64	true	f:1.0	float64
+result	uint64	true	c	complex128
+result	uint64	true	true	uint64
+result	float32	i:-1	i:-1	float32
+result	float32	i:-1	i:300	float32
+result	float32	i:-1	i:9223372036854775808	float32
+result	float32	i:-1	f:1.0	float32
+result	float32	i:-1	c	complex64
+result	float32	i:-1	true	float32
+result	float32	i:300	i:-1	float32
+result	float32	i:300	i:300	float32
+result	float32	i:300	i:9223372036854775808	float32
+result	float32	i:300	f:1.0	float32
+result	float32	i:300	c	complex64
+result	float32	i:300	true	float32
+result	float32	i:9223372036854775808	i:-1	float32
+result	float32	i:9223372036854775808	i:300	float32
+result	float32	i:9223372036854775808	i:9223372036854775808	float32
+result	float32	i:9223372036854775808	f:1.0	float32
+result	float32	i:9223372036854775808	c	complex64
+result	float32	i:9223372036854775808	true	float32
+result	float32	f:1.0	i:-1	float32
+result	float32	f:1.0	i:300	float32
+result	float32	f:1.0	i:9223372036854775808	float32
+result	float32	f:1.0	f:1.0	float32
+result	float32	f:1.0	c	complex64
+result	float32	f:1.0	true	float32
+result	float32	c	i:-1	complex64
+result	float32	c	i:300	complex64
+result	float32	c	i:9223372036854775808	complex64
+result	float32	c	f:1.0	complex64
+result	float32	c	c	complex64
+result	float32	c	true	complex64
+result	float32	true	i:-1	float32
+result	float32	true	i:300	float32
+result	float32	true	i:9223372036854775808	float32
+result	float32	true	f:1.0	float32
+result	float32	true	c	complex64
+result	float32	true	true	float32
+result	float64	i:-1	i:-1	float64
+result	float64	i:-1	i:300	float64
+result	float64	i:-1	i:9223372036854775808	float64
+result	float64	i:-1	f:1.0	float64
+result	float64	i:-1	c	complex128
+result	float64	i:-1	true	float64
+result	float64	i:300	i:-1	float64
+result	float64	i:300	i:300	float64
+result	float64	i:300	i:9223372036854775808	float64
+result	float64	i:300	f:1.0	float64
+result	float64	i:300	c	complex128
+result	float64	i:300	true	float64
+result	float64	i:9223372036854775808	i:-1	float64
+result	float64	i:9223372036854775808	i:300	float64
+result	float64	i:9223372036854775808	i:9223372036854775808	float64
+result	float64	i:9223372036854775808	f:1.0	float64
+result	float64	i:9223372036854775808	c	complex128
+result	float64	i:9223372036854775808	true	float64
+result	float64	f:1.0	i:-1	float64
+result	float64	f:1.0	i:300	float64
+result	float64	f:1.0	i:9223372036854775808	float64
+result	float64	f:1.0	f:1.0	float64
+result	float64	f:1.0	c	complex128
+result	float64	f:1.0	true	float64
+result	float64	c	i:-1	complex128
+result	float64	c	i:300	complex128
+result	float64	c	i:9223372036854775808	complex128
+result	float64	c	f:1.0	complex128
+result	float64	c	c	complex128
+result	float64	c	true	complex128
+result	float64	true	i:-1	float64
+result	float64	true	i:300	float64
+result	float64	true	i:9223372036854775808	float64
+result	float64	true	f:1.0	float64
+result	float64	true	c	complex128
+result	float64	true	true	float64
+result	complex64	i:-1	i:-1	complex64
+result	complex64	i:-1	i:300	complex64
+result	complex64	i:-1	i:9223372036854775808	complex64
+result	complex64	i:-1	f:1.0	complex64
+result	complex64	i:-1	c	complex64
+result	complex64	i:-1	true	complex64
+result	complex64	i:300	i:-1	complex64
+result	complex64	i:300	i:300	complex64
+result	complex64	i:300	i:9223372036854775808	complex64
+result	complex64	i:300	f:1.0	complex64
+result	complex64	i:300	c	complex64
+result	complex64	i:300	true	complex64
+result	complex64	i:9223372036854775808	i:-1	complex64
+result	complex64	i:9223372036854775808	i:300	complex64
+result	complex64	i:9223372036854775808	i:9223372036854775808	complex64
+result	complex64	i:9223372036854775808	f:1.0	complex64
+result	complex64	i:9223372036854775808	c	complex64
+result	complex64	i:9223372036854775808	true	complex64
+result	complex64	f:1.0	i:-1	complex64
+result	complex64	f:1.0	i:300	complex64
+result	complex64	f:1.0	i:9223372036854775808	complex64
+result	complex64	f:1.0	f:1.0	complex64
+result	complex64	f:1.0	c	complex64
+result	complex64	f:1.0	true	complex64
+result	complex64	c	i:-1	complex64
+result	complex64	c	i:300	complex64
+result	complex64	c	i:9223372036854775808	complex64
+result	complex64	c	f:1.0	complex64
+result	complex64	c	c	complex64
+result	complex64	c	true	complex64
+result	complex64	true	i:-1	complex64
+result	complex64	true	i:300	complex64
+result	complex64	true	i:9223372036854775808	complex64
+result	complex64	true	f:1.0	complex64
+result	complex64	true	c	complex64
+result	complex64	true	true	complex64
+result	complex128	i:-1	i:-1	complex128
+result	complex128	i:-1	i:300	complex128
+result	complex128	i:-1	i:9223372036854775808	complex128
+result	complex128	i:-1	f:1.0	complex128
+result	complex128	i:-1	c	complex128
+result	complex128	i:-1	true	complex128
+result	complex128	i:300	i:-1	complex128
+result	complex128	i:300	i:300	complex128
+result	complex128	i:300	i:9223372036854775808	complex128
+result	complex128	i:300	f:1.0	complex128
+result	complex128	i:300	c	complex128
+result	complex128	i:300	true	complex128
+result	complex128	i:9223372036854775808	i:-1	complex128
+result	complex128	i:9223372036854775808	i:300	complex128
+result	complex128	i:9223372036854775808	i:9223372036854775808	complex128
+result	complex128	i:9223372036854775808	f:1.0	complex128
+result	complex128	i:9223372036854775808	c	complex128
+result	complex128	i:9223372036854775808	true	complex128
+result	complex128	f:1.0	i:-1	complex128
+result	complex128	f:1.0	i:300	complex128
+result	complex128	f:1.0	i:9223372036854775808	complex128
+result	complex128	f:1.0	f:1.0	complex128
+result	complex128	f:1.0	c	complex128
+result	complex128	f:1.0	true	complex128
+result	complex128	c	i:-1	complex128
+result	complex128	c	i:300	complex128
+result	complex128	c	i:9223372036854775808	complex128
+result	complex128	c	f:1.0	complex128
+result	complex128	c	c	complex128
+result	complex128	c	true	complex128
+result	complex128	true	i:-1	complex128
+result	complex128	true	i:300	complex128
+result	complex128	true	i:9223372036854775808	complex128
+result	complex128	true	f:1.0	complex128
+result	complex128	true	c	complex128
+result	complex128	true	true	complex128
+min	i:0	uint8
+min	i:1	uint8
+min	i:-1	int8
+min	i:127	uint8
+min	i:128	uint8
+min	i:255	uint8
+min	i:256	uint16
+min	i:-128	int8
+min	i:-129	int16
+min	i:32768	uint16
+min	i:65536	uint32
+min	i:-32769	int32
+min	i:2147483648	uint32
+min	i:4294967296	uint64
+min	i:-2147483649	int64
+min	i:9223372036854775807	uint64
+min	i:9223372036854775808	uint64
+min	i:18446744073709551615	uint64
+min	i:18446744073709551616	none
+min	i:-9223372036854775808	int64
+min	i:-9223372036854775809	none
+min	i:1267650600228229401496703205376	none
+min	i:-1267650600228229401496703205376	none
+min	f:0.0	none
+min	f:1.0	none
+min	f:-2.5	none
+min	f:1e-10	none
+min	f:64999.0	none
+min	f:65000.0	float32
+min	f:65001.0	float32
+min	f:3.3e+38	float32
+min	f:3.4e+38	float64
+min	f:3.5e+38	float64
+min	f:1e+300	float64
+min	f:inf	none
+min	f:-inf	none
+min	f:nan	none
+min	true	bool
+common	error
+common	bool	error
+common	int8	float64
+common	uint8	float64
+common	int16	float64
+common	uint16	float64
+common	int32	float64
+common	uint32	float64
+common	int64	float64
+common	uint64	float64
+common	float32	float32
+common	float64	float64
+common	complex64	complex64
+common	complex128	complex128
+common	bool	bool	error
+common	bool	int8	error
+common	bool	uint8	error
+common	bool	int16	error
+common	bool	uint16	error
+common	bool	int32	error
+common	bool	uint32	error
+common	bool	int64	error
+common	bool	uint64	error
+common	bool	float32	error
+common	bool	float64	error
+common	bool	complex64	error
+common	bool	complex128	error
+common	int8	bool	error
+common	int8	int8	float64
+common	int8	uint8	float64
+common	int8	int16	float64
+common	int8	uint16	float64
+common	int8	int32	float64
+common	int8	uint32	float64
+common	int8	int64	float64
+common	int8	uint64	float64
+common	int8	float32	float64
+common	int8	float64	float64
+common	int8	complex64	complex128
+common	int8	complex128	complex128
+common	uint8	bool	error
+common	uint8	int8	float64
+common	uint8	uint8	float64
+common	uint8	int16	float64
+common	uint8	uint16	float64
+common	uint8	int32	float64
+common	uint8	uint32	float64
+common	uint8	int64	float64
+common	uint8	uint64	float64
+common	uint8	float32	float64
+common	uint8	float64	float64
+common	uint8	complex64	complex128
+common	uint8	complex128	complex128
+common	int16	bool	error
+common	int16	int8	float64
+common	int16	uint8	float64
+common	int16	int16	float64
+common	int16	uint16	float64
+common	int16	int32	float64
+common	int16	uint32	float64
+common	int16	int64	float64
+common	int16	uint64	float64
+common	int16	float32	float64
+common	int16	float64	float64
+common	int16	complex64	complex128
+common	int16	complex128	complex128
+common	uint16	bool	error
+common	uint16	int8	float64
+common	uint16	uint8	float64
+common	uint16	int16	float64
+common	uint16	uint16	float64
+common	uint16	int32	float64
+common	uint16	uint32	float64
+common	uint16	int64	float64
+common	uint16	uint64	float64
+common	uint16	float32	float64
+common	uint16	float64	float64
+common	uint16	complex64	complex128
+common	uint16	complex128	complex128
+common	int32	bool	error
+common	int32	int8	float64
+common	int32	uint8	float64
+common	int32	int16	float64
+common	int32	uint16	float64
+common	int32	int32	float64
+common	int32	uint32	float64
+common	int32	int64	float64
+common	int32	uint64	float64
+common	int32	float32	float64
+common	int32	float64	float64
+common	int32	complex64	complex128
+common	int32	complex128	complex128
+common	uint32	bool	error
+common	uint32	int8	float64
+common	uint32	uint8	float64
+common	uint32	int16	float64
+common	uint32	uint16	float64
+common	uint32	int32	float64
+common	uint32	uint32	float64
+common	uint32	int64	float64
+common	uint32	uint64	float64
+common	uint32	float32	float64
+common	uint32	float64	float64
+common	uint32	complex64	complex128
+common	uint32	complex128	complex128
+common	int64	bool	error
+common	int64	int8	float64
+common	int64	uint8	float64
+common	int64	int16	float64
+common	int64	uint16	float64
+common	int64	int32	float64
+common	int64	uint32	float64
+common	int64	int64	float64
+common	int64	uint64	float64
+common	int64	float32	float64
+common	int64	float64	float64
+common	int64	complex64	complex128
+common	int64	complex128	complex128
+common	uint64	bool	error
+common	uint64	int8	float64
+common	uint64	uint8	float64
+common	uint64	int16	float64
+common	uint64	uint16	float64
+common	uint64	int32	float64
+common	uint64	uint32	float64
+common	uint64	int64	float64
+common	uint64	uint64	float64
+common	uint64	float32	float64
+common	uint64	float64	float64
+common	uint64	complex64	complex128
+common	uint64	complex128	complex128
+common	float32	bool	error
+common	float32	int8	float64
+common	float32	uint8	float64
+common	float32	int16	float64
+common	float32	uint16	float64
+common	float32	int32	float64
+common	float32	uint32	float64
+common	float32	int64	float64
+common	float32	uint64	float64
+common	float32	float32	float32
+common	float32	float64	float64
+common	float32	complex64	complex64
+common	float32	complex128	complex128
+common	float64	bool	error
+common	float64	int8	float64
+common	float64	uint8	float64
+common	float64	int16	float64
+common	float64	uint16	float64
+common	float64	int32	float64
+common	float64	uint32	float64
+common	float64	int64	float64
+common	float64	uint64	float64
+common	float64	float32	float64
+common	float64	float64	float64
+common	float64	complex64	complex128
+common	float64	complex128	complex128
+common	complex64	bool	error
+common	complex64	int8	complex128
+common	complex64	uint8	complex128
+common	complex64	int16	complex128
+common	complex64	uint16	complex128
+common	complex64	int32	complex128
+common	complex64	uint32	complex128
+common	complex64	int64	complex128
+common	complex64	uint64	complex128
+common	complex64	float32	complex64
+common	complex64	float64	complex128
+common	complex64	complex64	complex64
+common	complex64	complex128	complex128
+common	complex128	bool	error
+common	complex128	int8	complex128
+common	complex128	uint8	complex128
+common	complex128	int16	complex128
+common	complex128	uint16	complex128
+common	complex128	int32	complex128
+common	complex128	uint32	complex128
+common	complex128	int64	complex128
+common	complex128	uint64	complex128
+common	complex128	float32	complex128
+common	complex128	float64	complex128
+common	complex128	complex64	complex128
+common	complex128	complex128	complex128

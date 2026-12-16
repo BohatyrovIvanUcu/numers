@@ -36,6 +36,7 @@ mod buffer;
 mod complex;
 mod create;
 mod decompose;
+mod dtype_rules;
 mod dyn_array;
 mod element;
 mod extra;
@@ -68,6 +69,9 @@ pub use create::{
 pub use decompose::{
     Lstsq, cholesky, det, eigh, eigvalsh, inv, lstsq, matrix_rank, pinv, qr, slogdet, solve, svd,
     svdvals,
+};
+pub use dtype_rules::{
+    Casting, Operand, can_cast, common_type, min_scalar_type, promote_types, result_type,
 };
 pub use dyn_array::{DType, DynArray, Item, Order, contiguous_strides};
 pub use element::{Bits, Cast, Element, Float, Integer, Number, Reduce};
