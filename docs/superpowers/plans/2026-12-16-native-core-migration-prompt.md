@@ -31,6 +31,20 @@ NumPy only converts at the edges. Nothing between the edges may create, read or 
 
 **Not allowed:** routing a function that is already ported back to NumPy to make a test pass. Make the core match NumPy instead (memory rule `no-fallback-for-slow`).
 
+## Check first (not verified after the pilot)
+
+The pilot (f4df06b) passed `pytest` in both modes, `cargo test -p numers`, clippy and fmt. These were **not** checked. Before anything else, the first agent (or the coordinator) runs them, fixes what fails in the core, and writes the results back into this file as baselines:
+
+1. **`numpy_suite` in both modes.** `python tests/numpy_suite.py`, and again with `NUMERS_ARRAY=native`. The pilot changed `contiguous_strides` in the core: empty arrays now get zero strides, as in NumPy 2. `DynArray::zeros` is also used by `.npy` and printing, so default mode can regress too. The goal is 0 new failures in default mode. Record the native count and list as the baseline for the gate below.
+2. **`tests/test_decompose.py::test_nothing_leaks` in native mode.**
+   - It failed 2 of 3 isolated runs right after the pilot and passed in the full run. Before the pilot it passed. Status unknown.
+   - Per-function probes over 2000 calls showed no linear growth. The extra memory comes only from linalg functions that return tuples: slogdet, eigh, svd and qr.
+   - Check it: make `by_core` return `None` at the top, rebuild, run the test 5 times, then revert. Then decide whether this is a leak or a threshold that is too tight.
+3. **Speed of `by_core`.** Run `bench/ufunc.py` (and `bench/run.py` for ufuncs) in native vs default mode, on small arrays and on mixed dtypes. `by_core` costs something on every call: a linear name search over `Ufunc::ALL`, two `Vec`s, and `astype` copies of the inputs for mixed dtypes. If small arrays are slower, fix that in the template (a lookup table `Op` → `Ufunc`, arrays on the stack, converting inside the loop instead of copying) before the groups copy it.
+4. **CI** for the head of `native/3-bridge`, including the native-mode job. That job is allowed to fail, so a red run there doesn't show as a failed check: read its log. Look closely at Windows, where `long` is 32-bit and `bridge::type_num` and `usual()` decide which arrays go through the core.
+
+Already verified: subclasses of `ndarray` (`numpy.ma`, `numpy.matrix`) never reach the core, because `fields()` rejects them.
+
 ## The pattern: copy commit f4df06b
 
 Read `git show f4df06b` first. `by_core` in `crates/numers-py/src/ufunc.rs` is the template:
@@ -68,6 +82,17 @@ The old `Operand` path stays only for default mode (the `numpy.ndarray` subclass
 - **You own:** only the files of your GROUP, the core modules you add for it, and your group's test files.
 - **The coordinator owns:** `bridge.rs`, `native.rs`, `array.rs`, `operand.rs`, `function.rs`, both `lib.rs`, `python/numers/*`, CI. Need a change there? Write the exact diff in your final report. Don't edit them: last round, three agents blocked on each other's files.
 
+## Shared helpers: frozen signatures
+
+These are used across groups. Add new helpers next to them, but don't change or remove them. If one has to change, ask the coordinator:
+- `sort.rs`: `array`, `target`, `none_is_null`, `position`, `items`, `tuple`, `row`, `integers`, `is_text`, `pick_axis`
+- `reduce.rs`: `flag`, `integer`, `is_dtype`, `Params`, `Reduction`, `lost_axes`, `norm`, `replace`, `ufunc_reduce`
+- `ufunc.rs`: `new_array`, `new_scalar`, `memory_order`, `common`, `call`, `Op`, `DETACH_FROM`, `WARN_ON_WRITE`
+- `linalg.rs`: `watched`, `Product`, `product`, `product_into`, `outer`, `cross`, `via_method`
+- others: `create_fn::parse_dtype`, `shape_fn::{view_from, raw_info, parse_order_cf, matrix_transpose}`, `index::{nonzero, columns, select}`, `manip_fn::{Casting, can_cast, parse_casting, diagonal_impl, trace_impl}`, `decompose::tuple`, `complex_fn::{ComplexArray, ComplexKind}`, `linalg_fn::{matvec_impl, vecdot_impl, vecmat_impl}`
+
+Find them all with `rg -n "use crate::" crates/numers-py/src`.
+
 ## Start
 
 ```sh
@@ -89,9 +114,10 @@ cargo fmt --check
 .venv/bin/python -m pytest tests -q -p no:cacheprovider                        # baseline: 1145 passed
 NUMERS_ARRAY=native .venv/bin/python -m pytest tests -q -p no:cacheprovider    # baseline: 1144 passed, 1 skipped
 .venv/bin/python tests/numpy_suite.py                                           # 0 new failures
+NUMERS_ARRAY=native .venv/bin/python tests/numpy_suite.py                       # not worse than the baseline from "Check first"
 ```
 
-- No test that passes now may fail. Flaky `test_decompose::test_nothing_leaks`: run it 3 times and report it, don't "fix" the threshold.
+- No test that passes now may fail. `test_decompose::test_nothing_leaks`: see "Check first"; don't raise its threshold to make it pass.
 - `bench/run.py` for your group's functions before and after. Not slower.
 - Burn-down: `rg -c "numpy|PyArray|npyffi|fields\(|Operand|PY_ARRAY_API" <your files>` before and after, in the PR body.
 

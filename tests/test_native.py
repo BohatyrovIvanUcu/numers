@@ -111,3 +111,5 @@ def test_ufuncs_run_in_the_core():
     out = nn.zeros((2, 3))
     assert _by_core("add", a, a, out=out) and out[1, 2] == 10.0
     assert not _by_core("floor_divide", i, 0)  # NumPy warns about the zero
+    assert not _by_core("add", numpy.ma.array([1.0, 2.0], mask=[0, 1]), 1.0)  # subclasses stay NumPy's
+    assert not _by_core("add", numpy.matrix([[1.0]]), 1.0)
