@@ -106,6 +106,12 @@ fn layouts() {
         "u1_empty_wide",
         &DynArray::zeros(DType::U8, &[123456, 0], Order::C).unwrap(),
     );
+    // NumPy cannot make this shape (the product overflows), but numers can: its header ends exactly
+    // on 64 bytes, so a whole 64 bytes of padding follow, not none.
+    let shape = [0, 100_000_000, 1_000_000_000, 1_000_000_000, 1, 1];
+    let pad64 = written(&DynArray::zeros(DType::U8, &shape, Order::C).unwrap());
+    assert_eq!(pad64.len(), 192);
+    assert!(pad64.ends_with(&[[b' '; 64].as_slice(), b"\n"].concat()));
     same(
         "f8_6d",
         &DynArray::zeros(DType::F64, &[1, 2, 1, 2, 1, 2], Order::C).unwrap(),
