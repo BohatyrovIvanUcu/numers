@@ -479,13 +479,54 @@ unsafe fn by_core(
             return None;
         }
         if op == Op::Power && float {
-            return None; // NumPy's special loops for some exponents
+            // NumPy uses special loops for scalar/broadcast exponents -1, 0, 0.5, 1, 2.
+            let plain = match given[1] {
+                Given::Int(v) => ![-1, 0, 1, 2].contains(&v),
+                Given::Float(v) => ![-1.0, 0.0, 0.5, 1.0, 2.0].contains(&v),
+                Given::Array(slot) => {
+                    let b = arrays[slot].as_ref().unwrap();
+                    if b.len() == 1 {
+                        false
+                    } else if let Some(Given::Array(0)) = given.first().copied() {
+                        let a = arrays[0].as_ref().unwrap();
+                        if let Ok((shape, ndim)) = broadcast_shape(a.shape(), b.shape())
+                            && let Ok(sb) = broadcast_strides(
+                                b.shape(),
+                                &b.element_strides()[..b.ndim()],
+                                &shape[..ndim],
+                            )
+                        {
+                            !shape[..ndim]
+                                .iter()
+                                .zip(&sb[..ndim])
+                                .any(|(&n, &s)| n > 1 && s == 0)
+                        } else {
+                            false
+                        }
+                    } else {
+                        true
+                    }
+                }
+            };
+            if !plain {
+                return None;
+            }
         }
-        let target = match out {
+        let (_, res_dtype) = f.types(argv)?;
+        let out_arr = match out {
             None => None,
-            // `out` may be an input, which NumPy needs unchanged if it has to take over.
-            Some(_) if op.may_repeat() => return None,
             Some(o) => Some(usual(o)?),
+        };
+        if let Some(target) = &out_arr
+            && (!target.is_writeable()
+                || !numers::can_cast(res_dtype, target.dtype(), numers::Casting::SameKind))
+        {
+            return None;
+        }
+        let direct_target = if op.may_repeat() {
+            None
+        } else {
+            out_arr.as_ref()
         };
         let reports = f.reports() && float;
         if reports {
@@ -494,7 +535,7 @@ unsafe fn by_core(
         let large = arrays[..n_arrays]
             .iter()
             .any(|a| a.as_ref().unwrap().len() >= DETACH_FROM);
-        let run_call = || numers::ufunc::call(f, argv, target.as_ref());
+        let run_call = || numers::ufunc::call(f, argv, direct_target);
         let done = if large {
             py.detach(run_call)
         } else {
@@ -513,6 +554,11 @@ unsafe fn by_core(
             if errors != 0 && (t.report)(op.name().as_ptr(), errors) < 0 {
                 return Some(null_mut());
             }
+        }
+        if let Some(target) = &out_arr
+            && direct_target.is_none()
+        {
+            numers::ufunc::assign(target, &done.array).ok()?;
         }
         if let Some(o) = out {
             return Some(ffi::Py_NewRef(o));
@@ -830,6 +876,71 @@ fn overlaps_operand(a: &Operand, x: &Operand, shape: &[usize]) -> bool {
     !same && from < hi && lo < to
 }
 
+unsafe fn usual_dyn(py: Python<'_>, x: *mut PyObject) -> Option<numers::DynArray> {
+    use crate::bridge::{operand, type_num};
+    let (a, num) = operand(unsafe { Borrowed::from_ptr(py, x) }.as_any())?;
+    (type_num(a.dtype()) == Some(num)).then_some(a)
+}
+
+unsafe fn ldexp_by_core(
+    py: Python<'_>,
+    t: &Types,
+    args: &[*mut PyObject],
+    out: Option<*mut PyObject>,
+) -> Option<*mut PyObject> {
+    use crate::bridge::to_python;
+    use numers::ufunc::Arg;
+
+    if args.len() != 2 {
+        return None;
+    }
+    unsafe {
+        let mut owned: [Option<numers::DynArray>; 2] = [None, None];
+        let mut sc: [Option<Arg<'static>>; 2] = [None, None];
+        for (i, &obj) in args.iter().enumerate() {
+            if ffi::PyLong_CheckExact(obj) != 0 {
+                let mut overflow = 0;
+                let v = ffi::PyLong_AsLongLongAndOverflow(obj, &mut overflow);
+                if overflow != 0 {
+                    return None;
+                }
+                sc[i] = Some(Arg::Int(v));
+            } else if ffi::PyFloat_CheckExact(obj) != 0 {
+                sc[i] = Some(Arg::Float(ffi::PyFloat_AsDouble(obj)));
+            } else {
+                owned[i] = Some(usual_dyn(py, obj)?);
+            }
+        }
+        if owned.iter().flatten().all(|a| a.ndim() == 0) {
+            return None;
+        }
+        let target = match out {
+            Some(o) => Some(usual_dyn(py, o)?),
+            None => None,
+        };
+        let a0 = sc[0].unwrap_or_else(|| Arg::Array(owned[0].as_ref().unwrap()));
+        let a1 = sc[1].unwrap_or_else(|| Arg::Array(owned[1].as_ref().unwrap()));
+        PY_UFUNC_API.PyUFunc_clearfperr(py);
+        let large = owned.iter().flatten().any(|a| a.len() >= DETACH_FROM);
+        let run = || numers::ufunc::ldexp(&[a0, a1], target.as_ref());
+        let res = if large { py.detach(run) } else { run() }.ok()?;
+        let errors = PY_UFUNC_API.PyUFunc_getfperr(py);
+        if errors != 0 && (t.report)(c"ldexp".as_ptr(), errors) < 0 {
+            return Some(null_mut());
+        }
+        if let Some(o) = out {
+            return Some(ffi::Py_NewRef(o));
+        }
+        Some(to_python(py, res, None, false).map_or_else(
+            |e| {
+                e.restore(py);
+                null_mut()
+            },
+            Bound::into_ptr,
+        ))
+    }
+}
+
 /// `numpy.ldexp(x1, x2, out=None)`. `None` means NumPy has to do it.
 unsafe fn ldexp_call(
     py: Python<'_>,
@@ -838,6 +949,11 @@ unsafe fn ldexp_call(
     out: Option<*mut PyObject>,
 ) -> Option<*mut PyObject> {
     unsafe {
+        if t.native
+            && let Some(done) = ldexp_by_core(py, t, args, out)
+        {
+            return Some(done);
+        }
         if args.len() != 2 {
             return None;
         }
@@ -957,6 +1073,187 @@ unsafe fn ldexp_call(
     }
 }
 
+unsafe fn two_out_by_core(
+    py: Python<'_>,
+    t: &Types,
+    ufunc: *mut PyObject,
+    args: &[*mut PyObject],
+    outs: Option<[*mut PyObject; 2]>,
+) -> Option<*mut PyObject> {
+    use crate::bridge::to_python;
+    use numers::DType;
+    use numers::ufunc::Arg;
+
+    let is_divmod = ufunc == t.divmod;
+    let is_frexp = ufunc == t.frexp;
+    let is_modf = ufunc == t.modf;
+    if !(is_divmod || is_frexp || is_modf) {
+        return None;
+    }
+    let expected = if is_divmod { 2 } else { 1 };
+    if args.len() != expected {
+        return None;
+    }
+    unsafe {
+        let mut owned: [Option<numers::DynArray>; 2] = [None, None];
+        let mut sc: [Option<Arg<'static>>; 2] = [None, None];
+        for (i, &obj) in args.iter().enumerate() {
+            if ffi::PyLong_CheckExact(obj) != 0 {
+                let mut overflow = 0;
+                let v = ffi::PyLong_AsLongLongAndOverflow(obj, &mut overflow);
+                if overflow != 0 {
+                    return None;
+                }
+                sc[i] = Some(Arg::Int(v));
+            } else if ffi::PyFloat_CheckExact(obj) != 0 {
+                sc[i] = Some(Arg::Float(ffi::PyFloat_AsDouble(obj)));
+            } else {
+                owned[i] = Some(usual_dyn(py, obj)?);
+            }
+        }
+        if owned.iter().flatten().all(|a| a.ndim() == 0) {
+            return None;
+        }
+        let out_arrs = match outs {
+            Some([o1, o2]) => Some([usual_dyn(py, o1)?, usual_dyn(py, o2)?]),
+            None => None,
+        };
+        let large = owned.iter().flatten().any(|a| a.len() >= DETACH_FROM);
+        let (r1, r2) = if is_divmod {
+            let a0 = sc[0].unwrap_or_else(|| Arg::Array(owned[0].as_ref().unwrap()));
+            let a1 = sc[1].unwrap_or_else(|| Arg::Array(owned[1].as_ref().unwrap()));
+            let (run_dt, _) = numers::ufunc::Ufunc::FloorDivide.types(&[a0, a1])?;
+            let is_flt = matches!(run_dt, DType::F32 | DType::F64);
+            if let Some([o1, o2]) = &out_arrs
+                && (!o1.is_writeable()
+                    || !o2.is_writeable()
+                    || !numers::can_cast(run_dt, o1.dtype(), numers::Casting::SameKind)
+                    || !numers::can_cast(run_dt, o2.dtype(), numers::Casting::SameKind))
+            {
+                return None;
+            }
+            if is_flt {
+                PY_UFUNC_API.PyUFunc_clearfperr(py);
+            }
+            let run = || numers::ufunc::divmod(&[a0, a1], None);
+            let (q, r, failed) = if large { py.detach(run) } else { run() }.ok()?;
+            if failed || (is_flt && PY_UFUNC_API.PyUFunc_getfperr(py) != 0) {
+                return None;
+            }
+            if let Some([o1, o2]) = &out_arrs {
+                numers::ufunc::assign(o1, &q).ok()?;
+                numers::ufunc::assign(o2, &r).ok()?;
+            }
+            (q, r)
+        } else {
+            let a0 = owned[0].as_ref()?;
+            let pair = out_arrs.as_ref().map(|[o1, o2]| (o1, o2));
+            let run = || {
+                if is_frexp {
+                    numers::ufunc::frexp(a0, pair)
+                } else {
+                    numers::ufunc::modf(a0, pair)
+                }
+            };
+            if large { py.detach(run) } else { run() }.ok()?
+        };
+        if let Some([o1, o2]) = outs {
+            return Some(
+                PyTuple::new(
+                    py,
+                    [
+                        Bound::from_borrowed_ptr(py, o1),
+                        Bound::from_borrowed_ptr(py, o2),
+                    ],
+                )
+                .ok()?
+                .into_ptr(),
+            );
+        }
+        let p1 = to_python(py, r1, None, false).ok()?;
+        let p2 = to_python(py, r2, None, false).ok()?;
+        Some(PyTuple::new(py, [p1, p2]).ok()?.into_ptr())
+    }
+}
+
+/// `divmod(a, b)` in numers' core.
+pub(crate) unsafe fn divmod_by_core(
+    py: Python<'_>,
+    t: &Types,
+    a: *mut PyObject,
+    b: *mut PyObject,
+) -> Option<*mut PyObject> {
+    unsafe { two_out_by_core(py, t, t.divmod, &[a, b], None) }
+}
+
+/// `matmul(a, b, out=None)` in numers' core.
+pub(crate) unsafe fn matmul_by_core(
+    py: Python<'_>,
+    t: &Types,
+    a: *mut PyObject,
+    b: *mut PyObject,
+    out: Option<*mut PyObject>,
+) -> Option<*mut PyObject> {
+    use crate::bridge::to_python;
+    use numers::DType;
+    use numers::ufunc::{Arg, Ufunc};
+    const UNDERFLOW: c_int = 4;
+
+    unsafe {
+        let a_arr = usual_dyn(py, a)?;
+        let b_arr = usual_dyn(py, b)?;
+        let out_arr = match out {
+            Some(o) => Some(usual_dyn(py, o)?),
+            None => None,
+        };
+        let (dt, _) = Ufunc::Multiply.types(&[Arg::Array(&a_arr), Arg::Array(&b_arr)])?;
+        let is_flt = matches!(dt, DType::F32 | DType::F64);
+        if let Some(target) = &out_arr
+            && (!target.is_writeable()
+                || !numers::can_cast(dt, target.dtype(), numers::Casting::SameKind))
+        {
+            return None;
+        }
+        if is_flt {
+            PY_UFUNC_API.PyUFunc_clearfperr(py);
+        }
+        let large = a_arr.len().max(b_arr.len()) >= DETACH_FROM;
+        // For float matmul with `out`, compute into temp first so errors leave `out` untouched.
+        let run = || {
+            numers::ops_dyn::matmul_dyn(
+                &a_arr,
+                &b_arr,
+                if is_flt { None } else { out_arr.as_ref() },
+            )
+        };
+        let res = if large { py.detach(run) } else { run() }.ok()?;
+        let errors = if is_flt {
+            PY_UFUNC_API.PyUFunc_getfperr(py)
+        } else {
+            0
+        };
+        match errors {
+            0 => {}
+            UNDERFLOW if (t.report)(c"matmul".as_ptr(), errors) == 0 => {}
+            UNDERFLOW => return Some(null_mut()),
+            _ => return None,
+        }
+        if is_flt && let Some(target) = &out_arr {
+            numers::ufunc::assign(target, &res).ok()?;
+        }
+        if let Some(o) = out {
+            return Some(ffi::Py_NewRef(o));
+        }
+        Some(to_python(py, res, None, true).map_or_else(
+            |e| {
+                e.restore(py);
+                null_mut()
+            },
+            Bound::into_ptr,
+        ))
+    }
+}
+
 /// 2-output ufuncs: `divmod`, `frexp`, `modf`.
 unsafe fn two_out_call(
     py: Python<'_>,
@@ -967,6 +1264,11 @@ unsafe fn two_out_call(
 ) -> Option<*mut PyObject> {
     use numpy::npyffi::NPY_TYPES;
     unsafe {
+        if t.native
+            && let Some(done) = two_out_by_core(py, t, ufunc, args, outs)
+        {
+            return Some(done);
+        }
         let is_divmod = ufunc == t.divmod;
         let is_frexp = ufunc == t.frexp;
         let is_modf = ufunc == t.modf;
@@ -1269,8 +1571,17 @@ pub unsafe extern "C" fn array_ufunc(
         if (ufunc == t.clip || ufunc == t.matmul || ufunc == t.ldexp) && is(method, c"__call__") {
             let result = match out {
                 _ if count == 0 && ufunc == t.clip => select::clip(py, t, inputs),
+                Some(out) if ufunc == t.clip && t.native => {
+                    select::clip_into(py, t, inputs, Some(out))
+                }
                 _ if count == 0 && ufunc == t.ldexp => ldexp_call(py, t, inputs, None),
                 Some(out) if ufunc == t.ldexp => ldexp_call(py, t, inputs, Some(out)),
+                _ if count == 0 && ufunc == t.matmul && t.native && inputs.len() == 2 => {
+                    matmul_by_core(py, t, inputs[0], inputs[1], None)
+                }
+                Some(out) if ufunc == t.matmul && t.native && inputs.len() == 2 => {
+                    matmul_by_core(py, t, inputs[0], inputs[1], Some(out))
+                }
                 _ if count == 0 => product(py, t, Product::Matmul, inputs),
                 Some(out) if ufunc == t.matmul => product_into(py, t, Product::Matmul, inputs, out),
                 _ => None,
@@ -1505,14 +1816,72 @@ pub fn _by_core(
     args: &Bound<'_, PyTuple>,
     out: Option<Bound<'_, PyAny>>,
 ) -> PyResult<bool> {
+    let t = types(py);
+    let ptrs: Vec<_> = args.iter().map(|x| x.as_ptr()).collect();
+    // SAFETY: all are valid objects; a non-null result is a reference we own.
+    unsafe {
+        let special = match name {
+            "where" => Some(select::where_by_core(py, &ptrs)),
+            "clip" => Some(select::clip_by_core(
+                py,
+                &ptrs,
+                out.as_ref().map(|o| o.as_ptr()),
+            )),
+            "ldexp" => Some(ldexp_by_core(
+                py,
+                t,
+                &ptrs,
+                out.as_ref().map(|o| o.as_ptr()),
+            )),
+            "matmul" if ptrs.len() == 2 => Some(matmul_by_core(
+                py,
+                t,
+                ptrs[0],
+                ptrs[1],
+                out.as_ref().map(|o| o.as_ptr()),
+            )),
+            "divmod" | "frexp" | "modf" => {
+                let ufunc = match name {
+                    "divmod" => t.divmod,
+                    "frexp" => t.frexp,
+                    _ => t.modf,
+                };
+                let outs = out
+                    .as_ref()
+                    .and_then(|o| o.cast::<PyTuple>().ok())
+                    .filter(|tup| tup.len() == 2)
+                    .map(|tup| {
+                        [
+                            tup.get_item(0).unwrap().as_ptr(),
+                            tup.get_item(1).unwrap().as_ptr(),
+                        ]
+                    });
+                if out.is_some() && outs.is_none() {
+                    Some(None)
+                } else {
+                    Some(two_out_by_core(py, t, ufunc, &ptrs, outs))
+                }
+            }
+            _ => None,
+        };
+        if let Some(res) = special {
+            return match res {
+                Some(result) if result.is_null() => Err(PyErr::fetch(py)),
+                Some(result) => {
+                    ffi::Py_DECREF(result);
+                    Ok(true)
+                }
+                None => Ok(false),
+            };
+        }
+    }
     let op = Op::ALL
         .iter()
         .find(|op| op.name().to_bytes() == name.as_bytes());
     let op = *op.ok_or_else(|| PyTypeError::new_err("not a ufunc of the core"))?;
-    let ptrs: Vec<_> = args.iter().map(|x| x.as_ptr()).collect();
     // SAFETY: all are valid objects; a non-null result is a reference we own.
     unsafe {
-        match by_core(py, types(py), op, &ptrs, out.map(|o| o.as_ptr())) {
+        match by_core(py, t, op, &ptrs, out.map(|o| o.as_ptr())) {
             Some(result) if result.is_null() => Err(PyErr::fetch(py)),
             Some(result) => {
                 ffi::Py_DECREF(result);

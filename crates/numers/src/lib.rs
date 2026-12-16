@@ -51,6 +51,7 @@ mod manip;
 mod math;
 mod npy;
 mod ops;
+pub mod ops_dyn;
 mod par;
 mod print;
 mod random;
