@@ -5,20 +5,25 @@ use std::ffi::c_int;
 use std::ptr::null_mut;
 use std::sync::{Arc, Mutex};
 
-use numers::raw::{RawBool, broadcast_shape, broadcast_strides, copy_strided_c};
-use numers::{Array, Generator, MAX_NDIM, MvNormMethod, Pcg64, SeedSequence, broadcast_shapes};
-use numpy::npyffi::{NPY_ARRAY_WRITEABLE, PY_ARRAY_API};
+use numers::raw::{RawBool, broadcast_shape, broadcast_strides};
+use numers::ufunc::assign;
+use numers::{
+    Array, DType, DynArray, Generator, Item, MAX_NDIM, MvNormMethod, Pcg64, SeedSequence,
+    broadcast_shapes, index_dyn, random_dyn,
+};
+use numpy::npyffi::PY_ARRAY_API;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyTuple};
 
-use crate::array::{Types, fields, types};
+use crate::array::{Types, types};
+use crate::bridge::{operand, to_python, type_num};
 use crate::create_fn::parse_dtype;
 use crate::function::{Named, arguments};
-use crate::operand::{Kind, Operand};
+use crate::operand::Kind;
 use crate::sort::{position, target};
-use crate::ufunc::{WARN_ON_WRITE, memory_order, new_array};
+use crate::ufunc::new_array;
 
 type Output = Option<*mut PyObject>;
 
@@ -104,36 +109,96 @@ fn parse_size(size: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<usize>>> {
     Err(PyTypeError::new_err("invalid size argument"))
 }
 
-fn check_out_f64<'py>(
-    py: Python<'py>,
+/// The array in `obj` for the core, with NumPy's type number of its elements: numers' own
+/// arrays and NumPy's as they are, anything else (a list) as NumPy makes an array of it.
+fn input_array(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<(DynArray, c_int)> {
+    if let Some(found) = operand(obj) {
+        return Ok(found);
+    }
+    let made = ensure_array(py, obj)?;
+    operand(&made).ok_or_else(|| PyTypeError::new_err("unsupported array"))
+}
+
+/// The array `out`, which a method fills.
+fn out_array(out: &Bound<'_, PyAny>) -> PyResult<DynArray> {
+    operand(out)
+        .map(|(a, _)| a)
+        .ok_or_else(|| PyTypeError::new_err("out must be ndarray/Array"))
+}
+
+/// The shape of the samples: `size`, or else that of `out`.
+fn sample_shape(
+    size: Option<&Bound<'_, PyAny>>,
+    out: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Option<Vec<usize>>> {
+    Ok(match (parse_size(size)?, out) {
+        (Some(s), _) => Some(s),
+        (None, Some(o)) => Some(out_array(o)?.shape().to_vec()),
+        (None, None) => None,
+    })
+}
+
+/// Fills `out`, of float32 (`is_f32`) or float64, with `data` of `shape`; gives `out` back.
+fn fill_out<'py>(
     out: &Bound<'py, PyAny>,
+    data: &[f64],
     shape: &[usize],
-    expect_f32: bool,
-) -> PyResult<(*mut PyObject, bool)> {
+    is_f32: bool,
+) -> PyResult<Py<PyAny>> {
+    let dst = out_array(out)?;
+    if dst.dtype() != if is_f32 { DType::F32 } else { DType::F64 } {
+        return Err(PyTypeError::new_err("out dtype mismatch"));
+    }
+    if dst.shape() != shape {
+        return Err(PyValueError::new_err("out shape mismatch"));
+    }
+    if !dst.is_writeable() {
+        return Err(PyValueError::new_err("out array is not writeable"));
+    }
+    let src = DynArray::from_vec(data.to_vec(), shape).map_err(map_err)?;
+    assign(&dst, &src).map_err(map_err)?;
+    Ok(out.clone().unbind())
+}
+
+/// A new array for Python: numers' own in native mode, else a `numers.ndarray`, or a plain 0-d
+/// `numpy.ndarray` for `shape == ()`. With `scalar`, NumPy's scalar instead of a 0-d array.
+fn emit_array(py: Python<'_>, a: DynArray, num: c_int, scalar: bool) -> PyResult<Py<PyAny>> {
     let t = types(py);
-    let ptr = out.as_ptr();
+    if t.native {
+        return Ok(to_python(py, a, Some(num), scalar)?.unbind());
+    }
+    let a = a.copy(numers::Order::C);
+    // SAFETY: attached; `obj` is a new C-contiguous array of `a`'s shape and type.
     unsafe {
-        let f =
-            fields(t, ptr).ok_or_else(|| PyTypeError::new_err("out must be an ndarray/Array"))?;
-        let op = Operand::from_array(f)
-            .ok_or_else(|| PyTypeError::new_err("unsupported out array dtype"))?;
-        let want_kind = if expect_f32 { Kind::F32 } else { Kind::F64 };
-        if op.kind != want_kind {
-            return Err(PyTypeError::new_err("out dtype mismatch"));
+        let obj = alloc_nd_or_0d(py, t, num, a.shape())?;
+        if !a.is_empty() {
+            let bytes = a.len() * a.dtype().size();
+            target::<u8>(obj)
+                .0
+                .copy_from_nonoverlapping(a.as_ptr(), bytes);
         }
-        if op.shape() != shape {
-            return Err(PyValueError::new_err("out shape mismatch"));
-        }
-        if f.flags & (NPY_ARRAY_WRITEABLE | WARN_ON_WRITE) != NPY_ARRAY_WRITEABLE {
-            return Err(PyValueError::new_err("out array is not writeable"));
-        }
-        let es = op.elements(op.shape());
-        let is_c = op.ndim == 0 || memory_order(op.shape(), &[&es[..op.ndim]]) == Some(0);
-        Ok((ptr, is_c))
+        let obj = if scalar && a.ndim() == 0 {
+            crate::native::array_return(py, obj)
+        } else {
+            obj
+        };
+        Bound::from_owned_ptr_or_err(py, obj).map(Bound::unbind)
     }
 }
 
-/// Allocates either a scalar `ndarray`/`Array` or Python float from `f64` samples.
+/// `data` with `shape` as a new array for Python, of NumPy's usual type for `T`.
+fn emit_vec<T: Item>(py: Python<'_>, data: Vec<T>, shape: &[usize]) -> PyResult<Py<PyAny>> {
+    let num = type_num(T::DTYPE).expect("a number type");
+    emit_array(
+        py,
+        DynArray::from_vec(data, shape).map_err(map_err)?,
+        num,
+        false,
+    )
+}
+
+/// The samples for Python: a float for no shape, else an array of float32 (`is_f32`) or float64,
+/// or `out` filled.
 fn emit_f64<'py>(
     py: Python<'py>,
     data: &[f64],
@@ -143,75 +208,15 @@ fn emit_f64<'py>(
 ) -> PyResult<Py<PyAny>> {
     if let Some(out_obj) = out {
         let target_shape = shape.ok_or_else(|| PyValueError::new_err("out requires shape"))?;
-        let (ptr, is_c) = check_out_f64(py, out_obj, target_shape, is_f32)?;
-        if !target_shape.contains(&0) {
-            unsafe {
-                let (dst, strides) = if is_f32 {
-                    let (p, s) = target::<f32>(ptr);
-                    (p.cast::<u8>(), s)
-                } else {
-                    let (p, s) = target::<f64>(ptr);
-                    (p.cast::<u8>(), s)
-                };
-                if is_c {
-                    if is_f32 {
-                        let d = std::slice::from_raw_parts_mut(dst.cast::<f32>(), data.len());
-                        for (o, &v) in d.iter_mut().zip(data) {
-                            *o = v as f32;
-                        }
-                    } else {
-                        dst.cast::<f64>()
-                            .copy_from_nonoverlapping(data.as_ptr(), data.len());
-                    }
-                } else {
-                    let sz = if is_f32 { 4 } else { 8 };
-                    let es: Vec<isize> = strides[..target_shape.len()]
-                        .iter()
-                        .map(|s| s / sz)
-                        .collect();
-                    let tmp_f32: Vec<f32>;
-                    let src_ptr = if is_f32 {
-                        tmp_f32 = data.iter().map(|&v| v as f32).collect();
-                        tmp_f32.as_ptr().cast()
-                    } else {
-                        data.as_ptr().cast()
-                    };
-                    let ces = c_elem_strides(target_shape);
-                    numers::raw::copy_strided_to(
-                        target_shape,
-                        (src_ptr, &ces),
-                        (dst, &es),
-                        sz as usize,
-                    );
-                }
-            }
-        }
-        return Ok(out_obj.clone().unbind());
+        return fill_out(out_obj, data, target_shape, is_f32);
     }
     let Some(sh) = shape else {
         return Ok(data[0].into_pyobject(py)?.into_any().unbind());
     };
-    let t = types(py);
-    let type_num = if is_f32 {
-        Kind::F32.type_num()
+    if is_f32 {
+        emit_vec(py, data.iter().map(|&v| v as f32).collect(), sh)
     } else {
-        Kind::F64.type_num()
-    };
-    unsafe {
-        let obj = alloc_nd_or_0d(py, t, type_num, sh)?;
-        if !sh.contains(&0) {
-            if is_f32 {
-                let (dst, _) = target::<f32>(obj);
-                let slice = std::slice::from_raw_parts_mut(dst, data.len());
-                for (o, &v) in slice.iter_mut().zip(data) {
-                    *o = v as f32;
-                }
-            } else {
-                let (dst, _) = target::<f64>(obj);
-                dst.copy_from_nonoverlapping(data.as_ptr(), data.len());
-            }
-        }
-        Ok(Bound::from_owned_ptr(py, obj).unbind())
+        emit_vec(py, data.to_vec(), sh)
     }
 }
 
@@ -221,60 +226,18 @@ fn emit_f32<'py>(
     shape: Option<&[usize]>,
     out: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    if let Some(out_obj) = out {
-        let target_shape = shape.ok_or_else(|| PyValueError::new_err("out requires shape"))?;
-        let (ptr, is_c) = check_out_f64(py, out_obj, target_shape, true)?;
-        if !target_shape.contains(&0) {
-            unsafe {
-                let (dst, strides) = target::<f32>(ptr);
-                if is_c {
-                    dst.copy_from_nonoverlapping(data.as_ptr(), data.len());
-                } else {
-                    let es: Vec<isize> = strides[..target_shape.len()]
-                        .iter()
-                        .map(|s| s / 4)
-                        .collect();
-                    let ces = c_elem_strides(target_shape);
-                    numers::raw::copy_strided_to(
-                        target_shape,
-                        (data.as_ptr().cast(), &ces),
-                        (dst.cast(), &es),
-                        4,
-                    );
-                }
-            }
-        }
-        return Ok(out_obj.clone().unbind());
+    if let (None, Some(sh)) = (out, shape) {
+        return emit_vec(py, data.to_vec(), sh);
     }
-    let Some(sh) = shape else {
-        return Ok((data[0] as f64).into_pyobject(py)?.into_any().unbind());
-    };
-    let t = types(py);
-    unsafe {
-        let obj = alloc_nd_or_0d(py, t, Kind::F32.type_num(), sh)?;
-        if !sh.contains(&0) {
-            target::<f32>(obj)
-                .0
-                .copy_from_nonoverlapping(data.as_ptr(), data.len());
-        }
-        Ok(Bound::from_owned_ptr(py, obj).unbind())
-    }
+    let wide: Vec<f64> = data.iter().map(|&v| f64::from(v)).collect();
+    emit_f64(py, &wide, shape, true, out)
 }
 
 fn emit_i64<'py>(py: Python<'py>, data: &[i64], shape: Option<&[usize]>) -> PyResult<Py<PyAny>> {
     let Some(sh) = shape else {
         return Ok(data[0].into_pyobject(py)?.into_any().unbind());
     };
-    let t = types(py);
-    unsafe {
-        let obj = alloc_nd_or_0d(py, t, Kind::I64.type_num(), sh)?;
-        if !sh.contains(&0) {
-            target::<i64>(obj)
-                .0
-                .copy_from_nonoverlapping(data.as_ptr(), data.len());
-        }
-        Ok(Bound::from_owned_ptr(py, obj).unbind())
-    }
+    emit_vec(py, data.to_vec(), sh)
 }
 
 unsafe fn alloc_nd_or_0d(
@@ -342,53 +305,16 @@ fn coerce_f64_param(
     if let Ok(v) = obj.extract::<f64>() {
         return Ok((vec![v], vec![], true));
     }
-    let t = types(py);
-    let ptr = obj.as_ptr();
-    unsafe {
-        let tmp = if let Some(f) = fields(t, ptr) {
-            let _ = f;
-            None
-        } else {
-            let arr = PY_ARRAY_API.PyArray_FromAny(
-                py,
-                ptr,
-                null_mut(),
-                0,
-                MAX_NDIM as c_int,
-                0,
-                null_mut(),
-            );
-            if arr.is_null() {
-                ffi::PyErr_Clear();
-                return Err(PyTypeError::new_err("expected float or numeric array"));
-            }
-            Some(Bound::from_owned_ptr(py, arr))
-        };
-        let target_ptr = tmp.as_ref().map_or(ptr, |b| b.as_ptr());
-        let f = fields(t, target_ptr).ok_or_else(|| PyTypeError::new_err("invalid array"))?;
-        let mut op =
-            Operand::from_array(f).ok_or_else(|| PyTypeError::new_err("unsupported dtype"))?;
-        let shape = op.shape().to_vec();
-        op.convert(Kind::F64);
-        let es = op.elements(&shape);
-        let total: usize = shape.iter().product::<usize>().max(1);
-        let mut data = vec![0.0f64; total];
-        if !shape.contains(&0) {
-            if shape.is_empty() {
-                data[0] = *op.data().cast::<f64>();
-            } else {
-                copy_strided_c(
-                    &shape,
-                    op.data(),
-                    &es[..op.ndim],
-                    data.as_mut_ptr().cast(),
-                    8,
-                );
-            }
-        }
-        let is_empty = shape.is_empty();
-        Ok((data, shape, is_empty))
-    }
+    let (a, _) = input_array(py, obj)
+        .map_err(|_| PyTypeError::new_err("expected float or numeric array"))?;
+    let data = a
+        .astype(DType::F64)
+        .ok()
+        .and_then(|f| f.to_vec::<f64>())
+        .ok_or_else(|| PyTypeError::new_err("unsupported dtype"))?;
+    let shape = a.shape().to_vec();
+    let is_empty = shape.is_empty();
+    Ok((data, shape, is_empty))
 }
 
 fn coerce_i64_param(
@@ -648,14 +574,7 @@ impl PySeedSequence {
 
     #[getter]
     fn pool<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
-        let t = types(py);
-        let obj = unsafe { alloc_nd_or_0d(py, t, Kind::U32.type_num(), &[self.inner.pool.len()])? };
-        unsafe {
-            target::<u32>(obj)
-                .0
-                .copy_from_nonoverlapping(self.inner.pool.as_ptr(), self.inner.pool.len());
-            Ok(Bound::from_owned_ptr(py, obj).unbind())
-        }
+        emit_vec(py, self.inner.pool.to_vec(), &[self.inner.pool.len()])
     }
 
     #[getter]
@@ -684,29 +603,10 @@ impl PySeedSequence {
                 matches!(k, Kind::U64 | Kind::I64)
             }
         };
-        let t = types(py);
         if is_u64 {
-            let v = self.inner.generate_state_u64(n_words);
-            unsafe {
-                let obj = alloc_nd_or_0d(py, t, Kind::U64.type_num(), &[n_words])?;
-                if n_words > 0 {
-                    target::<u64>(obj)
-                        .0
-                        .copy_from_nonoverlapping(v.as_ptr(), n_words);
-                }
-                Ok(Bound::from_owned_ptr(py, obj).unbind())
-            }
+            emit_vec(py, self.inner.generate_state_u64(n_words), &[n_words])
         } else {
-            let v = self.inner.generate_state_u32(n_words);
-            unsafe {
-                let obj = alloc_nd_or_0d(py, t, Kind::U32.type_num(), &[n_words])?;
-                if n_words > 0 {
-                    target::<u32>(obj)
-                        .0
-                        .copy_from_nonoverlapping(v.as_ptr(), n_words);
-                }
-                Ok(Bound::from_owned_ptr(py, obj).unbind())
-            }
+            emit_vec(py, self.inner.generate_state_u32(n_words), &[n_words])
         }
     }
 
@@ -785,16 +685,7 @@ impl PyPcg64 {
         let Some(ref shape) = sh else {
             return Ok(vals[0].into_pyobject(py)?.into_any().unbind());
         };
-        let t = types(py);
-        unsafe {
-            let obj = alloc_nd_or_0d(py, t, Kind::U64.type_num(), shape)?;
-            if !shape.contains(&0) {
-                target::<u64>(obj)
-                    .0
-                    .copy_from_nonoverlapping(vals.as_ptr(), vals.len());
-            }
-            Ok(Bound::from_owned_ptr(py, obj).unbind())
-        }
+        emit_vec(py, vals, shape)
     }
 
     fn advance(&self, delta: u128) -> PyPcg64 {
@@ -907,6 +798,7 @@ impl PyGenerator {
         let mut raw_u64 = Vec::with_capacity(if kind == Kind::U64 { n } else { 0 });
         if !target_shape.contains(&0) {
             let mut guard = self.inner.lock().unwrap();
+            let mut bits = random_dyn::BitBuffer::default();
             for (&lo, &hi) in blo.iter().zip(&bhi).take(n) {
                 match kind {
                     Kind::Bool => {
@@ -921,14 +813,14 @@ impl PyGenerator {
                         let v = if (endpoint && l == h) || (!endpoint && l + 1 == h) {
                             l
                         } else {
-                            i64::from(guard.rng.next_bool())
+                            i64::from(guard.rng.buffered_bool(&mut bits))
                         };
                         raw_i64.push(v);
                     }
                     Kind::I8 | Kind::U8 => {
                         let span = check_int_bounds(lo, hi, endpoint)?;
                         if span <= u8::MAX as u64 {
-                            let off = guard.rng.bounded_u8(span as u8);
+                            let off = guard.rng.buffered_bounded(span as u32, 8, &mut bits);
                             raw_i64.push(lo.wrapping_add_unsigned(off as u64));
                         } else {
                             return Err(PyValueError::new_err("out of bounds"));
@@ -937,7 +829,7 @@ impl PyGenerator {
                     Kind::I16 | Kind::U16 => {
                         let span = check_int_bounds(lo, hi, endpoint)?;
                         if span <= u16::MAX as u64 {
-                            let off = guard.rng.bounded_u16(span as u16);
+                            let off = guard.rng.buffered_bounded(span as u32, 16, &mut bits);
                             raw_i64.push(lo.wrapping_add_unsigned(off as u64));
                         } else {
                             return Err(PyValueError::new_err("out of bounds"));
@@ -964,34 +856,17 @@ impl PyGenerator {
                 _ => Ok(raw_i64[0].into_pyobject(py)?.into_any().unbind()),
             };
         };
-        let t = types(py);
-        unsafe {
-            let obj = alloc_nd_or_0d(py, t, type_num, &out_shape)?;
-            if !out_shape.contains(&0) {
-                match kind {
-                    Kind::Bool => {
-                        let slice = std::slice::from_raw_parts_mut(target::<RawBool>(obj).0, n);
-                        for (o, &v) in slice.iter_mut().zip(&raw_i64) {
-                            *o = RawBool::from(v != 0);
-                        }
-                    }
-                    Kind::I8 => copy_cast_i64::<i8>(target::<i8>(obj).0, &raw_i64, |v| v as i8),
-                    Kind::U8 => copy_cast_i64::<u8>(target::<u8>(obj).0, &raw_i64, |v| v as u8),
-                    Kind::I16 => copy_cast_i64::<i16>(target::<i16>(obj).0, &raw_i64, |v| v as i16),
-                    Kind::U16 => copy_cast_i64::<u16>(target::<u16>(obj).0, &raw_i64, |v| v as u16),
-                    Kind::I32 => copy_cast_i64::<i32>(target::<i32>(obj).0, &raw_i64, |v| v as i32),
-                    Kind::U32 => copy_cast_i64::<u32>(target::<u32>(obj).0, &raw_i64, |v| v as u32),
-                    Kind::I64 => target::<i64>(obj)
-                        .0
-                        .copy_from_nonoverlapping(raw_i64.as_ptr(), n),
-                    Kind::U64 => target::<u64>(obj)
-                        .0
-                        .copy_from_nonoverlapping(raw_u64.as_ptr(), n),
-                    Kind::F32 | Kind::F64 => unreachable!(),
-                }
+        let a = match kind {
+            Kind::Bool => {
+                let bools = raw_i64.iter().map(|&v| RawBool::from(v != 0)).collect();
+                DynArray::from_vec::<RawBool>(bools, &out_shape)
             }
-            Ok(Bound::from_owned_ptr(py, obj).unbind())
+            Kind::U64 => DynArray::from_vec(raw_u64, &out_shape),
+            // The bounds checks above keep each value in range: `as` only narrows the type.
+            _ => DynArray::from_vec(raw_i64, &out_shape).and_then(|a| a.astype(dtype_of(kind))),
         }
+        .map_err(map_err)?;
+        emit_array(py, a, type_num, false)
     }
 
     #[pyo3(signature = (size=None, dtype=None, out=None))]
@@ -1003,18 +878,7 @@ impl PyGenerator {
         out: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Py<PyAny>> {
         let is_f32 = parse_float_dtype(py, dtype)?;
-        let sh = match (parse_size(size)?, out) {
-            (Some(s), _) => Some(s),
-            (None, Some(o)) => {
-                let t = types(py);
-                let f = unsafe { fields(t, o.as_ptr()) }
-                    .ok_or_else(|| PyTypeError::new_err("out must be ndarray/Array"))?;
-                let op = unsafe { Operand::from_array(f) }
-                    .ok_or_else(|| PyTypeError::new_err("unsupported out"))?;
-                Some(op.shape().to_vec())
-            }
-            (None, None) => None,
-        };
+        let sh = sample_shape(size, out)?;
         let n = sh.as_ref().map_or(1, |s| s.iter().product::<usize>());
         if is_f32 {
             let mut vals = Vec::with_capacity(n);
@@ -1078,28 +942,21 @@ impl PyGenerator {
             let i64_vals: Vec<i64> = picked.into_iter().map(|i| i as i64).collect();
             return emit_i64(py, &i64_vals, sh.as_deref());
         }
-        let arr_bound = ensure_array(py, a)?;
-        let t = types(py);
-        let arr_ptr = arr_bound.as_ptr();
-        unsafe {
-            let f =
-                fields(t, arr_ptr).ok_or_else(|| PyTypeError::new_err("invalid choice input"))?;
-            let op =
-                Operand::from_array(f).ok_or_else(|| PyTypeError::new_err("unsupported dtype"))?;
-            if op.ndim == 0 {
-                return Err(PyValueError::new_err("a must be 1-dimensional or greater"));
-            }
-            let ax = position(axis as i64, op.ndim)
-                .ok_or_else(|| PyValueError::new_err("axis out of bounds"))?;
-            let picked = self
-                .inner
-                .lock()
-                .unwrap()
-                .choice_indices(op.shape[ax], n_picks, replace, probs.as_deref())
-                .map_err(map_err)?;
-            let pick_shape = sh.as_deref().unwrap_or(&[]);
-            take_indices_along_axis(py, t, &op, ax, &picked, pick_shape, sh.is_none())
+        let (arr, num) = number_array(py, a)?;
+        if arr.ndim() == 0 {
+            return Err(PyValueError::new_err("a must be 1-dimensional or greater"));
         }
+        let ax = position(axis as i64, arr.ndim())
+            .ok_or_else(|| PyValueError::new_err("axis out of bounds"))?;
+        let picked = self
+            .inner
+            .lock()
+            .unwrap()
+            .choice_indices(arr.shape()[ax], n_picks, replace, probs.as_deref())
+            .map_err(map_err)?;
+        let pick_shape = sh.as_deref().unwrap_or(&[]);
+        let res = index_dyn::take(&arr, &picked, pick_shape, Some(ax as isize)).map_err(map_err)?;
+        emit_array(py, res, num, sh.is_none())
     }
 
     #[pyo3(signature = (x, axis=0))]
@@ -1121,26 +978,20 @@ impl PyGenerator {
             let vals: Vec<i64> = idx.into_iter().map(|v| v as i64).collect();
             return emit_i64(py, &vals, Some(&[n]));
         }
-        let arr_bound = ensure_array(py, x)?;
-        let t = types(py);
-        unsafe {
-            let f =
-                fields(t, arr_bound.as_ptr()).ok_or_else(|| PyTypeError::new_err("invalid x"))?;
-            let op =
-                Operand::from_array(f).ok_or_else(|| PyTypeError::new_err("unsupported dtype"))?;
-            if op.ndim == 0 {
-                return Err(PyTypeError::new_err("x must have ndim >= 1"));
-            }
-            let ax = position(axis as i64, op.ndim)
-                .ok_or_else(|| PyValueError::new_err("axis out of bounds"))?;
-            let len = op.shape[ax];
-            let mut idx = vec![0usize; len];
-            self.inner
-                .lock()
-                .unwrap()
-                .permute_indices(len, len, &mut idx);
-            take_indices_along_axis(py, t, &op, ax, &idx, &[len], false)
+        let (arr, num) = number_array(py, x)?;
+        if arr.ndim() == 0 {
+            return Err(PyTypeError::new_err("x must have ndim >= 1"));
         }
+        let ax = position(axis as i64, arr.ndim())
+            .ok_or_else(|| PyValueError::new_err("axis out of bounds"))?;
+        let len = arr.shape()[ax];
+        let mut idx = vec![0usize; len];
+        self.inner
+            .lock()
+            .unwrap()
+            .permute_indices(len, len, &mut idx);
+        let res = index_dyn::take(&arr, &idx, &[len], Some(ax as isize)).map_err(map_err)?;
+        emit_array(py, res, num, false)
     }
 
     #[pyo3(signature = (x, axis=None, out=None))]
@@ -1151,64 +1002,41 @@ impl PyGenerator {
         axis: Option<isize>,
         out: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Py<PyAny>> {
-        let arr_bound = ensure_array(py, x)?;
-        let t = types(py);
-        unsafe {
-            let f =
-                fields(t, arr_bound.as_ptr()).ok_or_else(|| PyTypeError::new_err("invalid x"))?;
-            let op =
-                Operand::from_array(f).ok_or_else(|| PyTypeError::new_err("unsupported dtype"))?;
-            if op.ndim == 0 {
-                return Err(PyValueError::new_err("x must have ndim >= 1"));
-            }
-            let shape = op.shape();
-            let sz = op.kind.size();
-            let res_ptr = match out {
-                None => alloc_nd_or_0d(py, t, op.type_num, shape)?,
-                Some(o) if o.is_none() => alloc_nd_or_0d(py, t, op.type_num, shape)?,
-                Some(o) => {
-                    let of = fields(t, o.as_ptr())
-                        .ok_or_else(|| PyTypeError::new_err("out must be ndarray/Array"))?;
-                    let oop = Operand::from_array(of)
-                        .ok_or_else(|| PyTypeError::new_err("unsupported out dtype"))?;
-                    if oop.kind != op.kind || oop.shape() != shape {
-                        return Err(PyValueError::new_err("out shape/dtype mismatch"));
-                    }
-                    ffi::Py_INCREF(o.as_ptr());
-                    o.as_ptr()
-                }
-            };
-            let es = op.elements(shape);
-            let total: usize = shape.iter().product();
-            let mut buf = vec![0u8; total.max(1) * sz];
-            if total > 0 {
-                copy_strided_c(shape, op.data(), &es[..op.ndim], buf.as_mut_ptr(), sz);
-                let mut guard = self.inner.lock().unwrap();
-                match axis {
-                    None => permute_c_slice(&mut guard, &mut buf, total, 1, sz),
-                    Some(ax_i) => {
-                        let ax = position(ax_i as i64, op.ndim)
-                            .ok_or_else(|| PyValueError::new_err("axis out of bounds"))?;
-                        permute_along_axis_c(&mut guard, &mut buf, shape, ax, sz);
-                    }
-                }
-                let ces = c_elem_strides(shape);
-                let dst_f = fields(t, res_ptr).unwrap();
-                let dst_op = Operand::from_array(dst_f).unwrap();
-                let dst_es = dst_op.elements(shape);
-                numers::raw::copy_strided_to(
-                    shape,
-                    (buf.as_ptr(), &ces),
-                    (dst_op.data().cast_mut(), &dst_es[..op.ndim]),
-                    sz,
-                );
-            }
-            Ok(Bound::from_owned_ptr(py, res_ptr).unbind())
+        let (arr, num) = number_array(py, x)?;
+        if arr.ndim() == 0 {
+            return Err(PyValueError::new_err("x must have ndim >= 1"));
+        }
+        let ax = match axis {
+            None => None,
+            Some(ax) => Some(
+                position(ax as i64, arr.ndim())
+                    .ok_or_else(|| PyValueError::new_err("axis out of bounds"))?,
+            ),
+        };
+        let given = match out {
+            Some(o) if !o.is_none() => Some((o, out_array(o)?)),
+            _ => None,
+        };
+        if let Some((_, d)) = &given
+            && (d.dtype() != arr.dtype() || d.shape() != arr.shape())
+        {
+            return Err(PyValueError::new_err("out shape/dtype mismatch"));
+        }
+        let res = random_dyn::permuted(
+            &mut self.inner.lock().unwrap(),
+            &arr,
+            ax,
+            given.as_ref().map(|(_, d)| d),
+        )
+        .map_err(map_err)?;
+        match given {
+            Some((o, _)) => Ok(o.clone().unbind()),
+            None => emit_array(py, res, num, false),
         }
     }
 
     #[pyo3(signature = (x, axis=0))]
-    fn shuffle<'py>(&self, py: Python<'py>, x: &Bound<'py, PyAny>, axis: isize) -> PyResult<()> {
+    fn shuffle<'py>(&self, x: &Bound<'py, PyAny>, axis: isize) -> PyResult<()> {
         if x.is_instance_of::<PyList>() {
             let list = x.cast::<PyList>()?;
             let n = list.len();
@@ -1226,53 +1054,17 @@ impl PyGenerator {
             }
             return Ok(());
         }
-        let t = types(py);
-        unsafe {
-            let f = fields(t, x.as_ptr())
-                .ok_or_else(|| PyTypeError::new_err("shuffle requires Array, ndarray, or list"))?;
-            if f.flags & (NPY_ARRAY_WRITEABLE | WARN_ON_WRITE) != NPY_ARRAY_WRITEABLE {
-                return Err(PyValueError::new_err("array is read-only"));
-            }
-            let op =
-                Operand::from_array(f).ok_or_else(|| PyTypeError::new_err("unsupported dtype"))?;
-            if op.ndim == 0 {
-                return Err(PyValueError::new_err("x must have ndim >= 1"));
-            }
-            let ax = position(axis as i64, op.ndim)
-                .ok_or_else(|| PyValueError::new_err("axis out of bounds"))?;
-            let shape = op.shape();
-            if shape.contains(&0) {
-                return Ok(());
-            }
-            let total: usize = shape.iter().product();
-            let sz = op.kind.size();
-            let es = op.elements(shape);
-            let mut buf = vec![0u8; total * sz];
-            copy_strided_c(shape, op.data(), &es[..op.ndim], buf.as_mut_ptr(), sz);
-            {
-                let mut guard = self.inner.lock().unwrap();
-                if ax == 0 {
-                    let row_elems = total / shape[0];
-                    let row_bytes = row_elems * sz;
-                    for i in (1..shape[0]).rev() {
-                        let j = guard.rng.bounded_u64(i as u64) as usize;
-                        if i != j {
-                            swap_ranges(&mut buf, i * row_bytes, j * row_bytes, row_bytes);
-                        }
-                    }
-                } else {
-                    permute_along_axis_c(&mut guard, &mut buf, shape, ax, sz);
-                }
-            }
-            let ces = c_elem_strides(shape);
-            numers::raw::copy_strided_to(
-                shape,
-                (buf.as_ptr(), &ces),
-                (op.data().cast_mut(), &es[..op.ndim]),
-                sz,
-            );
-            Ok(())
+        let (a, _) = operand(x)
+            .ok_or_else(|| PyTypeError::new_err("shuffle requires Array, ndarray, or list"))?;
+        if !a.is_writeable() {
+            return Err(PyValueError::new_err("array is read-only"));
         }
+        if a.ndim() == 0 {
+            return Err(PyValueError::new_err("x must have ndim >= 1"));
+        }
+        let ax = position(axis as i64, a.ndim())
+            .ok_or_else(|| PyValueError::new_err("axis out of bounds"))?;
+        random_dyn::shuffle(&mut self.inner.lock().unwrap(), &a, ax).map_err(map_err)
     }
 
     // ---------------------------------------------------------------------
@@ -1495,18 +1287,7 @@ impl PyGenerator {
         out: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Py<PyAny>> {
         let is_f32 = parse_float_dtype(py, dtype)?;
-        let sh = match (parse_size(size)?, out) {
-            (Some(s), _) => Some(s),
-            (None, Some(o)) => {
-                let t = types(py);
-                let f = unsafe { fields(t, o.as_ptr()) }
-                    .ok_or_else(|| PyTypeError::new_err("out must be ndarray/Array"))?;
-                let op = unsafe { Operand::from_array(f) }
-                    .ok_or_else(|| PyTypeError::new_err("unsupported out"))?;
-                Some(op.shape().to_vec())
-            }
-            (None, None) => None,
-        };
+        let sh = sample_shape(size, out)?;
         let n = sh.as_ref().map_or(1, |s| s.iter().product::<usize>());
         let mut vals = Vec::with_capacity(n);
         {
@@ -1547,18 +1328,7 @@ impl PyGenerator {
             return Err(PyValueError::new_err("method must be 'zig' or 'inv'"));
         }
         let is_f32 = parse_float_dtype(py, dtype)?;
-        let sh = match (parse_size(size)?, out) {
-            (Some(s), _) => Some(s),
-            (None, Some(o)) => {
-                let t = types(py);
-                let f = unsafe { fields(t, o.as_ptr()) }
-                    .ok_or_else(|| PyTypeError::new_err("out must be ndarray/Array"))?;
-                let op = unsafe { Operand::from_array(f) }
-                    .ok_or_else(|| PyTypeError::new_err("unsupported out"))?;
-                Some(op.shape().to_vec())
-            }
-            (None, None) => None,
-        };
+        let sh = sample_shape(size, out)?;
         let n = sh.as_ref().map_or(1, |s| s.iter().product::<usize>());
         let mut vals = Vec::with_capacity(n);
         {
@@ -1596,14 +1366,7 @@ impl PyGenerator {
         let (v1, s1, sc1) = coerce_f64_param(py, shape)?;
         let sh = match (resolve_sample_shape(&[&s1], size, sc1)?, out) {
             (Some(s), _) => Some(s),
-            (None, Some(o)) => {
-                let t = types(py);
-                let f = unsafe { fields(t, o.as_ptr()) }
-                    .ok_or_else(|| PyTypeError::new_err("out must be ndarray/Array"))?;
-                let op = unsafe { Operand::from_array(f) }
-                    .ok_or_else(|| PyTypeError::new_err("unsupported out"))?;
-                Some(op.shape().to_vec())
-            }
+            (None, Some(o)) => Some(out_array(o)?.shape().to_vec()),
             (None, None) => None,
         };
         let target = sh.as_deref().unwrap_or(&[]);
@@ -2012,11 +1775,28 @@ fn check_int_bounds(lo: i64, hi: i64, endpoint: bool) -> PyResult<u64> {
     }
 }
 
-unsafe fn copy_cast_i64<T: Copy>(dst: *mut T, src: &[i64], f: fn(i64) -> T) {
-    let out = unsafe { std::slice::from_raw_parts_mut(dst, src.len()) };
-    for (o, &v) in out.iter_mut().zip(src) {
-        *o = f(v);
+/// The element type of an integer `Kind` that `parse_dtype` gives.
+fn dtype_of(kind: Kind) -> DType {
+    match kind {
+        Kind::Bool => DType::Bool,
+        Kind::I8 => DType::I8,
+        Kind::U8 => DType::U8,
+        Kind::I16 => DType::I16,
+        Kind::U16 => DType::U16,
+        Kind::I32 => DType::I32,
+        Kind::U32 => DType::U32,
+        Kind::I64 => DType::I64,
+        Kind::U64 => DType::U64,
+        Kind::F32 => DType::F32,
+        Kind::F64 => DType::F64,
     }
+}
+
+/// [`input_array`] of a type numers knows.
+fn number_array(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<(DynArray, c_int)> {
+    let (a, num) = input_array(py, obj)?;
+    type_num(a.dtype()).ok_or_else(|| PyTypeError::new_err("unsupported dtype"))?;
+    Ok((a, num))
 }
 
 fn one_opt_f64<'py>(
@@ -2074,11 +1854,8 @@ fn two_opt_f64<'py>(
     }
 }
 
+/// NumPy's array of a sequence such as a list: where Python objects become arrays.
 fn ensure_array<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let t = types(py);
-    if unsafe { fields(t, obj.as_ptr()) }.is_some() {
-        return Ok(obj.clone());
-    }
     let arr = unsafe {
         PY_ARRAY_API.PyArray_FromAny(
             py,
@@ -2094,112 +1871,6 @@ fn ensure_array<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
         return Err(PyErr::fetch(py));
     }
     Ok(unsafe { Bound::from_owned_ptr(py, arr) })
-}
-
-unsafe fn take_indices_along_axis<'py>(
-    py: Python<'py>,
-    t: &Types,
-    op: &Operand,
-    ax: usize,
-    picked: &[usize],
-    pick_shape: &[usize],
-    drop_axis_if_empty_pick: bool,
-) -> PyResult<Py<PyAny>> {
-    unsafe {
-        let shape = op.shape();
-        let mut out_shape = Vec::with_capacity(shape.len() + pick_shape.len());
-        out_shape.extend_from_slice(&shape[..ax]);
-        if !drop_axis_if_empty_pick {
-            out_shape.extend_from_slice(pick_shape);
-        }
-        out_shape.extend_from_slice(&shape[ax + 1..]);
-        if out_shape.len() > MAX_NDIM {
-            return Err(PyValueError::new_err("output exceeds MAX_NDIM"));
-        }
-        let obj = alloc_nd_or_0d(py, t, op.type_num, &out_shape)?;
-        let sz = op.kind.size();
-        let es = op.elements(shape);
-        let total: usize = shape.iter().product();
-        let mut src_c = vec![0u8; total.max(1) * sz];
-        if total > 0 && !out_shape.contains(&0) {
-            copy_strided_c(shape, op.data(), &es[..op.ndim], src_c.as_mut_ptr(), sz);
-            let outer: usize = shape[..ax].iter().product();
-            let inner: usize = shape[ax + 1..].iter().product();
-            let axis_len = shape[ax];
-            let block_bytes = inner * sz;
-            let dst_base = target::<u8>(obj).0;
-            let mut dst_pos = 0usize;
-            for o in 0..outer {
-                let src_outer_off = o * axis_len * block_bytes;
-                for &idx in picked {
-                    dst_base.add(dst_pos).copy_from_nonoverlapping(
-                        src_c.as_ptr().add(src_outer_off + idx * block_bytes),
-                        block_bytes,
-                    );
-                    dst_pos += block_bytes;
-                }
-            }
-        }
-        if out_shape.is_empty() {
-            let scalar = crate::native::array_return(py, obj);
-            return Ok(Bound::from_owned_ptr(py, scalar).unbind());
-        }
-        Ok(Bound::from_owned_ptr(py, obj).unbind())
-    }
-}
-
-fn permute_c_slice(
-    rng: &mut Generator,
-    buf: &mut [u8],
-    len: usize,
-    stride_elems: usize,
-    elem_size: usize,
-) {
-    let chunk = stride_elems * elem_size;
-    for i in (1..len).rev() {
-        let j = rng.rng.bounded_u64(i as u64) as usize;
-        if i != j {
-            swap_ranges(buf, i * chunk, j * chunk, chunk);
-        }
-    }
-}
-
-fn permute_along_axis_c(
-    rng: &mut Generator,
-    buf: &mut [u8],
-    shape: &[usize],
-    ax: usize,
-    elem_size: usize,
-) {
-    let outer: usize = shape[..ax].iter().product();
-    let len = shape[ax];
-    let inner: usize = shape[ax + 1..].iter().product();
-    let item_bytes = elem_size;
-    let lane_stride = inner * item_bytes;
-    let block_bytes = len * lane_stride;
-    for o in 0..outer {
-        let ob = o * block_bytes;
-        for inn in 0..inner {
-            let base = ob + inn * item_bytes;
-            for i in (1..len).rev() {
-                let j = rng.rng.bounded_u64(i as u64) as usize;
-                if i != j {
-                    swap_ranges(
-                        buf,
-                        base + i * lane_stride,
-                        base + j * lane_stride,
-                        item_bytes,
-                    );
-                }
-            }
-        }
-    }
-}
-
-fn swap_ranges(buf: &mut [u8], a: usize, b: usize, len: usize) {
-    for k in 0..len {
-        buf.swap(a + k, b + k);
-    }
 }
 
 fn make_py_gen(py: Python<'_>, ss: SeedSequence) -> Output {
@@ -2252,28 +1923,20 @@ pub unsafe fn default_rng(
             return make_py_gen(py, SeedSequence::from_words(words_opt, Vec::new(), 4));
         }
         // Handle NumPy/numers integer arrays as seed sequences; leave foreign BitGenerators to NumPy.
-        let t = types(py);
-        if let Some(f) = fields(t, seed_o)
-            && let Some(mut op) = Operand::from_array(f)
-            && !op.kind.is_float()
-            && op.kind != Kind::Bool
+        if let Some(a) = crate::bridge::dyn_array(&seed_b)
+            && matches!(
+                a.dtype(),
+                DType::I8
+                    | DType::U8
+                    | DType::I16
+                    | DType::U16
+                    | DType::I32
+                    | DType::U32
+                    | DType::I64
+                    | DType::U64
+            )
         {
-            op.convert(Kind::I64);
-            let shape = op.shape().to_vec();
-            let es = op.elements(&shape);
-            let total: usize = shape.iter().product::<usize>().max(1);
-            let mut vals = vec![0i64; total];
-            if shape.is_empty() {
-                vals[0] = *op.data().cast::<i64>();
-            } else if total > 0 {
-                copy_strided_c(
-                    &shape,
-                    op.data(),
-                    &es[..op.ndim],
-                    vals.as_mut_ptr().cast(),
-                    8,
-                );
-            }
+            let vals = a.astype(DType::I64).ok()?.to_vec::<i64>()?;
             let mut words = Vec::with_capacity(vals.len() * 2);
             for v in vals {
                 if v < 0 {

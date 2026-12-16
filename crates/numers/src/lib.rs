@@ -34,6 +34,7 @@
 mod array;
 mod buffer;
 mod complex;
+pub mod complex_dyn;
 mod create;
 pub mod create_dyn;
 mod decompose;
@@ -61,6 +62,7 @@ mod par;
 mod print;
 mod random;
 mod random_dist;
+pub mod random_dyn;
 mod reduce;
 pub mod reductions;
 mod shape;
