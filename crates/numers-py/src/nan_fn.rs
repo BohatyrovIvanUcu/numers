@@ -10,7 +10,14 @@ use numpy::npyffi::PY_UFUNC_API;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
+use numers::nan_dyn::{self, NanOp};
+use numers::{DType, DynArray};
+
 use crate::array::{Types, fields};
+use crate::bridge::type_num;
+use crate::create_fn::{
+    core_array, core_array_num, core_result, core_result_like, core_run, core_usual,
+};
 use crate::function::{Named, arguments};
 use crate::linalg::watched;
 use crate::operand::{Kind, Operand, with_type};
@@ -22,16 +29,75 @@ use crate::ufunc::{DETACH_FROM, memory_order, new_array, new_scalar};
 
 type Output = Option<*mut PyObject>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum NanOp {
-    Sum,
-    Prod,
-    Min,
-    Max,
-    Mean,
-    Var,
-    Std,
-    Ptp,
+fn is_float(a: &DynArray) -> bool {
+    matches!(a.dtype(), DType::F32 | DType::F64)
+}
+
+fn reduction(what: NanOp) -> Option<Reduction> {
+    Some(match what {
+        NanOp::Sum => Reduction::Sum,
+        NanOp::Prod => Reduction::Prod,
+        NanOp::Min => Reduction::Min,
+        NanOp::Max => Reduction::Max,
+        NanOp::Mean => Reduction::Mean,
+        NanOp::Var => Reduction::Var,
+        NanOp::Std => Reduction::Std,
+        NanOp::Ptp => return None,
+    })
+}
+
+/// An optional `axis` as a position in `ndim` axes.
+unsafe fn core_axis(axis: *mut PyObject, ndim: usize) -> Option<Option<usize>> {
+    unsafe {
+        if none_is_null(axis).is_null() {
+            return Some(None);
+        }
+        Some(Some(position(integer(axis)?, ndim)?))
+    }
+}
+
+/// [`nan_reduce`] in the core.
+unsafe fn nan_reduce_core(
+    py: Python<'_>,
+    t: &Types,
+    what: NanOp,
+    obj: *mut PyObject,
+    p: Params,
+) -> Output {
+    unsafe {
+        let (a, num) = core_array_num(py, obj)?;
+        if a.ndim() == 0 {
+            return None;
+        }
+        let float = is_float(&a);
+        if !float && let Some(r) = reduction(what) {
+            return reduce::reduce(py, t, r, obj, p);
+        }
+        if !p.dtype.is_null() && !is_dtype(py, p.dtype, num) {
+            return None;
+        }
+        let lost = lost_axes(p.axis, a.ndim())?;
+        let reports = float && what != NanOp::Ptp && what != NanOp::Min && what != NanOp::Max;
+        if reports {
+            PY_UFUNC_API.PyUFunc_clearfperr(py);
+        }
+        let result = core_run(py, a.len(), || {
+            nan_dyn::nan_reduce(&a, what, &lost[..a.ndim()], p.keepdims, p.ddof)
+        });
+        let errors = if reports {
+            PY_UFUNC_API.PyUFunc_getfperr(py)
+        } else {
+            0
+        };
+        let (out, ok) = result.ok()?;
+        if !ok || (errors != 0 && matches!(what, NanOp::Var | NanOp::Std)) {
+            return None; // NumPy warns its own way
+        }
+        if errors != 0 && (t.report)(c"reduce".as_ptr(), errors) < 0 {
+            return Some(null_mut());
+        }
+        core_result_like(py, Ok(out), Some((a.dtype(), num)), true)
+    }
 }
 
 /// Checks that `where` (if given) is `True`, and `initial` (if given) is not passed.
@@ -54,6 +120,9 @@ unsafe fn nan_reduce(
     p: Params,
 ) -> Output {
     unsafe {
+        if t.native {
+            return nan_reduce_core(py, t, what, obj, p);
+        }
         let a = Operand::from_array(fields(t, obj)?)?;
         let (shape, ndim) = (a.shape(), a.ndim);
         if ndim == 0 {
@@ -489,6 +558,16 @@ unsafe fn nan_arg_fn(
             return None;
         }
         let keepdims = flag(keepdims)?;
+        if t.native {
+            let a = core_array(py, a_obj)?;
+            let axis = core_axis(axis, a.ndim())?;
+            let (out, ok) =
+                core_run(py, a.len(), || nan_dyn::nan_arg(&a, axis, keepdims, what)).ok()?;
+            if !ok {
+                return None; // NumPy raises for a slice of NaNs
+            }
+            return core_result(py, Ok(out), true);
+        }
         let mut a = array(t, a_obj)?;
         let orig_ndim = a.ndim;
         let flat = none_is_null(axis).is_null();
@@ -684,6 +763,81 @@ unsafe fn flat_weights(obj: *mut PyObject) -> Option<Vec<f64>> {
     }
 }
 
+/// [`average`] in the core.
+unsafe fn average_core(
+    py: Python<'_>,
+    t: &Types,
+    a_obj: *mut PyObject,
+    axis: *mut PyObject,
+    weights: *mut PyObject,
+    returned: bool,
+    keepdims: bool,
+) -> Output {
+    unsafe {
+        let a = core_usual(py, a_obj)?;
+        let ndim = a.ndim();
+        let pair = |avg: *mut PyObject, sow: Output| -> Output {
+            match sow {
+                Some(sow) if !sow.is_null() => Some(tuple(vec![avg, sow])),
+                other => {
+                    ffi::Py_DECREF(avg);
+                    other
+                }
+            }
+        };
+        if weights.is_null() {
+            let lost = lost_axes(axis, ndim)?;
+            let p = Params {
+                axis,
+                dtype: null_mut(),
+                keepdims,
+                ddof: 0,
+            };
+            let avg = reduce::reduce(py, t, Reduction::Mean, a_obj, p)?;
+            if !returned || avg.is_null() {
+                return Some(avg);
+            }
+            let sow = nan_dyn::average_count(&a, &lost[..ndim], keepdims);
+            return pair(avg, core_result(py, sow, true));
+        }
+        let w = match core_usual(py, weights) {
+            Some(w) => w,
+            None => {
+                let values = flat_weights(weights)?;
+                let len = values.len();
+                DynArray::from_vec(values, &[len]).ok()?
+            }
+        };
+        let lost = if w.shape() == a.shape() {
+            lost_axes(axis, ndim)?
+        } else if w.ndim() == 1 {
+            let ax = match core_axis(axis, ndim)? {
+                Some(ax) => ax,
+                None if ndim == 1 => 0,
+                None => return None,
+            };
+            let mut l = [false; MAX_NDIM];
+            l[ax] = true;
+            l
+        } else {
+            return None;
+        };
+        PY_UFUNC_API.PyUFunc_clearfperr(py);
+        let result = core_run(py, a.len(), || {
+            nan_dyn::average_weighted(&a, &w, &lost[..ndim], keepdims)
+        });
+        if PY_UFUNC_API.PyUFunc_getfperr(py) != 0 {
+            return None; // NumPy warns
+        }
+        let (avg, sow) = result.ok()?;
+        let avg = core_result(py, Ok(avg), true)?;
+        if !returned || avg.is_null() {
+            return Some(avg);
+        }
+        pair(avg, core_result(py, Ok(sow), true))
+    }
+}
+
 /// `numpy.average(a, axis=None, weights=None, returned=False, *, keepdims=...)`
 pub unsafe fn average(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
@@ -693,6 +847,9 @@ pub unsafe fn average(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
         let keepdims = flag(keepdims)?;
         let axis = none_is_null(axis);
         let weights = none_is_null(weights);
+        if t.native {
+            return average_core(py, t, a_obj, axis, weights, returned, keepdims);
+        }
         let mut a = array(t, a_obj)?;
         let (shape, ndim) = (a.shape(), a.ndim);
 
@@ -1019,6 +1176,28 @@ unsafe fn nan_accumulate_fn(
         if !none_is_null(out).is_null() {
             return None;
         }
+        if t.native {
+            let a = core_array(py, a_obj)?;
+            if !is_float(&a) {
+                return if multiply {
+                    cumprod(py, t, args, named)
+                } else {
+                    cumsum(py, t, args, named)
+                };
+            }
+            let axis = core_axis(axis, a.ndim())?;
+            let dtype = none_is_null(dtype);
+            if !dtype.is_null() && !is_dtype(py, dtype, type_num(a.dtype())?) {
+                return None;
+            }
+            PY_UFUNC_API.PyUFunc_clearfperr(py);
+            let result = core_run(py, a.len(), || nan_dyn::nan_cumulate(&a, axis, multiply));
+            let errors = PY_UFUNC_API.PyUFunc_getfperr(py);
+            if errors != 0 && (t.report)(c"accumulate".as_ptr(), errors) < 0 {
+                return Some(null_mut());
+            }
+            return core_result(py, result, false);
+        }
         let mut a = array(t, a_obj)?;
         if !a.kind.is_float() {
             return if multiply {
@@ -1104,6 +1283,40 @@ unsafe fn array_api_cumulative(
             return None;
         }
         let include_initial = flag(include_initial)?;
+        if t.native {
+            let (a, num) = core_array_num(py, x)?;
+            let ax = match core_axis(axis, a.ndim())? {
+                Some(ax) => ax,
+                None if a.ndim() > 1 => return None,
+                None => 0,
+            };
+            let sum = numers::sort_dyn::sum_dtype(a.dtype()).ok()?;
+            let sum_num = if sum == a.dtype() {
+                num
+            } else {
+                type_num(sum)?
+            };
+            let dtype = none_is_null(dtype);
+            if !dtype.is_null() && !is_dtype(py, dtype, sum_num) {
+                return None;
+            }
+            let float = is_float(&a);
+            if float {
+                PY_UFUNC_API.PyUFunc_clearfperr(py);
+            }
+            let result = core_run(py, a.len(), || {
+                nan_dyn::cumulative(&a, ax, multiply, include_initial)
+            });
+            let errors = if float {
+                PY_UFUNC_API.PyUFunc_getfperr(py)
+            } else {
+                0
+            };
+            if errors != 0 && (t.report)(c"accumulate".as_ptr(), errors) < 0 {
+                return Some(null_mut());
+            }
+            return core_result_like(py, result, Some((sum, sum_num)), false);
+        }
         let a = array(t, x)?;
         let axis = none_is_null(axis);
         let ax = if axis.is_null() {
@@ -1252,6 +1465,17 @@ pub unsafe fn nanmedian(
             return None;
         }
         let keepdims = flag(keepdims)?;
+        if t.native {
+            let a = core_array(py, a)?;
+            let axis = core_axis(axis, a.ndim())?;
+            PY_UFUNC_API.PyUFunc_clearfperr(py);
+            let result = core_run(py, a.len(), || nan_dyn::nan_median(&a, axis, keepdims));
+            if PY_UFUNC_API.PyUFunc_getfperr(py) != 0 {
+                return None;
+            }
+            let (out, clean) = result.ok()?;
+            return clean.then(|| core_result(py, Ok(out), true))?;
+        }
         let mut a = array(t, a)?;
         let orig_ndim = a.ndim;
         let flat = none_is_null(axis).is_null();
@@ -1350,7 +1574,7 @@ unsafe fn nan_quantiles(
             return None;
         }
         let keepdims = flag(keepdims)?;
-        let mut a = array(t, a)?;
+        let a_obj = a;
         let many = ffi::PyList_CheckExact(q) != 0 || ffi::PyTuple_CheckExact(q) != 0;
         let mut floats = percent;
         let mut qs = Vec::new();
@@ -1368,7 +1592,24 @@ unsafe fn nan_quantiles(
             }
             qs.push(x);
         }
-        if !floats || qs.is_empty() || a.kind == Kind::Bool {
+        if !floats || qs.is_empty() {
+            return None;
+        }
+        if t.native {
+            let a = core_array(py, a_obj)?;
+            let axis = core_axis(axis, a.ndim())?;
+            PY_UFUNC_API.PyUFunc_clearfperr(py);
+            let result = core_run(py, a.len(), || {
+                nan_dyn::nan_quantile(&a, &qs, many, axis, keepdims)
+            });
+            if PY_UFUNC_API.PyUFunc_getfperr(py) != 0 {
+                return None;
+            }
+            let (out, clean) = result.ok()?;
+            return clean.then(|| core_result(py, Ok(out), true))?;
+        }
+        let mut a = array(t, a_obj)?;
+        if a.kind == Kind::Bool {
             return None;
         }
         let orig_ndim = a.ndim;

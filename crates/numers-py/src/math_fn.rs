@@ -9,7 +9,13 @@ use numpy::npyffi::{NPY_ARRAY_WRITEABLE, PY_UFUNC_API};
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
+use numers::math_dyn;
+use numers::{DType, DynArray};
+
 use crate::array::{Types, fields};
+use crate::create_fn::{
+    CoreValue, core_array, core_array_num, core_result, core_result_like, core_run, core_value,
+};
 use crate::function::{Named, arguments};
 use crate::operand::{Kind, Operand, Weight, with_type};
 use crate::reduce::{flag, integer};
@@ -45,12 +51,33 @@ unsafe fn alloc_for(
     Some(unsafe { new_array(py, t, type_num, shape, order) })
 }
 
+fn is_float(a: &DynArray) -> bool {
+    matches!(a.dtype(), DType::F32 | DType::F64)
+}
+
 /// `numpy.round(a, decimals=0, out=None)` / `around` / `ndarray.round`.
 pub unsafe fn round(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
         let [a, decimals, out] = arguments([c"a", c"decimals", c"out"], 3, args, named)?;
         if !none_is_null(out).is_null() {
             return None;
+        }
+        if t.native {
+            let (a, num) = core_array_num(py, a)?;
+            let decimals = if decimals.is_null() {
+                0
+            } else {
+                i32::try_from(integer(decimals)?).ok()?
+            };
+            let watch = is_float(&a) && decimals != 0;
+            if watch {
+                PY_UFUNC_API.PyUFunc_clearfperr(py);
+            }
+            let result = core_run(py, a.len(), || math_dyn::round(&a, decimals));
+            if watch && PY_UFUNC_API.PyUFunc_getfperr(py) != 0 {
+                return None; // NumPy warns
+            }
+            return core_result_like(py, result, Some((a.dtype(), num)), false);
         }
         let a = array(t, a)?;
         let decimals = if decimals.is_null() {
@@ -183,6 +210,11 @@ unsafe fn is_pinf_ninf(
         if !none_is_null(out).is_null() {
             return None;
         }
+        if t.native {
+            let a = core_array(py, x)?;
+            let result = core_run(py, a.len(), || math_dyn::isinf_signed(&a, pos));
+            return core_result(py, result, false);
+        }
         let a = array(t, x)?;
         let shape = a.shape();
         let ndim = shape.len();
@@ -266,6 +298,23 @@ pub unsafe fn nan_to_num(
         } else {
             Some(float_arg(neginf)?)
         };
+        if t.native {
+            let (a, num) = core_array_num(py, x)?;
+            if do_copy {
+                let result = core_run(py, a.len(), || {
+                    math_dyn::nan_to_num(&a, nan_val, posinf_val, neginf_val)
+                });
+                return core_result_like(py, result, Some((a.dtype(), num)), false);
+            }
+            if ffi::Py_TYPE(x) != t.native_type {
+                return None;
+            }
+            core_run(py, a.len(), || {
+                math_dyn::nan_to_num_in_place(&a, nan_val, posinf_val, neginf_val)
+            })
+            .ok()?;
+            return Some(ffi::Py_NewRef(x));
+        }
         let a = array(t, x)?;
         if !do_copy {
             let f = fields(t, x)?;
@@ -381,6 +430,35 @@ unsafe fn close_impl(
         } else {
             flag(eq_nan_obj)?
         };
+        if t.native {
+            let (a, b) = (core_value(py, a_obj)?, core_value(py, b_obj)?);
+            let zero_d = |v: &CoreValue| match v {
+                CoreValue::Array(a) => a.ndim() == 0,
+                _ => true,
+            };
+            if !reduce_all && zero_d(&a) && zero_d(&b) {
+                return None;
+            }
+            let len = [&a, &b]
+                .iter()
+                .map(|v| match v {
+                    CoreValue::Array(a) => a.len(),
+                    _ => 1,
+                })
+                .max()
+                .unwrap_or(0);
+            if reduce_all {
+                let ok = core_run(py, len, || {
+                    math_dyn::allclose(a.arg(), b.arg(), rtol, atol, equal_nan)
+                })
+                .ok()?;
+                return Some(ffi::PyBool_FromLong(ok as c_long));
+            }
+            let result = core_run(py, len, || {
+                math_dyn::isclose(a.arg(), b.arg(), rtol, atol, equal_nan)
+            });
+            return core_result(py, result, false);
+        }
         let mut a = Operand::new(py, t, a_obj)?;
         let mut b = Operand::new(py, t, b_obj)?;
         if !reduce_all && a.ndim == 0 && b.ndim == 0 {
@@ -543,6 +621,11 @@ pub unsafe fn array_equal(
         } else {
             flag(eq_nan)?
         };
+        if t.native {
+            let (x, y) = (core_value(py, a1)?, core_value(py, a2)?);
+            let ok = math_dyn::array_equal(x.arg(), y.arg(), equal_nan).ok()?;
+            return Some(ffi::PyBool_FromLong(ok as c_long));
+        }
         let x = Operand::new(py, t, a1)?;
         let y = Operand::new(py, t, a2)?;
         if x.shape() != y.shape() {
@@ -578,6 +661,11 @@ pub unsafe fn array_equiv(
 ) -> Output {
     unsafe {
         let [a1, a2] = arguments([c"a1", c"a2"], 2, args, named)?;
+        if t.native {
+            let (x, y) = (core_value(py, a1)?, core_value(py, a2)?);
+            let ok = math_dyn::array_equiv(x.arg(), y.arg()).ok()?;
+            return Some(ffi::PyBool_FromLong(ok as c_long));
+        }
         let x = Operand::new(py, t, a1)?;
         let y = Operand::new(py, t, a2)?;
         let Ok((shape, ndim)) = broadcast_shape(x.shape(), y.shape()) else {
@@ -610,9 +698,19 @@ unsafe fn unary_float_fn(
     named: &Named,
     f32_fn: fn(f32) -> f32,
     f64_fn: fn(f64) -> f64,
+    bessel: bool,
 ) -> Output {
     unsafe {
         let [x] = arguments([c"x"], 1, args, named)?;
+        if t.native {
+            let a = core_array(py, x)?;
+            PY_UFUNC_API.PyUFunc_clearfperr(py);
+            let result = core_run(py, a.len(), || math_dyn::sinc_i0(&a, bessel));
+            if PY_UFUNC_API.PyUFunc_getfperr(py) != 0 {
+                return None; // NumPy warns
+            }
+            return core_result(py, result, false);
+        }
         let mut a = array(t, x)?;
         let kind = if a.kind.is_float() { a.kind } else { Kind::F64 };
         a.convert(kind);
@@ -659,17 +757,41 @@ unsafe fn unary_float_fn(
 }
 
 pub unsafe fn sinc(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
-    unsafe { unary_float_fn(py, t, args, named, f32::sinc, f64::sinc) }
+    unsafe { unary_float_fn(py, t, args, named, f32::sinc, f64::sinc, false) }
 }
 
 pub unsafe fn i0(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
-    unsafe { unary_float_fn(py, t, args, named, f32::i0, f64::i0) }
+    unsafe { unary_float_fn(py, t, args, named, f32::i0, f64::i0, true) }
 }
 
 pub unsafe fn unwrap(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
         let names = [c"p", c"discont", c"axis", c"period"];
         let [p, discont, axis, period] = arguments(names, 3, args, named)?;
+        if t.native {
+            let a = core_array(py, p)?;
+            if axis == ffi::Py_None() {
+                return None;
+            }
+            let axis = position(if axis.is_null() { -1 } else { integer(axis)? }, a.ndim())?;
+            let period_val = if period.is_null() {
+                2.0 * std::f64::consts::PI
+            } else {
+                if !is_float(&a) && ffi::PyLong_CheckExact(period) != 0 {
+                    return None; // NumPy keeps the integer type for an integer period
+                }
+                float_arg(period)?
+            };
+            let discont_val = if none_is_null(discont).is_null() {
+                period_val / 2.0
+            } else {
+                float_arg(discont)?
+            };
+            let result = core_run(py, a.len(), || {
+                math_dyn::unwrap(&a, discont_val, axis, period_val)
+            });
+            return core_result(py, result, false);
+        }
         let mut a = array(t, p)?;
         if axis == ffi::Py_None() {
             return None;
