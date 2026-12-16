@@ -2,14 +2,20 @@
 
 use std::ffi::{CStr, c_int};
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
+use numers::manip_dyn::{self, Layout};
 use numers::raw::{
     self, RawBool, broadcast_strides, copy_strided_c, copy_strided_f, copy_strided_to,
     diagonal_layout, fill_diagonal_raw, fill_repeat, packbits_raw, pad_raw, put_along_axis_raw,
     ravel_multi_index_raw, resize_raw, resolve_index, take_along_axis_raw, trim_bounds,
     unpackbits_raw, unravel_index_raw,
 };
-use numers::{BitOrder, Element, IndexMode, MAX_NDIM, PadMode, broadcast_shapes};
+use numers::ufunc::Arg;
+use numers::{
+    BitOrder, DType, DynArray, Element, IndexMode, MAX_NDIM, PadMode, broadcast_shapes, linalg_dyn,
+    shape_dyn,
+};
 use numpy::npyffi::{
     NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_OWNDATA, NPY_ARRAY_WRITEABLE,
     NPY_TYPES, PY_ARRAY_API,
@@ -18,6 +24,7 @@ use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
 use crate::array::{Types, fields};
+use crate::bridge::{operand, to_python, type_num};
 use crate::create_fn::parse_dtype;
 use crate::function::{Named, arguments};
 use crate::index::{columns, select as index_compress};
@@ -739,6 +746,24 @@ unsafe fn writable_non_overlapping(
 // 1. Editing & Copying (11 functions/methods)
 // =========================================================================
 
+unsafe fn pad_mode(mode_o: *mut PyObject) -> Option<PadMode> {
+    unsafe {
+        Some(if mode_o.is_null() || ascii_eq(mode_o, c"constant") {
+            PadMode::Constant
+        } else if ascii_eq(mode_o, c"edge") {
+            PadMode::Edge
+        } else if ascii_eq(mode_o, c"reflect") {
+            PadMode::Reflect
+        } else if ascii_eq(mode_o, c"symmetric") {
+            PadMode::Symmetric
+        } else if ascii_eq(mode_o, c"wrap") {
+            PadMode::Wrap
+        } else {
+            return None;
+        })
+    }
+}
+
 pub unsafe fn pad(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
         let [arr_o, width_o, mode_o] = arguments([c"array", c"pad_width", c"mode"], 3, args, named)
@@ -768,25 +793,18 @@ pub unsafe fn pad(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Nam
         if arr_o.is_null() || width_o.is_null() {
             return None;
         }
+        let mode = pad_mode(mode_o)?;
+        if !const_o.is_null() && mode != PadMode::Constant {
+            return None;
+        }
+        if t.native
+            && let Some(r) = pad_native(py, arr_o, width_o, mode, const_o)
+        {
+            return Some(r);
+        }
         let mut arena = Arena::default();
         let a = arena.get(py, t, arr_o)?;
         if a.ndim == 0 {
-            return None;
-        }
-        let mode = if mode_o.is_null() || ascii_eq(mode_o, c"constant") {
-            PadMode::Constant
-        } else if ascii_eq(mode_o, c"edge") {
-            PadMode::Edge
-        } else if ascii_eq(mode_o, c"reflect") {
-            PadMode::Reflect
-        } else if ascii_eq(mode_o, c"symmetric") {
-            PadMode::Symmetric
-        } else if ascii_eq(mode_o, c"wrap") {
-            PadMode::Wrap
-        } else {
-            return None;
-        };
-        if !const_o.is_null() && mode != PadMode::Constant {
             return None;
         }
         let widths = parse_pairs(width_o, a.ndim)?;
@@ -829,6 +847,11 @@ pub unsafe fn append(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         let [arr_o, vals_o, axis_o] = arguments([c"arr", c"values", c"axis"], 3, args, named)?;
         if arr_o.is_null() || vals_o.is_null() {
             return None;
+        }
+        if t.native
+            && let Some(r) = append_native(py, arr_o, vals_o, axis_o)
+        {
+            return Some(r);
         }
         let mut arena = Arena::default();
         let a = arena.get(py, t, arr_o)?;
@@ -1007,6 +1030,11 @@ pub unsafe fn delete(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         if arr_o.is_null() || obj_o.is_null() {
             return None;
         }
+        if t.native
+            && let Some(r) = delete_native(py, t, arr_o, obj_o, axis_o)
+        {
+            return Some(r);
+        }
         let mut arena = Arena::default();
         let mut a = arena.get(py, t, arr_o)?;
         let mut ax = if none_is_null(axis_o).is_null() {
@@ -1067,6 +1095,11 @@ pub unsafe fn insert(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
             arguments([c"arr", c"obj", c"values", c"axis"], 4, args, named)?;
         if arr_o.is_null() || obj_o.is_null() || vals_o.is_null() {
             return None;
+        }
+        if t.native
+            && let Some(r) = insert_native(py, t, arr_o, obj_o, vals_o, axis_o)
+        {
+            return Some(r);
         }
         let mut arena = Arena::default();
         let mut a = arena.get(py, t, arr_o)?;
@@ -1198,6 +1231,11 @@ pub unsafe fn resize(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         if a_o.is_null() || sh_o.is_null() {
             return None;
         }
+        if t.native
+            && let Some(r) = resize_native(py, a_o, sh_o)
+        {
+            return Some(r);
+        }
         let mut arena = Arena::default();
         let a = arena.get(py, t, a_o)?;
         let out_shape = if let Some(n) = integer(sh_o) {
@@ -1244,10 +1282,6 @@ pub unsafe fn trim_zeros(
         if filt_o.is_null() {
             return None;
         }
-        let (base, mut data, type_num, _, writeable, shape, strides) = raw_info(t, filt_o)?;
-        if shape.is_empty() {
-            return None;
-        }
         let (front, back) = if trim_o.is_null() {
             (true, true)
         } else if ascii_eq(trim_o, c"f") || ascii_eq(trim_o, c"F") {
@@ -1263,6 +1297,16 @@ pub unsafe fn trim_zeros(
         } else {
             return None;
         };
+        if t.native
+            && let Some(r) =
+                trim_zeros_native(Python::assume_attached(), filt_o, front, back, axis_o)
+        {
+            return Some(r);
+        }
+        let (base, mut data, type_num, _, writeable, shape, strides) = raw_info(t, filt_o)?;
+        if shape.is_empty() {
+            return None;
+        }
         let axes: Vec<usize> = if none_is_null(axis_o).is_null() {
             (0..shape.len()).collect()
         } else if let Some(ax) = integer(axis_o) {
@@ -1316,13 +1360,18 @@ unsafe fn copy_array_core(
     default_order: OrderOpt,
 ) -> Output {
     unsafe {
+        let opt = parse_order_full(order_o, default_order)?;
+        if t.native
+            && let Some(r) = copy_native(py, a_o, opt)
+        {
+            return Some(r);
+        }
         let a = array(t, a_o)?;
         if a.ndim == 0 {
             return None;
         }
         let shape = a.shape();
         let es = a.elements(shape);
-        let opt = parse_order_full(order_o, default_order)?;
         let cur = memory_order(shape, &[&es[..a.ndim]]);
         let flags = fields(t, a_o).map_or(0, |f| f.flags);
         let f_out = fortran_out(opt, flags, cur);
@@ -1379,10 +1428,15 @@ pub unsafe fn copyto(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         if dst_o.is_null() || src_o.is_null() {
             return None;
         }
+        let casting = parse_casting(casting_o, Casting::SameKind)?;
+        if t.native
+            && let Some(r) = copyto_native(py, dst_o, src_o, casting, where_o)
+        {
+            return Some(r);
+        }
         let mut arena = Arena::default();
         let dst = array(t, dst_o)?;
         let src = arena.get(py, t, src_o)?;
-        let casting = parse_casting(casting_o, Casting::SameKind)?;
         if !can_cast(src.kind, dst.kind, casting) {
             return None;
         }
@@ -1453,16 +1507,21 @@ pub unsafe fn fill_diagonal(
         if a_o.is_null() || val_o.is_null() {
             return None;
         }
-        let a = array(t, a_o)?;
-        // NumPy raises for these: below 2-D, or above it with unequal lengths.
-        if a.ndim < 2 || (a.ndim > 2 && a.shape().windows(2).any(|w| w[0] != w[1])) {
-            return None;
-        }
         let wrap = if wrap_o.is_null() {
             false
         } else {
             flag(wrap_o)?
         };
+        if t.native
+            && let Some(r) = fill_diagonal_native(py, a_o, val_o, wrap)
+        {
+            return Some(r);
+        }
+        let a = array(t, a_o)?;
+        // NumPy raises for these: below 2-D, or above it with unequal lengths.
+        if a.ndim < 2 || (a.ndim > 2 && a.shape().windows(2).any(|w| w[0] != w[1])) {
+            return None;
+        }
         let mut arena = Arena::default();
         let mut v = arena.get(py, t, val_o)?;
         if v.ndim > 1 {
@@ -1506,6 +1565,11 @@ pub unsafe fn ndarray_fill(
         let [a_o, val_o] = arguments([c"self", c"value"], 2, args, named)?;
         if a_o.is_null() || val_o.is_null() {
             return None;
+        }
+        if t.native
+            && let Some(r) = fill_native(py, a_o, val_o)
+        {
+            return Some(r);
         }
         let a = array(t, a_o)?;
         let val_bytes = scalar_bytes(py, t, val_o, a.kind)?;
@@ -1591,6 +1655,11 @@ pub unsafe fn diagonal(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
             arguments([c"a", c"offset", c"axis1", c"axis2"], 4, args, named)?;
         if a_o.is_null() {
             return None;
+        }
+        if t.native
+            && let Some(r) = diagonal_native(py, a_o, off_o, ax1_o, ax2_o)
+        {
+            return Some(r);
         }
         diagonal_impl(py, t, a_o, off_o, ax1_o, ax2_o, [0, 1])
     }
@@ -1775,6 +1844,11 @@ pub unsafe fn trace(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
         if a_o.is_null() {
             return None;
         }
+        if t.native
+            && let Some(r) = trace_native(py, a_o, off_o, ax1_o, ax2_o, dtype_o, out_o)
+        {
+            return Some(r);
+        }
         trace_impl(py, t, a_o, off_o, ax1_o, ax2_o, dtype_o, out_o, 0, 1)
     }
 }
@@ -1856,6 +1930,11 @@ pub unsafe fn argwhere(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
         if a_o.is_null() {
             return None;
         }
+        if t.native
+            && let Some(r) = argwhere_native(py, a_o)
+        {
+            return Some(r);
+        }
         let a = Operand::new(py, t, a_o)?;
         if a.ndim == 0 {
             let n = usize::from(with_type!(a.kind, T => (*a.data().cast::<T>()).truthy()));
@@ -1901,6 +1980,11 @@ pub unsafe fn extract(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
         if cond_o.is_null() || arr_o.is_null() {
             return None;
         }
+        if t.native
+            && let Some(r) = extract_native(py, cond_o, arr_o)
+        {
+            return Some(r);
+        }
         let mut arena = Arena::default();
         let mut cond = arena.get(py, t, cond_o)?;
         let mut arr = arena.get(py, t, arr_o)?;
@@ -1925,6 +2009,11 @@ unsafe fn compress_core(
     out_o: *mut PyObject,
 ) -> Output {
     unsafe {
+        if t.native
+            && let Some(r) = compress_native(py, cond_o, a_o, axis_o, out_o)
+        {
+            return Some(r);
+        }
         let mut arena = Arena::default();
         let mut a = arena.get(py, t, a_o)?;
         let mut cond = arena.get(py, t, cond_o)?;
@@ -2087,6 +2176,11 @@ unsafe fn choose_core(
     mode_o: *mut PyObject,
 ) -> Output {
     unsafe {
+        if t.native
+            && let Some(r) = choose_native(py, a_o, choices_o, out_o, mode_o)
+        {
+            return Some(r);
+        }
         let mut arena = Arena::default();
         let mut idx = arena.get(py, t, a_o)?;
         if idx.kind.is_float() || idx.kind == Kind::Bool || idx.kind == Kind::U64 {
@@ -2242,6 +2336,11 @@ pub unsafe fn select(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
             arguments([c"condlist", c"choicelist", c"default"], 3, args, named)?;
         if conds_o.is_null() || choices_o.is_null() {
             return None;
+        }
+        if t.native
+            && let Some(r) = select_native(py, conds_o, choices_o, def_o)
+        {
+            return Some(r);
         }
         let (ct, clen) = seq_len(conds_o)?;
         let (vt, vlen) = seq_len(choices_o)?;
@@ -2548,6 +2647,11 @@ pub unsafe fn place(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
         if arr_o.is_null() || mask_o.is_null() || vals_o.is_null() {
             return None;
         }
+        if t.native
+            && let Some(r) = place_native(py, arr_o, mask_o, vals_o)
+        {
+            return Some(r);
+        }
         let mut arena = Arena::default();
         let arr = array(t, arr_o)?;
         let mut mask = arena.get(py, t, mask_o)?;
@@ -2619,6 +2723,11 @@ unsafe fn put_core(
     mode_o: *mut PyObject,
 ) -> Output {
     unsafe {
+        if t.native
+            && let Some(r) = put_native(py, a_o, ind_o, v_o, mode_o)
+        {
+            return Some(r);
+        }
         let mut arena = Arena::default();
         let a = array(t, a_o)?;
         let mode = parse_index_mode(mode_o)?;
@@ -2722,6 +2831,11 @@ pub unsafe fn putmask(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
         if args.is_empty() || mask_o.is_null() || vals_o.is_null() {
             return None;
         }
+        if t.native
+            && let Some(r) = putmask_native(py, a_o, mask_o, vals_o)
+        {
+            return Some(r);
+        }
         let mut arena = Arena::default();
         let a = array(t, a_o)?;
         let mut mask = arena.get(py, t, mask_o)?;
@@ -2804,6 +2918,11 @@ pub unsafe fn take_along_axis(
         let [arr_o, idx_o, axis_o] = arguments([c"arr", c"indices", c"axis"], 3, args, named)?;
         if arr_o.is_null() || idx_o.is_null() {
             return None;
+        }
+        if t.native
+            && let Some(r) = take_along_axis_native(py, arr_o, idx_o, axis_o)
+        {
+            return Some(r);
         }
         let mut arena = Arena::default();
         let mut a = arena.get(py, t, arr_o)?;
@@ -2889,6 +3008,11 @@ pub unsafe fn put_along_axis(
         if arr_o.is_null() || idx_o.is_null() || vals_o.is_null() || axis_o.is_null() {
             return None;
         }
+        if t.native
+            && let Some(r) = put_along_axis_native(py, arr_o, idx_o, vals_o, axis_o)
+        {
+            return Some(r);
+        }
         let mut arena = Arena::default();
         let mut a = array(t, arr_o)?;
         let mut idx = arena.get(py, t, idx_o)?;
@@ -2966,6 +3090,11 @@ pub unsafe fn ravel_multi_index(
             arguments([c"multi_index", c"dims", c"mode", c"order"], 4, args, named)?;
         if multi_o.is_null() || dims_o.is_null() {
             return None;
+        }
+        if t.native
+            && let Some(r) = ravel_multi_index_native(py, multi_o, dims_o, mode_o, order_o)
+        {
+            return Some(r);
         }
         let (mt, mlen) = seq_len(multi_o)?;
         let (dt, dlen) = seq_len(dims_o)?;
@@ -3054,6 +3183,11 @@ pub unsafe fn unravel_index(
         if idx_o.is_null() || sh_o.is_null() {
             return None;
         }
+        if t.native
+            && let Some(r) = unravel_index_native(py, idx_o, sh_o, order_o)
+        {
+            return Some(r);
+        }
         let f_order = parse_order_cf(order_o)?;
         let dims: Vec<usize> = if let Some(n) = integer(sh_o) {
             vec![usize::try_from(n).ok()?]
@@ -3114,6 +3248,11 @@ pub unsafe fn ix_(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Nam
     unsafe {
         if !named.is_empty() || args.len() > MAX_NDIM {
             return None;
+        }
+        if t.native
+            && let Some(r) = ix_native(py, args)
+        {
+            return Some(r);
         }
         let ndim = args.len();
         let mut arrays = Vec::with_capacity(ndim);
@@ -3191,6 +3330,11 @@ pub unsafe fn packbits(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
         if a_o.is_null() {
             return None;
         }
+        if t.native
+            && let Some(r) = packbits_native(py, a_o, axis_o, order_o)
+        {
+            return Some(r);
+        }
         let mut arena = Arena::default();
         let mut a = arena.get(py, t, a_o)?;
         if a.kind.is_float() {
@@ -3232,6 +3376,11 @@ pub unsafe fn unpackbits(
             arguments([c"a", c"axis", c"count", c"bitorder"], 4, args, named)?;
         if a_o.is_null() {
             return None;
+        }
+        if t.native
+            && let Some(r) = unpackbits_native(py, a_o, axis_o, count_o, order_o)
+        {
+            return Some(r);
         }
         let mut arena = Arena::default();
         let mut a = arena.get(py, t, a_o)?;
@@ -3301,6 +3450,11 @@ unsafe fn astype_core(
     copy_flag: bool,
 ) -> Output {
     unsafe {
+        if t.native
+            && let Some(r) = astype_native(py, t, x_o, dtype_o, order, casting, copy_flag)
+        {
+            return Some(r);
+        }
         let f = fields(t, x_o)?;
         let a = Operand::from_array(f)?;
         if a.ndim == 0 {
@@ -3442,6 +3596,11 @@ unsafe fn to_array_core(
     ndmin: usize,
 ) -> Output {
     unsafe {
+        if t.native
+            && let Some(r) = to_array_native(py, t, a_o, dtype_o, order, copy_opt, ndmin)
+        {
+            return Some(r);
+        }
         if let Some(f) = fields(t, a_o) {
             let op = Operand::from_array(f)?;
             let target_ndim = op.ndim.max(ndmin);
@@ -3553,6 +3712,12 @@ pub unsafe fn asarray_chkfinite(
             return None;
         }
         let order = parse_order_full(order_o, OrderOpt::C)?;
+        if t.native
+            && let Some((a, _)) = dyn_of(py, a_o)
+            && !manip_dyn::all_finite(&a)
+        {
+            return None; // NumPy raises ValueError: array must not contain infs or NaNs
+        }
         let res = to_array_core(py, t, a_o, dtype_o, order, None, 0)?;
         let Some(f) = fields(t, res) else {
             ffi::Py_DECREF(res);
@@ -3751,5 +3916,802 @@ pub unsafe fn asanyarray(
             Some(flag(copy_o)?)
         };
         to_array_core(py, t, a_o, dtype_o, order, copy_opt, 0)
+    }
+}
+
+// =========================================================================
+// 6. Native mode: numers' own arrays through `numers::manip_dyn`
+// =========================================================================
+//
+// Each function returns `None` for what the core does not take (lists, opaque types, cases NumPy
+// raises for); the old path, and then NumPy, carry on with those.
+
+/// A core array for `obj`, a numers array or a NumPy array of a type numers keeps, with NumPy's type
+/// number of its elements.
+unsafe fn dyn_of(py: Python<'_>, obj: *mut PyObject) -> Option<(DynArray, c_int)> {
+    if obj.is_null() {
+        return None;
+    }
+    let (a, num) = operand(unsafe { Borrowed::from_ptr(py, obj) }.as_any())?;
+    type_num(a.dtype())?;
+    Some((a, num))
+}
+
+/// A Python number or a core array, as a value to write or to compute with.
+enum Value {
+    Number(Arg<'static>),
+    Array(DynArray),
+}
+
+impl Value {
+    fn arg(&self) -> Arg<'_> {
+        match self {
+            Value::Number(n) => *n,
+            Value::Array(a) => Arg::Array(a),
+        }
+    }
+}
+
+/// An exact Python `int` (or `bool`) or `float`, or an array the core keeps.
+unsafe fn value_of(py: Python<'_>, obj: *mut PyObject) -> Option<Value> {
+    unsafe {
+        if obj.is_null() {
+            return None;
+        }
+        if ffi::PyBool_Check(obj) != 0 {
+            return Some(Value::Number(Arg::Int(i64::from(obj == ffi::Py_True()))));
+        }
+        if let Some(i) = integer(obj) {
+            return Some(Value::Number(Arg::Int(i)));
+        }
+        if ffi::PyFloat_CheckExact(obj) != 0 {
+            return Some(Value::Number(Arg::Float(ffi::PyFloat_AsDouble(obj))));
+        }
+        dyn_of(py, obj).map(|(a, _)| Value::Array(a))
+    }
+}
+
+/// An array of positions: an exact Python `int` as a 0-d `int64` array, or a core array.
+unsafe fn index_of(py: Python<'_>, obj: *mut PyObject) -> Option<DynArray> {
+    unsafe {
+        match integer(obj) {
+            Some(i) => DynArray::from_vec(vec![i], &[]).ok(),
+            None => dyn_of(py, obj).map(|(a, _)| a),
+        }
+    }
+}
+
+/// A result of the core for Python; null with the error set if it cannot be given.
+unsafe fn give(py: Python<'_>, a: DynArray, num: Option<c_int>, scalar: bool) -> *mut PyObject {
+    CORE_CALLS.fetch_add(1, Relaxed);
+    to_python(py, a, num, scalar).map_or_else(
+        |e| {
+            e.restore(py);
+            null_mut()
+        },
+        Bound::into_ptr,
+    )
+}
+
+unsafe fn give_none() -> *mut PyObject {
+    CORE_CALLS.fetch_add(1, Relaxed);
+    unsafe { ffi::Py_NewRef(ffi::Py_None()) }
+}
+
+/// How many calls the core has answered, for tests.
+static CORE_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+/// How many calls of this module the core has answered: tests compare it before and after one.
+#[pyfunction]
+pub fn _manip_core_calls() -> usize {
+    CORE_CALLS.load(Relaxed)
+}
+
+/// Results as a tuple, or null with the error set.
+unsafe fn give_all(py: Python<'_>, items: Vec<DynArray>, scalar: bool) -> *mut PyObject {
+    unsafe {
+        let out = items
+            .into_iter()
+            .map(|a| give(py, a, None, scalar))
+            .collect();
+        tuple(out)
+    }
+}
+
+/// The array `obj` itself when it is a numers array, else a numers array on its memory.
+unsafe fn existing(
+    py: Python<'_>,
+    t: &Types,
+    obj: *mut PyObject,
+    a: DynArray,
+    num: c_int,
+) -> Output {
+    unsafe {
+        if ffi::Py_TYPE(obj) == t.native_type {
+            CORE_CALLS.fetch_add(1, Relaxed);
+            return Some(ffi::Py_NewRef(obj));
+        }
+        Some(give(py, a, Some(num), false))
+    }
+}
+
+/// An optional axis: `None` for a missing or `None` argument.
+unsafe fn axis_of(obj: *mut PyObject) -> Option<Option<isize>> {
+    unsafe {
+        if none_is_null(obj).is_null() {
+            Some(None)
+        } else {
+            Some(Some(integer(obj)? as isize))
+        }
+    }
+}
+
+/// The length of the axis `axis` of `a`, or of the flattened array.
+fn axis_len(a: &DynArray, axis: Option<isize>) -> Option<usize> {
+    match axis {
+        None => Some(a.len()),
+        Some(ax) => Some(a.shape()[position(ax as i64, a.ndim())?]),
+    }
+}
+
+fn layout_of(order: OrderOpt) -> Layout {
+    match order {
+        OrderOpt::C => Layout::C,
+        OrderOpt::F => Layout::F,
+        OrderOpt::A => Layout::A,
+        OrderOpt::K => Layout::K,
+    }
+}
+
+fn core_casting(c: Casting) -> numers::Casting {
+    match c {
+        Casting::No => numers::Casting::No,
+        Casting::Equiv => numers::Casting::Equiv,
+        Casting::Safe => numers::Casting::Safe,
+        Casting::SameKind => numers::Casting::SameKind,
+        Casting::Unsafe => numers::Casting::Unsafe,
+    }
+}
+
+fn dtype_of(k: Kind) -> DType {
+    match k {
+        Kind::Bool => DType::Bool,
+        Kind::I8 => DType::I8,
+        Kind::U8 => DType::U8,
+        Kind::I16 => DType::I16,
+        Kind::U16 => DType::U16,
+        Kind::I32 => DType::I32,
+        Kind::U32 => DType::U32,
+        Kind::I64 => DType::I64,
+        Kind::U64 => DType::U64,
+        Kind::F32 => DType::F32,
+        Kind::F64 => DType::F64,
+    }
+}
+
+/// The dtype asked for, with NumPy's type number, or the array's own if none is.
+unsafe fn dtype_arg(
+    py: Python<'_>,
+    dtype_o: *mut PyObject,
+    a: &DynArray,
+    num: c_int,
+) -> Option<(DType, c_int)> {
+    unsafe {
+        if none_is_null(dtype_o).is_null() {
+            return Some((a.dtype(), num));
+        }
+        let (k, n) = parse_dtype(py, dtype_o, (Kind::F64, Kind::F64.type_num()))?;
+        Some((dtype_of(k), n))
+    }
+}
+
+/// Positions along an axis of length `dim`, and whether one was given as a scalar. Arrays go
+/// through the core; Python ints, slices and lists as the old path reads them.
+unsafe fn selector(
+    py: Python<'_>,
+    t: &Types,
+    obj: *mut PyObject,
+    dim: usize,
+    allow_end: bool,
+) -> Option<(Vec<usize>, bool)> {
+    unsafe {
+        if integer(obj).is_none()
+            && ffi::PySlice_Check(obj) == 0
+            && let Some((sel, _)) = dyn_of(py, obj)
+        {
+            if sel.ndim() == 0 {
+                if !matches!(
+                    sel.dtype(),
+                    DType::I8
+                        | DType::U8
+                        | DType::I16
+                        | DType::U16
+                        | DType::I32
+                        | DType::U32
+                        | DType::I64
+                ) {
+                    return None;
+                }
+                let i = sel.astype(DType::I64).ok()?.to_vec::<i64>()?[0];
+                return Some((manip_dyn::wrap_positions(&[i], dim, allow_end).ok()?, true));
+            }
+            return Some((manip_dyn::positions_of(&sel, dim, allow_end).ok()?, false));
+        }
+        parse_axis_selector(t, obj, dim, allow_end)
+    }
+}
+
+/// The out array of a function that writes the exact type, or the new result.
+unsafe fn give_or_store(
+    py: Python<'_>,
+    out_o: *mut PyObject,
+    res: DynArray,
+    num: Option<c_int>,
+) -> Output {
+    unsafe {
+        let out_o = none_is_null(out_o);
+        if out_o.is_null() {
+            return Some(give(py, res, num, false));
+        }
+        let (out, _) = dyn_of(py, out_o)?;
+        manip_dyn::store(&out, &res).ok()?;
+        CORE_CALLS.fetch_add(1, Relaxed);
+        Some(ffi::Py_NewRef(out_o))
+    }
+}
+
+unsafe fn pad_native(
+    py: Python<'_>,
+    arr_o: *mut PyObject,
+    width_o: *mut PyObject,
+    mode: PadMode,
+    const_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (a, num) = dyn_of(py, arr_o)?;
+        if a.ndim() == 0 {
+            return None;
+        }
+        let widths = parse_pairs(width_o, a.ndim())?;
+        let constant = if const_o.is_null() {
+            Arg::Int(0)
+        } else {
+            match value_of(py, const_o)? {
+                Value::Number(n) => n,
+                Value::Array(_) => return None,
+            }
+        };
+        let res = manip_dyn::pad(&a, &widths, mode, constant).ok()?;
+        Some(give(py, res, Some(num), false))
+    }
+}
+
+unsafe fn append_native(
+    py: Python<'_>,
+    arr_o: *mut PyObject,
+    vals_o: *mut PyObject,
+    axis_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (a, num) = dyn_of(py, arr_o)?;
+        let axis = axis_of(axis_o)?;
+        let v = match value_of(py, vals_o)? {
+            Value::Array(v) => v,
+            // NumPy flattens the values into an array first: a Python number gets its own type.
+            _ if ffi::PyBool_Check(vals_o) != 0 => return None,
+            Value::Number(n) => {
+                let dtype = numers::result_type(&[manip_dyn::operand_of(n)]).ok()?;
+                manip_dyn::scalar(n, dtype).ok()?
+            }
+        };
+        let res = manip_dyn::append(&a, &v, axis).ok()?;
+        let num = (res.dtype() == a.dtype()).then_some(num);
+        Some(give(py, res, num, false))
+    }
+}
+
+unsafe fn delete_native(
+    py: Python<'_>,
+    t: &Types,
+    arr_o: *mut PyObject,
+    obj_o: *mut PyObject,
+    axis_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (a, num) = dyn_of(py, arr_o)?;
+        let axis = axis_of(axis_o)?;
+        let (drop, _) = selector(py, t, obj_o, axis_len(&a, axis)?, false)?;
+        let res = manip_dyn::delete(&a, &drop, axis).ok()?;
+        Some(give(py, res, Some(num), false))
+    }
+}
+
+unsafe fn insert_native(
+    py: Python<'_>,
+    t: &Types,
+    arr_o: *mut PyObject,
+    obj_o: *mut PyObject,
+    vals_o: *mut PyObject,
+    axis_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (a, num) = dyn_of(py, arr_o)?;
+        let axis = axis_of(axis_o)?;
+        let (at, one) = selector(py, t, obj_o, axis_len(&a, axis)?, true)?;
+        let v = match value_of(py, vals_o)? {
+            Value::Array(v) => v,
+            Value::Number(n) => manip_dyn::scalar(n, a.dtype()).ok()?,
+        };
+        let res = manip_dyn::insert(&a, &at, one, &v, axis).ok()?;
+        Some(give(py, res, Some(num), false))
+    }
+}
+
+/// A shape: an exact Python `int`, or a list or tuple of them.
+unsafe fn shape_of(obj: *mut PyObject) -> Option<Vec<usize>> {
+    unsafe {
+        if let Some(n) = integer(obj) {
+            return Some(vec![usize::try_from(n).ok()?]);
+        }
+        let (is_tup, len) = seq_len(obj)?;
+        let mut s = Vec::with_capacity(len);
+        for i in 0..len {
+            s.push(usize::try_from(integer(seq_item(obj, is_tup, i))?).ok()?);
+        }
+        Some(s)
+    }
+}
+
+unsafe fn resize_native(py: Python<'_>, a_o: *mut PyObject, sh_o: *mut PyObject) -> Output {
+    unsafe {
+        let (a, num) = dyn_of(py, a_o)?;
+        let shape = shape_of(sh_o)?;
+        if shape.is_empty() || shape.len() > MAX_NDIM {
+            return None;
+        }
+        let res = manip_dyn::resize(&a, &shape).ok()?;
+        Some(give(py, res, Some(num), false))
+    }
+}
+
+unsafe fn trim_zeros_native(
+    py: Python<'_>,
+    filt_o: *mut PyObject,
+    front: bool,
+    back: bool,
+    axis_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (a, num) = dyn_of(py, filt_o)?;
+        let n = a.ndim();
+        let axes: Vec<usize> = if none_is_null(axis_o).is_null() {
+            (0..n).collect()
+        } else if let Some(ax) = integer(axis_o) {
+            vec![position(ax, n)?]
+        } else {
+            let (is_tup, len) = seq_len(axis_o)?;
+            let mut axes = Vec::with_capacity(len);
+            for i in 0..len {
+                let ax = position(integer(seq_item(axis_o, is_tup, i))?, n)?;
+                if axes.contains(&ax) {
+                    return None;
+                }
+                axes.push(ax);
+            }
+            axes
+        };
+        let res = manip_dyn::trim_zeros(&a, &axes, front, back).ok()?;
+        Some(give(py, res, Some(num), false))
+    }
+}
+
+unsafe fn copy_native(py: Python<'_>, a_o: *mut PyObject, order: OrderOpt) -> Output {
+    unsafe {
+        let (a, num) = dyn_of(py, a_o)?;
+        let res = manip_dyn::copy(&a, layout_of(order)).ok()?;
+        Some(give(py, res, Some(num), false))
+    }
+}
+
+unsafe fn copyto_native(
+    py: Python<'_>,
+    dst_o: *mut PyObject,
+    src_o: *mut PyObject,
+    casting: Casting,
+    where_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (dst, _) = dyn_of(py, dst_o)?;
+        let src = value_of(py, src_o)?;
+        let mask = match where_o.is_null() || where_o == ffi::Py_True() {
+            true => None,
+            false => Some(dyn_of(py, where_o)?.0),
+        };
+        manip_dyn::copyto(&dst, src.arg(), core_casting(casting), mask.as_ref()).ok()?;
+        Some(give_none())
+    }
+}
+
+unsafe fn fill_diagonal_native(
+    py: Python<'_>,
+    a_o: *mut PyObject,
+    val_o: *mut PyObject,
+    wrap: bool,
+) -> Output {
+    unsafe {
+        let (a, _) = dyn_of(py, a_o)?;
+        let v = value_of(py, val_o)?;
+        manip_dyn::fill_diagonal(&a, v.arg(), wrap).ok()?;
+        Some(give_none())
+    }
+}
+
+unsafe fn fill_native(py: Python<'_>, a_o: *mut PyObject, val_o: *mut PyObject) -> Output {
+    unsafe {
+        let (a, _) = dyn_of(py, a_o)?;
+        let v = value_of(py, val_o)?;
+        manip_dyn::fill(&a, v.arg()).ok()?;
+        Some(give_none())
+    }
+}
+
+unsafe fn diagonal_native(
+    py: Python<'_>,
+    a_o: *mut PyObject,
+    off_o: *mut PyObject,
+    ax1_o: *mut PyObject,
+    ax2_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (a, num) = dyn_of(py, a_o)?;
+        let int_or = |o: *mut PyObject, d: i64| if o.is_null() { Some(d) } else { integer(o) };
+        let res = linalg_dyn::diagonal(
+            &a,
+            int_or(off_o, 0)? as isize,
+            int_or(ax1_o, 0)? as isize,
+            int_or(ax2_o, 1)? as isize,
+        )
+        .ok()?;
+        Some(give(py, res, Some(num), false))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn trace_native(
+    py: Python<'_>,
+    a_o: *mut PyObject,
+    off_o: *mut PyObject,
+    ax1_o: *mut PyObject,
+    ax2_o: *mut PyObject,
+    dtype_o: *mut PyObject,
+    out_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        if !none_is_null(out_o).is_null() {
+            return None;
+        }
+        let (a, _) = dyn_of(py, a_o)?;
+        let int_or = |o: *mut PyObject, d: i64| if o.is_null() { Some(d) } else { integer(o) };
+        let (dtype, num) = if none_is_null(dtype_o).is_null() {
+            (None, None)
+        } else {
+            let (k, n) = parse_dtype(py, dtype_o, (Kind::F64, Kind::F64.type_num()))?;
+            (Some(dtype_of(k)), Some(n))
+        };
+        let res = linalg_dyn::trace(
+            &a,
+            int_or(off_o, 0)? as isize,
+            int_or(ax1_o, 0)? as isize,
+            int_or(ax2_o, 1)? as isize,
+            dtype,
+        )
+        .ok()?;
+        Some(give(py, res, num, true))
+    }
+}
+
+unsafe fn argwhere_native(py: Python<'_>, a_o: *mut PyObject) -> Output {
+    unsafe {
+        let (a, _) = dyn_of(py, a_o)?;
+        let res = manip_dyn::argwhere(&a).ok()?;
+        Some(give(py, res, None, false))
+    }
+}
+
+unsafe fn extract_native(py: Python<'_>, cond_o: *mut PyObject, arr_o: *mut PyObject) -> Output {
+    unsafe {
+        let (cond, _) = dyn_of(py, cond_o)?;
+        let (a, num) = dyn_of(py, arr_o)?;
+        let res = manip_dyn::extract(&cond, &a).ok()?;
+        Some(give(py, res, Some(num), false))
+    }
+}
+
+unsafe fn compress_native(
+    py: Python<'_>,
+    cond_o: *mut PyObject,
+    a_o: *mut PyObject,
+    axis_o: *mut PyObject,
+    out_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (cond, _) = dyn_of(py, cond_o)?;
+        let (a, num) = dyn_of(py, a_o)?;
+        let res = manip_dyn::compress(&cond, &a, axis_of(axis_o)?).ok()?;
+        give_or_store(py, out_o, res, Some(num))
+    }
+}
+
+/// The arrays of a list or tuple, or the subarrays along the first axis of an array.
+unsafe fn arrays_of(py: Python<'_>, obj: *mut PyObject) -> Option<Vec<DynArray>> {
+    unsafe {
+        if let Some((is_tup, len)) = seq_len(obj) {
+            let mut out = Vec::with_capacity(len);
+            for i in 0..len {
+                out.push(dyn_of(py, seq_item(obj, is_tup, i))?.0);
+            }
+            return Some(out);
+        }
+        let (a, _) = dyn_of(py, obj)?;
+        if a.ndim() == 0 {
+            return None;
+        }
+        shape_dyn::unstack(&a, 0).ok()
+    }
+}
+
+unsafe fn choose_native(
+    py: Python<'_>,
+    a_o: *mut PyObject,
+    choices_o: *mut PyObject,
+    out_o: *mut PyObject,
+    mode_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let idx = index_of(py, a_o)?;
+        let mode = parse_index_mode(mode_o)?;
+        let choices = arrays_of(py, choices_o)?;
+        let res = manip_dyn::choose(&idx, &choices, mode).ok()?;
+        give_or_store(py, out_o, res, None)
+    }
+}
+
+unsafe fn select_native(
+    py: Python<'_>,
+    conds_o: *mut PyObject,
+    choices_o: *mut PyObject,
+    def_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        seq_len(conds_o)?;
+        seq_len(choices_o)?;
+        let conds = arrays_of(py, conds_o)?;
+        let choices = arrays_of(py, choices_o)?;
+        let default = match def_o.is_null() {
+            true => Value::Number(Arg::Int(0)),
+            false => value_of(py, def_o)?,
+        };
+        let res = manip_dyn::select(&conds, &choices, default.arg()).ok()?;
+        Some(give(py, res, None, false))
+    }
+}
+
+unsafe fn place_native(
+    py: Python<'_>,
+    arr_o: *mut PyObject,
+    mask_o: *mut PyObject,
+    vals_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (a, _) = dyn_of(py, arr_o)?;
+        let (mask, _) = dyn_of(py, mask_o)?;
+        let v = value_of(py, vals_o)?;
+        manip_dyn::place(&a, &mask, v.arg()).ok()?;
+        Some(give_none())
+    }
+}
+
+unsafe fn put_native(
+    py: Python<'_>,
+    a_o: *mut PyObject,
+    ind_o: *mut PyObject,
+    v_o: *mut PyObject,
+    mode_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (a, _) = dyn_of(py, a_o)?;
+        let ind = index_of(py, ind_o)?;
+        let mode = parse_index_mode(mode_o)?;
+        let v = value_of(py, v_o)?;
+        manip_dyn::put(&a, &ind, v.arg(), mode).ok()?;
+        Some(give_none())
+    }
+}
+
+unsafe fn putmask_native(
+    py: Python<'_>,
+    a_o: *mut PyObject,
+    mask_o: *mut PyObject,
+    vals_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (a, _) = dyn_of(py, a_o)?;
+        let (mask, _) = dyn_of(py, mask_o)?;
+        let v = value_of(py, vals_o)?;
+        manip_dyn::putmask(&a, &mask, v.arg()).ok()?;
+        Some(give_none())
+    }
+}
+
+unsafe fn take_along_axis_native(
+    py: Python<'_>,
+    arr_o: *mut PyObject,
+    idx_o: *mut PyObject,
+    axis_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (a, num) = dyn_of(py, arr_o)?;
+        let (idx, _) = dyn_of(py, idx_o)?;
+        let axis = if axis_o.is_null() {
+            Some(-1)
+        } else {
+            axis_of(axis_o)?
+        };
+        let res = manip_dyn::take_along_axis(&a, &idx, axis).ok()?;
+        Some(give(py, res, Some(num), false))
+    }
+}
+
+unsafe fn put_along_axis_native(
+    py: Python<'_>,
+    arr_o: *mut PyObject,
+    idx_o: *mut PyObject,
+    vals_o: *mut PyObject,
+    axis_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (a, _) = dyn_of(py, arr_o)?;
+        let (idx, _) = dyn_of(py, idx_o)?;
+        let v = value_of(py, vals_o)?;
+        let axis = integer(axis_o)? as isize;
+        manip_dyn::put_along_axis(&a, &idx, v.arg(), axis).ok()?;
+        Some(give_none())
+    }
+}
+
+unsafe fn ravel_multi_index_native(
+    py: Python<'_>,
+    multi_o: *mut PyObject,
+    dims_o: *mut PyObject,
+    mode_o: *mut PyObject,
+    order_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (mt, mlen) = seq_len(multi_o)?;
+        let mut multi = Vec::with_capacity(mlen);
+        for k in 0..mlen {
+            multi.push(index_of(py, seq_item(multi_o, mt, k))?);
+        }
+        let dims = shape_of(dims_o)?;
+        let mode = parse_index_mode(mode_o)?;
+        let fortran = parse_order_cf(order_o)?;
+        let res = manip_dyn::ravel_multi_index(&multi, &dims, mode, fortran).ok()?;
+        Some(give(py, res, None, true))
+    }
+}
+
+unsafe fn unravel_index_native(
+    py: Python<'_>,
+    idx_o: *mut PyObject,
+    sh_o: *mut PyObject,
+    order_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let fortran = parse_order_cf(order_o)?;
+        let dims = shape_of(sh_o)?;
+        let idx = index_of(py, idx_o)?;
+        let cols = manip_dyn::unravel_index(&idx, &dims, fortran).ok()?;
+        Some(give_all(py, cols, true))
+    }
+}
+
+unsafe fn ix_native(py: Python<'_>, args: &[*mut PyObject]) -> Output {
+    unsafe {
+        let mut arrays = Vec::with_capacity(args.len());
+        for &arg in args {
+            arrays.push(match seq_len(arg) {
+                Some((_, 0)) => DynArray::zeros(DType::I64, &[0], numers::Order::C).ok()?,
+                _ => dyn_of(py, arg)?.0,
+            });
+        }
+        let res = manip_dyn::ix(&arrays).ok()?;
+        Some(give_all(py, res, false))
+    }
+}
+
+unsafe fn packbits_native(
+    py: Python<'_>,
+    a_o: *mut PyObject,
+    axis_o: *mut PyObject,
+    order_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (a, _) = dyn_of(py, a_o)?;
+        let order = parse_bitorder(order_o)?;
+        let res = manip_dyn::packbits(&a, axis_of(axis_o)?, order).ok()?;
+        Some(give(py, res, None, false))
+    }
+}
+
+unsafe fn unpackbits_native(
+    py: Python<'_>,
+    a_o: *mut PyObject,
+    axis_o: *mut PyObject,
+    count_o: *mut PyObject,
+    order_o: *mut PyObject,
+) -> Output {
+    unsafe {
+        let (a, _) = dyn_of(py, a_o)?;
+        let order = parse_bitorder(order_o)?;
+        let count = axis_of(count_o)?;
+        let res = manip_dyn::unpackbits(&a, axis_of(axis_o)?, count, order).ok()?;
+        Some(give(py, res, None, false))
+    }
+}
+
+unsafe fn astype_native(
+    py: Python<'_>,
+    t: &Types,
+    x_o: *mut PyObject,
+    dtype_o: *mut PyObject,
+    order: OrderOpt,
+    casting: Casting,
+    copy_flag: bool,
+) -> Output {
+    unsafe {
+        let (a, num) = dyn_of(py, x_o)?;
+        // `astype(None)` is `float64`, as NumPy's `dtype(None)`.
+        let (k, dnum) = parse_dtype(py, dtype_o, (Kind::F64, Kind::F64.type_num()))?;
+        let dtype = dtype_of(k);
+        let layout = layout_of(order);
+        if !copy_flag && dtype == a.dtype() && dnum == num && manip_dyn::in_layout(&a, layout) {
+            return existing(py, t, x_o, a, num);
+        }
+        let res = manip_dyn::astype(&a, dtype, layout, core_casting(casting)).ok()?;
+        Some(give(py, res, Some(dnum), false))
+    }
+}
+
+/// NumPy's `array` and its relatives, for an array the core keeps.
+unsafe fn to_array_native(
+    py: Python<'_>,
+    t: &Types,
+    a_o: *mut PyObject,
+    dtype_o: *mut PyObject,
+    order: OrderOpt,
+    copy_opt: Option<bool>,
+    ndmin: usize,
+) -> Output {
+    unsafe {
+        let (a, num) = dyn_of(py, a_o)?;
+        if ndmin > MAX_NDIM {
+            return None;
+        }
+        let (dtype, dnum) = dtype_arg(py, dtype_o, &a, num)?;
+        let layout = layout_of(order);
+        let b = manip_dyn::with_ndmin(&a, ndmin).ok()?;
+        if copy_opt != Some(true) && dtype == a.dtype() && manip_dyn::in_layout(&b, layout) {
+            if dnum == num && b.ndim() == a.ndim() {
+                return existing(py, t, a_o, a, num);
+            }
+            // A view under another type number or with more dimensions has `a` for its base in
+            // NumPy, which `to_python` cannot give yet: the old path makes it.
+            return None;
+        }
+        if copy_opt == Some(false) {
+            return None;
+        }
+        let res = manip_dyn::convert(&b, dtype, layout).ok()?;
+        Some(give(py, res, Some(dnum), false))
     }
 }
