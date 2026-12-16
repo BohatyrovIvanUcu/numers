@@ -45,6 +45,7 @@ mod linalg;
 mod linalg_extra;
 mod manip;
 mod math;
+mod npy;
 mod ops;
 mod par;
 mod random;
@@ -89,6 +90,7 @@ pub use linalg_extra::{
     vector_norm,
 };
 pub use manip::{BitOrder, IndexError, IndexMode, PadMode};
+pub use npy::{NpyError, read_npy, write_npy};
 pub use ops::*;
 pub use random::{Generator, Pcg64, SeedSequence};
 pub use random_dist::MvNormMethod;
