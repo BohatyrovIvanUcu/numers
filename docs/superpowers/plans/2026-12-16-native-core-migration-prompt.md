@@ -57,6 +57,11 @@ The pilot (f4df06b) passed `pytest` in both modes, `cargo test -p numers`, clipp
   - `n=100_000` mixed `add(f64, f32)`: `600.30us` → `170.26us` (`3.5x` faster).
 - **Windows LLP64 audit**: `gh` CLI unauthenticated locally (CI log unavailable); audited `bridge::type_num` and `native::{from_type_num, formats}` vs `operand::Kind`: `size_of::<c_long>() == 8` vs `4` (`NPY_LONG` vs `NPY_LONGLONG`, `NPY_INT` vs `NPY_LONG`) is consistent across all paths.
 
+### Baselines after Wave 1 (`174ad44`: shape, linalg, ops merged)
+- **`pytest`**: default `1149 passed, 4 skipped`; native `1152 passed, 1 skipped`.
+- **`numpy_suite.py` default**: `26698 passed, 32 known, 0 new, 0 did not run`.
+- **`numpy_suite.py` native, per module** (run one module per call; `test_multiarray` and `test_array_coercion` still abort): identical to the Phase 0 counts above (1745 failures over 15 modules).
+
 Already verified: subclasses of `ndarray` (`numpy.ma`, `numpy.matrix`) never reach the core, because `fields()` rejects them.
 
 ## The pattern: copy commit f4df06b
