@@ -57,6 +57,15 @@ pub struct Types {
     pub native: bool,
     /// `numers.native.Array`
     pub native_type: *mut PyTypeObject,
+    /// The methods of `Array` written in Rust, ending with an empty one.
+    method_defs: &'static [ffi::PyMethodDef],
+}
+
+impl Types {
+    /// The methods of `Array` written in Rust.
+    pub fn method_defs(&self) -> impl Iterator<Item = &'static ffi::PyMethodDef> {
+        self.method_defs.iter().filter(|d| !d.ml_name.is_null())
+    }
 }
 
 // SAFETY: the pointers are set once and both types live until the interpreter exits.
@@ -100,7 +109,8 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
             },
             ffi::PyMethodDef::zeroed(),
         ]);
-        let methods = methods.leak();
+        let methods: &'static mut [ffi::PyMethodDef] = methods.leak();
+        let method_defs: &'static [ffi::PyMethodDef] = &*(methods as *const [ffi::PyMethodDef]);
         // A type that compares must say how it hashes: like `ndarray`, not at all.
         let hash = ffi::PyObject_HashNotImplemented as ffi::hashfunc as *mut c_void;
         let mut base = [null_mut(); 128];
@@ -190,6 +200,7 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
                 .get_type::<crate::native::NativeArray>()
                 .into_ptr()
                 .cast(),
+            method_defs,
         })
     })?;
     // SAFETY: the type is alive, see `Types`.

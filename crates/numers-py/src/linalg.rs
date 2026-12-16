@@ -345,6 +345,7 @@ pub unsafe fn via_method(
     names: *mut PyObject,
 ) -> *mut PyObject {
     unsafe {
+        let native = ffi::Py_TYPE(this) == t.native_type;
         let this = plain(py, t, this);
         if this.is_null() {
             return this;
@@ -358,6 +359,9 @@ pub unsafe fn via_method(
         all.extend((0..(nargs + keywords) as usize).map(|i| *args.add(i)));
         let result = ffi::PyObject_Vectorcall(method, all.as_ptr(), nargs as usize + 1, names);
         ffi::Py_DECREF(this);
+        if native {
+            return crate::native::ours(py, result);
+        }
         adopt(t, result)
     }
 }

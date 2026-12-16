@@ -209,6 +209,86 @@ pub struct NativeArray {
 }
 
 impl NativeArray {
+    /// `a[key]` for keys of Python ints, slices, `...` and `None`: a view of the same memory, or
+    /// a NumPy scalar for a single element. `None` for other keys, and for indexes out of range,
+    /// which NumPy reports.
+    fn basic<'py>(
+        &self,
+        py: Python<'py>,
+        key: &Bound<'py, PyAny>,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let items: Vec<Bound<'py, PyAny>> = match key.cast_exact::<PyTuple>() {
+            Ok(tuple) => tuple.iter().collect(),
+            Err(_) => vec![key.clone()],
+        };
+        let int = |x: &Bound<'py, PyAny>| x.is_exact_instance_of::<pyo3::types::PyInt>();
+        let slice = |x: &Bound<'py, PyAny>| x.is_exact_instance_of::<pyo3::types::PySlice>();
+        let ellipsis = |x: &Bound<'py, PyAny>| x.is(py.Ellipsis());
+        if !items
+            .iter()
+            .all(|x| int(x) || slice(x) || ellipsis(x) || x.is_none())
+        {
+            return Ok(None);
+        }
+        let a = &self.inner;
+        let used = items.iter().filter(|x| int(x) || slice(x)).count();
+        if used > a.ndim() || items.iter().filter(|x| ellipsis(x)).count() > 1 {
+            return Ok(None);
+        }
+        let (mut shape, mut strides, mut delta, mut axis) = (Vec::new(), Vec::new(), 0isize, 0);
+        for x in &items {
+            if x.is_none() {
+                shape.push(1);
+                strides.push(0);
+            } else if ellipsis(x) {
+                for _ in 0..a.ndim() - used {
+                    shape.push(a.shape()[axis]);
+                    strides.push(a.strides()[axis]);
+                    axis += 1;
+                }
+            } else {
+                let (n, s) = (a.shape()[axis] as isize, a.strides()[axis]);
+                if int(x) {
+                    let Ok(i) = x.extract::<isize>() else {
+                        return Ok(None);
+                    };
+                    let i = if i < 0 { i + n } else { i };
+                    if !(0..n).contains(&i) {
+                        return Ok(None);
+                    }
+                    delta += i * s;
+                } else {
+                    let r = x.cast::<pyo3::types::PySlice>()?.indices(n)?;
+                    if r.slicelength > 0 {
+                        delta += r.start * s;
+                    }
+                    shape.push(r.slicelength);
+                    strides.push(s * r.step);
+                }
+                axis += 1;
+            }
+        }
+        shape.extend_from_slice(&a.shape()[axis..]);
+        strides.extend_from_slice(&a.strides()[axis..]);
+        let Ok(inner) = a.view(delta, &shape, &strides) else {
+            return Ok(None); // more axes than numers keeps
+        };
+        if shape.is_empty() && !items.iter().any(ellipsis) {
+            if let DType::Opaque { .. } = inner.dtype() {
+                return Ok(None);
+            }
+            // SAFETY: `descr` is a NumPy dtype; the element lives in the storage that `inner` holds.
+            return unsafe {
+                let num = (*self.descr.as_ptr().cast::<numpy::npyffi::PyArray_Descr>())
+                    .fields
+                    .type_num;
+                Bound::from_owned_ptr_or_err(py, crate::ufunc::new_scalar(py, num, inner.as_ptr()))
+            }
+            .map(Some);
+        }
+        Ok(Some(Bound::new(py, self.with(py, inner))?.into_any()))
+    }
+
     /// NumPy's view of the same memory, without a copy.
     pub fn view<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         // SAFETY: `descr` is a NumPy dtype that describes the elements of `inner`.
@@ -430,6 +510,599 @@ impl NativeArray {
     #[allow(clippy::wrong_self_convention)] // a Python method: PyO3 passes `&self`
     fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         self.view(py)
+    }
+
+    // The operators: `crate::ops`, which computes in Rust where it can and asks NumPy otherwise.
+
+    fn __add__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: attached, with two alive objects.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_add(slf.as_ptr(), other.as_ptr()),
+            )
+        }
+    }
+
+    fn __radd__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_add(other.as_ptr(), slf.as_ptr()),
+            )
+        }
+    }
+
+    fn __sub__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: attached, with two alive objects.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_subtract(slf.as_ptr(), other.as_ptr()),
+            )
+        }
+    }
+
+    fn __rsub__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_subtract(other.as_ptr(), slf.as_ptr()),
+            )
+        }
+    }
+
+    fn __mul__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: attached, with two alive objects.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_multiply(slf.as_ptr(), other.as_ptr()),
+            )
+        }
+    }
+
+    fn __rmul__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_multiply(other.as_ptr(), slf.as_ptr()),
+            )
+        }
+    }
+
+    fn __truediv__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: attached, with two alive objects.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_true_divide(slf.as_ptr(), other.as_ptr()),
+            )
+        }
+    }
+
+    fn __rtruediv__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_true_divide(other.as_ptr(), slf.as_ptr()),
+            )
+        }
+    }
+
+    fn __floordiv__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: attached, with two alive objects.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_floor_divide(slf.as_ptr(), other.as_ptr()),
+            )
+        }
+    }
+
+    fn __rfloordiv__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_floor_divide(other.as_ptr(), slf.as_ptr()),
+            )
+        }
+    }
+
+    fn __mod__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: attached, with two alive objects.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_remainder(slf.as_ptr(), other.as_ptr()),
+            )
+        }
+    }
+
+    fn __rmod__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_remainder(other.as_ptr(), slf.as_ptr()),
+            )
+        }
+    }
+
+    fn __and__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: attached, with two alive objects.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_and(slf.as_ptr(), other.as_ptr()),
+            )
+        }
+    }
+
+    fn __rand__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_and(other.as_ptr(), slf.as_ptr()),
+            )
+        }
+    }
+
+    fn __or__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: attached, with two alive objects.
+        unsafe { owned(slf.py(), crate::ops::Py_nb_or(slf.as_ptr(), other.as_ptr())) }
+    }
+
+    fn __ror__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe { owned(slf.py(), crate::ops::Py_nb_or(other.as_ptr(), slf.as_ptr())) }
+    }
+
+    fn __xor__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: attached, with two alive objects.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_xor(slf.as_ptr(), other.as_ptr()),
+            )
+        }
+    }
+
+    fn __rxor__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_xor(other.as_ptr(), slf.as_ptr()),
+            )
+        }
+    }
+
+    fn __lshift__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: attached, with two alive objects.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_lshift(slf.as_ptr(), other.as_ptr()),
+            )
+        }
+    }
+
+    fn __rlshift__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_lshift(other.as_ptr(), slf.as_ptr()),
+            )
+        }
+    }
+
+    fn __rshift__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: attached, with two alive objects.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_rshift(slf.as_ptr(), other.as_ptr()),
+            )
+        }
+    }
+
+    fn __rrshift__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_rshift(other.as_ptr(), slf.as_ptr()),
+            )
+        }
+    }
+
+    fn __matmul__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: attached, with two alive objects.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_matrix_multiply(slf.as_ptr(), other.as_ptr()),
+            )
+        }
+    }
+
+    fn __rmatmul__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_matrix_multiply(other.as_ptr(), slf.as_ptr()),
+            )
+        }
+    }
+
+    fn __divmod__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: attached, with two alive objects.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_divmod(slf.as_ptr(), other.as_ptr()),
+            )
+        }
+    }
+
+    fn __rdivmod__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_divmod(other.as_ptr(), slf.as_ptr()),
+            )
+        }
+    }
+
+    fn __iadd__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_inplace_add(slf.as_ptr(), other.as_ptr()),
+            )
+            .map(drop)
+        }
+    }
+
+    fn __isub__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_inplace_subtract(slf.as_ptr(), other.as_ptr()),
+            )
+            .map(drop)
+        }
+    }
+
+    fn __imul__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_inplace_multiply(slf.as_ptr(), other.as_ptr()),
+            )
+            .map(drop)
+        }
+    }
+
+    fn __itruediv__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_inplace_true_divide(slf.as_ptr(), other.as_ptr()),
+            )
+            .map(drop)
+        }
+    }
+
+    fn __ifloordiv__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_inplace_floor_divide(slf.as_ptr(), other.as_ptr()),
+            )
+            .map(drop)
+        }
+    }
+
+    fn __imod__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_inplace_remainder(slf.as_ptr(), other.as_ptr()),
+            )
+            .map(drop)
+        }
+    }
+
+    fn __iand__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_inplace_and(slf.as_ptr(), other.as_ptr()),
+            )
+            .map(drop)
+        }
+    }
+
+    fn __ior__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_inplace_or(slf.as_ptr(), other.as_ptr()),
+            )
+            .map(drop)
+        }
+    }
+
+    fn __ixor__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_inplace_xor(slf.as_ptr(), other.as_ptr()),
+            )
+            .map(drop)
+        }
+    }
+
+    fn __ilshift__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_inplace_lshift(slf.as_ptr(), other.as_ptr()),
+            )
+            .map(drop)
+        }
+    }
+
+    fn __irshift__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_inplace_rshift(slf.as_ptr(), other.as_ptr()),
+            )
+            .map(drop)
+        }
+    }
+
+    fn __imatmul__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_inplace_matrix_multiply(slf.as_ptr(), other.as_ptr()),
+            )
+            .map(drop)
+        }
+    }
+
+    fn __neg__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe { owned(slf.py(), crate::ops::Py_nb_negative(slf.as_ptr())) }
+    }
+
+    fn __pos__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe { owned(slf.py(), crate::ops::Py_nb_positive(slf.as_ptr())) }
+    }
+
+    fn __abs__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe { owned(slf.py(), crate::ops::Py_nb_absolute(slf.as_ptr())) }
+    }
+
+    fn __invert__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: as above.
+        unsafe { owned(slf.py(), crate::ops::Py_nb_invert(slf.as_ptr())) }
+    }
+
+    fn __pow__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+        modulo: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let modulo = modulo.map_or_else(|| slf.py().None().into_bound(slf.py()), |m| m.clone());
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_power(slf.as_ptr(), other.as_ptr(), modulo.as_ptr()),
+            )
+        }
+    }
+
+    fn __rpow__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+        modulo: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let modulo = modulo.map_or_else(|| slf.py().None().into_bound(slf.py()), |m| m.clone());
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_nb_power(other.as_ptr(), slf.as_ptr(), modulo.as_ptr()),
+            )
+        }
+    }
+
+    fn __ipow__(
+        slf: &Bound<'_, Self>,
+        other: &Bound<'_, PyAny>,
+        _modulo: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<()> {
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::inplace_power(slf.as_ptr(), other.as_ptr()),
+            )
+            .map(drop)
+        }
+    }
+
+    fn __richcmp__<'py>(
+        slf: &Bound<'py, Self>,
+        other: &Bound<'py, PyAny>,
+        op: pyo3::basic::CompareOp,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        use pyo3::basic::CompareOp::*;
+        let op = match op {
+            Lt => ffi::Py_LT,
+            Le => ffi::Py_LE,
+            Eq => ffi::Py_EQ,
+            Ne => ffi::Py_NE,
+            Gt => ffi::Py_GT,
+            Ge => ffi::Py_GE,
+        };
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_tp_richcompare(slf.as_ptr(), other.as_ptr(), op),
+            )
+        }
+    }
+
+    fn __getitem__<'py>(
+        slf: &Bound<'py, Self>,
+        key: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if let Some(result) = slf.borrow().basic(slf.py(), key)? {
+            return Ok(result);
+        }
+        // SAFETY: as above.
+        unsafe {
+            owned(
+                slf.py(),
+                crate::ops::Py_mp_subscript(slf.as_ptr(), key.as_ptr()),
+            )
+        }
+    }
+
+    fn __setitem__(
+        slf: &Bound<'_, Self>,
+        key: &Bound<'_, PyAny>,
+        value: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        // SAFETY: as above.
+        let done =
+            unsafe { crate::ops::Py_mp_ass_subscript(slf.as_ptr(), key.as_ptr(), value.as_ptr()) };
+        if done < 0 {
+            Err(PyErr::fetch(slf.py()))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn __delitem__(slf: &Bound<'_, Self>, key: &Bound<'_, PyAny>) -> PyResult<()> {
+        // SAFETY: as above; a null value deletes.
+        let done = unsafe {
+            crate::ops::Py_mp_ass_subscript(slf.as_ptr(), key.as_ptr(), std::ptr::null_mut())
+        };
+        if done < 0 {
+            Err(PyErr::fetch(slf.py()))
+        } else {
+            Ok(())
+        }
     }
 
     /// `numpy.sin(a)` and the rest: in Rust where numers has the ufunc, else NumPy on views.
@@ -655,6 +1328,168 @@ pub unsafe fn array_return(py: Python<'_>, obj: *mut ffi::PyObject) -> *mut ffi:
             return view;
         }
         PY_ARRAY_API.PyArray_Return(py, view.cast())
+    }
+}
+
+/// A new reference from `crate::ops` as a result: an error if it is null.
+///
+/// # Safety
+/// Attached to Python; `p` is null with an error set, or a new reference.
+unsafe fn owned(py: Python<'_>, p: *mut ffi::PyObject) -> PyResult<Bound<'_, PyAny>> {
+    // Rust code written for `Array` makes NumPy's views of its inputs, which become ours here.
+    unsafe { from_numpy(py, &Bound::from_owned_ptr_or_err(py, p)?, &Vec::new()) }
+}
+
+/// The functions behind the methods of `Array` that [`attach_methods`] gives numers arrays.
+static METHODS: std::sync::OnceLock<Vec<ffi::PyCFunctionFastWithKeywords>> =
+    std::sync::OnceLock::new();
+
+/// Method `I` of [`METHODS`], with NumPy's arrays in its result as numers arrays.
+unsafe extern "C" fn method<const I: usize>(
+    this: *mut ffi::PyObject,
+    args: *const *mut ffi::PyObject,
+    nargs: ffi::Py_ssize_t,
+    names: *mut ffi::PyObject,
+) -> *mut ffi::PyObject {
+    // SAFETY: Python calls methods while attached, with what the method takes.
+    unsafe {
+        let result =
+            METHODS.get().expect("set before the methods exist")[I](this, args, nargs, names);
+        ours(Python::assume_attached(), result)
+    }
+}
+
+/// One [`method`] for each of up to 64 methods.
+const TRAMPOLINES: [ffi::PyCFunctionFastWithKeywords; 64] = [
+    method::<0>,
+    method::<1>,
+    method::<2>,
+    method::<3>,
+    method::<4>,
+    method::<5>,
+    method::<6>,
+    method::<7>,
+    method::<8>,
+    method::<9>,
+    method::<10>,
+    method::<11>,
+    method::<12>,
+    method::<13>,
+    method::<14>,
+    method::<15>,
+    method::<16>,
+    method::<17>,
+    method::<18>,
+    method::<19>,
+    method::<20>,
+    method::<21>,
+    method::<22>,
+    method::<23>,
+    method::<24>,
+    method::<25>,
+    method::<26>,
+    method::<27>,
+    method::<28>,
+    method::<29>,
+    method::<30>,
+    method::<31>,
+    method::<32>,
+    method::<33>,
+    method::<34>,
+    method::<35>,
+    method::<36>,
+    method::<37>,
+    method::<38>,
+    method::<39>,
+    method::<40>,
+    method::<41>,
+    method::<42>,
+    method::<43>,
+    method::<44>,
+    method::<45>,
+    method::<46>,
+    method::<47>,
+    method::<48>,
+    method::<49>,
+    method::<50>,
+    method::<51>,
+    method::<52>,
+    method::<53>,
+    method::<54>,
+    method::<55>,
+    method::<56>,
+    method::<57>,
+    method::<58>,
+    method::<59>,
+    method::<60>,
+    method::<61>,
+    method::<62>,
+    method::<63>,
+];
+
+/// The methods of `numers.Array` that are written in Rust (`sum`, `dot`, `astype`, ...), on
+/// numers arrays too: they read them as they are.
+pub fn attach_methods(py: Python<'_>) -> PyResult<()> {
+    let t = types(py);
+    let ty = py.get_type::<NativeArray>();
+    let defs: Vec<_> = t
+        .method_defs()
+        // SAFETY: the names of the definitions are C strings that live as long as the types.
+        .filter(|d| {
+            !unsafe { CStr::from_ptr(d.ml_name) }
+                .to_bytes()
+                .starts_with(b"__array_")
+        })
+        .collect();
+    assert!(
+        defs.len() <= TRAMPOLINES.len(),
+        "more methods than trampolines"
+    );
+    // SAFETY: `Array`'s methods are all METH_FASTCALL | METH_KEYWORDS.
+    let functions = defs
+        .iter()
+        .map(|d| unsafe { d.ml_meth.PyCFunctionFastWithKeywords })
+        .collect();
+    if METHODS.set(functions).is_err() {
+        return Ok(()); // a second module object: the type has them already
+    }
+    for (i, def) in defs.into_iter().enumerate() {
+        let ours = Box::leak(Box::new(ffi::PyMethodDef {
+            ml_meth: ffi::PyMethodDefPointer {
+                PyCFunctionFastWithKeywords: TRAMPOLINES[i],
+            },
+            ..*def
+        }));
+        // SAFETY: attached; `ours` lives forever; a new reference to a method descriptor.
+        let descr = unsafe {
+            Bound::from_owned_ptr_or_err(py, ffi::PyDescr_NewMethod(t.native_type, ours))?
+        };
+        // SAFETY: as above.
+        let name = unsafe { CStr::from_ptr(def.ml_name) }
+            .to_str()
+            .expect("names are ASCII");
+        ty.setattr(name, descr)?;
+    }
+    Ok(())
+}
+
+/// A result of NumPy's with its arrays as numers arrays on the same memory. Steals `result`;
+/// null stays null.
+///
+/// # Safety
+/// Attached to Python.
+pub unsafe fn ours(py: Python<'_>, result: *mut ffi::PyObject) -> *mut ffi::PyObject {
+    unsafe {
+        let Some(result) = Bound::from_owned_ptr_or_opt(py, result) else {
+            return std::ptr::null_mut();
+        };
+        from_numpy(py, &result, &Vec::new()).map_or_else(
+            |e| {
+                e.restore(py);
+                std::ptr::null_mut()
+            },
+            Bound::into_ptr,
+        )
     }
 }
 

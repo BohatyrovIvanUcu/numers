@@ -12,16 +12,18 @@ use std::ptr::null_mut;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
-use crate::array::{adopt_all, fields, plain, types};
+use crate::array::{Types, adopt_all, fields, plain, types};
 use crate::index;
 use crate::linalg::{Product, product, product_into};
 use crate::operand::Kind;
 use crate::ufunc::{Op, call};
 
-/// Calls the slot of `numpy.ndarray` with plain arrays and turns a new result into an `Array`.
+/// Calls the slot of `numpy.ndarray` with plain arrays and turns a new result into an `Array`, or
+/// into a numers array if one went in.
 macro_rules! via_numpy {
     ($py:ident, $slot:ident as $kind:ident, $($x:ident),+ $(; $extra:expr)?) => {{
         let t = types($py);
+        let native = $(ffi::Py_TYPE($x) == t.native_type)||+;
         $(let $x = plain($py, t, $x);)+
         let result = if $($x.is_null())||+ {
             null_mut()
@@ -30,11 +32,43 @@ macro_rules! via_numpy {
             slot($($x),+ $(, $extra)?)
         };
         $(ffi::Py_XDECREF($x);)+
-        if !result.is_null() {
-            adopt_all(t, result);
+        if native {
+            crate::native::ours($py, result)
+        } else {
+            if !result.is_null() {
+                adopt_all(t, result);
+            }
+            result
         }
-        result
     }};
+}
+
+/// An in-place slot of `numpy.ndarray`, for numers arrays too: NumPy writes to its view of the
+/// memory and `a` comes back.
+unsafe fn inplace_via_numpy(
+    t: &Types,
+    slot: c_int,
+    a: *mut PyObject,
+    b: *mut PyObject,
+) -> *mut PyObject {
+    unsafe {
+        let f = transmute::<*mut c_void, ffi::binaryfunc>(t.slots[slot as usize]);
+        if ffi::Py_TYPE(a) != t.native_type {
+            return f(a, b);
+        }
+        let view = plain(Python::assume_attached(), t, a);
+        if view.is_null() {
+            return view;
+        }
+        let result = f(view, b);
+        ffi::Py_DECREF(view);
+        if result.is_null() {
+            return result;
+        }
+        ffi::Py_DECREF(result);
+        ffi::Py_INCREF(a);
+        a
+    }
 }
 
 macro_rules! operators {
@@ -42,7 +76,7 @@ macro_rules! operators {
         binary { $($binary:ident $(=> $op:ident, $inplace:ident)?;)* }
         unary { $($unary:ident => $unary_op:ident;)* }
     ) => {
-        $(unsafe extern "C" fn $binary(a: *mut PyObject, b: *mut PyObject) -> *mut PyObject {
+        $(pub(crate) unsafe extern "C" fn $binary(a: *mut PyObject, b: *mut PyObject) -> *mut PyObject {
             // SAFETY: Python calls slots while attached and with valid objects.
             unsafe {
                 let py = Python::assume_attached();
@@ -52,7 +86,7 @@ macro_rules! operators {
                 via_numpy!(py, $binary as binaryfunc, a, b)
             }
         }
-        $(unsafe extern "C" fn $inplace(a: *mut PyObject, b: *mut PyObject) -> *mut PyObject {
+        $(pub(crate) unsafe extern "C" fn $inplace(a: *mut PyObject, b: *mut PyObject) -> *mut PyObject {
             // SAFETY: as above.
             unsafe {
                 let py = Python::assume_attached();
@@ -61,10 +95,10 @@ macro_rules! operators {
                     return result;
                 }
                 // NumPy turns this into a ufunc with `out=a`.
-                transmute::<*mut c_void, ffi::binaryfunc>(t.slots[ffi::$inplace as usize])(a, b)
+                inplace_via_numpy(t, ffi::$inplace, a, b)
             }
         })?)*
-        $(unsafe extern "C" fn $unary(a: *mut PyObject) -> *mut PyObject {
+        $(pub(crate) unsafe extern "C" fn $unary(a: *mut PyObject) -> *mut PyObject {
             // SAFETY: as above.
             unsafe {
                 let py = Python::assume_attached();
@@ -114,7 +148,10 @@ operators! {
     }
 }
 
-unsafe extern "C" fn Py_nb_matrix_multiply(a: *mut PyObject, b: *mut PyObject) -> *mut PyObject {
+pub(crate) unsafe extern "C" fn Py_nb_matrix_multiply(
+    a: *mut PyObject,
+    b: *mut PyObject,
+) -> *mut PyObject {
     // SAFETY: as above.
     unsafe {
         let py = Python::assume_attached();
@@ -125,7 +162,7 @@ unsafe extern "C" fn Py_nb_matrix_multiply(a: *mut PyObject, b: *mut PyObject) -
     }
 }
 
-unsafe extern "C" fn Py_nb_inplace_matrix_multiply(
+pub(crate) unsafe extern "C" fn Py_nb_inplace_matrix_multiply(
     a: *mut PyObject,
     b: *mut PyObject,
 ) -> *mut PyObject {
@@ -138,18 +175,23 @@ unsafe extern "C" fn Py_nb_inplace_matrix_multiply(
         {
             return result;
         }
-        let slot = t.slots[ffi::Py_nb_inplace_matrix_multiply as usize];
-        transmute::<*mut c_void, ffi::binaryfunc>(slot)(a, b)
+        inplace_via_numpy(t, ffi::Py_nb_inplace_matrix_multiply, a, b)
     }
 }
 
-unsafe extern "C" fn Py_mp_subscript(a: *mut PyObject, key: *mut PyObject) -> *mut PyObject {
+pub(crate) unsafe extern "C" fn Py_mp_subscript(
+    a: *mut PyObject,
+    key: *mut PyObject,
+) -> *mut PyObject {
     // SAFETY: as above.
     unsafe {
         let py = Python::assume_attached();
         let t = types(py);
         if let Some(result) = index::get(py, t, a, key) {
             return result;
+        }
+        if ffi::Py_TYPE(a) == t.native_type {
+            return via_numpy!(py, Py_mp_subscript as binaryfunc, a, key);
         }
         let slot = t.slots[ffi::Py_mp_subscript as usize];
         let result = transmute::<*mut c_void, ffi::binaryfunc>(slot)(a, key);
@@ -167,7 +209,7 @@ unsafe extern "C" fn Py_mp_subscript(a: *mut PyObject, key: *mut PyObject) -> *m
 }
 
 /// `value` is null for `del a[key]`.
-unsafe extern "C" fn Py_mp_ass_subscript(
+pub(crate) unsafe extern "C" fn Py_mp_ass_subscript(
     a: *mut PyObject,
     key: *mut PyObject,
     value: *mut PyObject,
@@ -180,11 +222,21 @@ unsafe extern "C" fn Py_mp_ass_subscript(
             return 0;
         }
         let slot = t.slots[ffi::Py_mp_ass_subscript as usize];
-        transmute::<*mut c_void, ffi::objobjargproc>(slot)(a, key, value)
+        let slot = transmute::<*mut c_void, ffi::objobjargproc>(slot);
+        if ffi::Py_TYPE(a) != t.native_type {
+            return slot(a, key, value);
+        }
+        let view = plain(py, t, a);
+        if view.is_null() {
+            return -1;
+        }
+        let done = slot(view, key, value);
+        ffi::Py_DECREF(view);
+        done
     }
 }
 
-unsafe extern "C" fn Py_nb_power(
+pub(crate) unsafe extern "C" fn Py_nb_power(
     a: *mut PyObject,
     b: *mut PyObject,
     modulo: *mut PyObject,
@@ -221,6 +273,29 @@ unsafe extern "C" fn Py_nb_power(
     }
 }
 
+/// `a **= b` for numers arrays: in Rust where it can, else NumPy on its view of `a`'s memory.
+pub(crate) unsafe fn inplace_power(a: *mut PyObject, b: *mut PyObject) -> *mut PyObject {
+    unsafe {
+        let py = Python::assume_attached();
+        let t = types(py);
+        if let Some(result) = call(py, t, Op::Power, &[a, b], Some(a)) {
+            return result;
+        }
+        let view = plain(py, t, a);
+        if view.is_null() {
+            return view;
+        }
+        let result = ffi::PyNumber_InPlacePower(view, b, ffi::Py_None());
+        ffi::Py_DECREF(view);
+        if result.is_null() {
+            return result;
+        }
+        ffi::Py_DECREF(result);
+        ffi::Py_INCREF(a);
+        a
+    }
+}
+
 /// The value of a Python `int` or `float`.
 unsafe fn exponent(obj: *mut PyObject) -> Option<f64> {
     unsafe {
@@ -236,7 +311,7 @@ unsafe fn exponent(obj: *mut PyObject) -> Option<f64> {
     }
 }
 
-unsafe extern "C" fn Py_tp_richcompare(
+pub(crate) unsafe extern "C" fn Py_tp_richcompare(
     a: *mut PyObject,
     b: *mut PyObject,
     op: c_int,

@@ -31,6 +31,7 @@ fn _numers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<function::Function>()?;
     // Not `add_class`: that would name it `Array` here, which is the ndarray subclass.
     m.add("NativeArray", m.py().get_type::<native::NativeArray>())?;
+    native::attach_methods(m.py())?;
     m.add("dtype", m.py().get_type::<native::PyDType>())?;
     m.add_function(wrap_pyfunction!(native::_wrap, m)?)?;
     m.add_function(wrap_pyfunction!(native::_to_numpy, m)?)?;
