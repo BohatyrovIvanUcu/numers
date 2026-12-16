@@ -143,6 +143,18 @@ impl PyDType {
         self.to_numpy(py)?.getattr("type")
     }
 
+    /// NumPy's type number.
+    #[getter]
+    fn num(&self, py: Python<'_>) -> PyResult<c_int> {
+        self.to_numpy(py)?.getattr("num")?.extract()
+    }
+
+    /// For `numpy.dtype(x)`, which takes anything with a NumPy dtype here.
+    #[getter]
+    fn dtype<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.to_numpy(py)
+    }
+
     #[getter]
     fn kind<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         self.to_numpy(py)?.getattr("kind")
