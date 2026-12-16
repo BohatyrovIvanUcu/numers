@@ -18,7 +18,7 @@ use pyo3::types::{PyList, PyTuple};
 use crate::array::Types;
 use crate::function::{Named, arguments};
 use crate::linalg::watched;
-use crate::operand::{Kind, Operand, Weight, with_type};
+use crate::operand::{Kind, Operand, Weight, common_number, with_type};
 use crate::reduce::{flag, integer, is_dtype};
 use crate::sort::{array, is_text, items, none_is_null, position, row, target, tuple};
 use crate::ufunc::{Op, common, memory_order, new_array, new_scalar};
@@ -362,11 +362,9 @@ pub unsafe fn diff(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
         let mut kind = a.kind;
         let mut type_num = a.type_num;
         for part in pre.iter().chain(app.iter()) {
-            if part.type_num != part.kind.type_num() || type_num != kind.type_num() {
-                return None;
-            }
-            kind = kind.promote(part.kind);
-            type_num = kind.type_num();
+            let both = kind.promote(part.kind);
+            type_num = common_number((kind, type_num), (part.kind, part.type_num), both)?;
+            kind = both;
         }
 
         let a_shape = a.shape().to_vec();
@@ -711,12 +709,24 @@ pub unsafe fn gradient(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
                     );
                 }
             });
-            if errors != 0 && (t.report)(c"gradient".as_ptr(), errors) < 0 {
+            // Rust lets LLVM work out the formulas of both edge orders and keep one, which raises
+            // flags that NumPy never would. With only finite numbers out there was nothing to warn
+            // about; otherwise NumPy computes it again, with its own warnings.
+            // ponytail: an overflow that still ends finite (x / inf) goes unreported.
+            let finite = || match out_kind {
+                Kind::F32 => std::slice::from_raw_parts(target::<f32>(new).0, total)
+                    .iter()
+                    .all(|x| x.is_finite()),
+                _ => std::slice::from_raw_parts(target::<f64>(new).0, total)
+                    .iter()
+                    .all(|x| x.is_finite()),
+            };
+            if errors != 0 && !finite() {
                 ffi::Py_DECREF(new);
                 for r in results {
                     ffi::Py_DECREF(r);
                 }
-                return Some(null_mut());
+                return None;
             }
             results.push(new);
         }

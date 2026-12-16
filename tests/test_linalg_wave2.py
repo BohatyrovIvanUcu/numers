@@ -157,6 +157,31 @@ def test_einsum_and_einsum_path():
     assert p_inter == ["einsum_path", (0, 1)]
 
 
+def test_einsum_labels_paths_and_layout():
+    a, b = numpy.ones((2, 3)), numpy.ones((3, 4))
+    with pytest.raises(ValueError):
+        numers.einsum(ours(a), [0, 52], ours(b), [52, 2], [0, 2])
+    # The paths NumPy's own tests expect, a size per letter.
+    sizes = dict(zip("abcdefghij", [2, 3, 4, 5, 4, 3, 2, 6, 5, 4]))
+    for eq in ["chd,bde,agbc,hiad,bdi,cgh,agdb", "dcc,fce,ea,dbf->ab", "dd,fb,be,cdb->cef"]:
+        ops = [numpy.ones([sizes[c] for c in term]) for term in eq.split("->")[0].split(",")]
+        for opt in ["greedy", "optimal"]:
+            assert numers.einsum_path._in_rust(eq, *ours(ops), optimize=opt)
+            assert numers.einsum_path(eq, *ours(ops), optimize=opt)[0] == numpy.einsum_path(eq, *ops, optimize=opt)[0]
+    # A path can end in a step of more than two operands.
+    x = numpy.arange(4.0)
+    check_call(numpy.einsum, numers.einsum, ["a,a,a,a->a", x, x, x, x], {"optimize": True})
+    # Order "K" follows the layout of the operands, "A" gives F only if they all are.
+    f, g, c = numpy.ones((2, 3, 5), order="F"), numpy.ones((4, 3), order="F"), numpy.ones((4, 3))
+    for x, y in [(f, g), (f, c), (numpy.ascontiguousarray(f), c)]:
+        for order in "KACF":
+            args = ("...ft,mf->...mt", ours(x), ours(y))
+            assert numers.einsum._in_rust(*args, order=order, optimize=True)
+            got = numers.einsum(*args, order=order)
+            want = numpy.einsum("...ft,mf->...mt", x, y, order=order)
+            assert got.strides == want.strides, (order, got.strides, want.strides)
+
+
 def test_linalg_eig_and_eigvals():
     rng = numpy.random.default_rng(42)
     sym = numpy.array([[2.0, 1.0], [1.0, 3.0]])
@@ -378,3 +403,11 @@ def test_refcounts_and_order():
     assert f_res.flags.f_contiguous
     numpy.testing.assert_allclose(numpy.asarray(f_res), numpy.asarray(a) @ numpy.asarray(b))
 
+
+
+def test_large_work_without_the_gil():
+    # Large enough for `watched` to let the GIL go; the result used to be made without it.
+    a = numpy.arange(160 * 160 * 120).reshape(1, 1, 1, 160, 160, 120)
+    b = numpy.arange(160 * 160 * 120 * 3).reshape(160, 160, 120, 3)
+    want = numpy.einsum("...lmn,lmno->...o", a, b)
+    numpy.testing.assert_array_equal(numers.einsum("...lmn,lmno->...o", a.view(numers.Array), b), want)

@@ -350,6 +350,11 @@ macro_rules! float_trait {
             #[inline]
             fn spacing(self) -> Self {
                 if !self.is_finite() {
+                    // NumPy's spacing goes through the C library, and Windows' warns of NaN too.
+                    if cfg!(windows) && self.is_nan() {
+                        let inf = std::hint::black_box(<$t>::INFINITY);
+                        std::hint::black_box(inf - inf);
+                    }
                     return <$t>::NAN;
                 }
                 if self == 0.0 {
@@ -371,8 +376,11 @@ macro_rules! float_trait {
             }
             #[inline]
             fn frexp(self) -> (Self, i32) {
-                if !self.is_finite() || self == 0.0 {
+                if self == 0.0 {
                     (self, 0)
+                } else if !self.is_finite() {
+                    // What the C library gives, so what NumPy gives: Windows' frexp says -1.
+                    (self, if cfg!(windows) { -1 } else { 0 })
                 } else {
                     float_trait!(@frexp $t self)
                 }
@@ -432,12 +440,13 @@ macro_rules! float_trait {
     (@call $t:ident $x:ident $name:ident) => { <$t>::$name($x) };
     (@nextafter f32 $x:ident $y:ident) => { unsafe { nextafterf($x, $y) } };
     (@nextafter f64 $x:ident $y:ident) => { unsafe { nextafter($x, $y) } };
-    (@ldexp f32 $x:ident $e:ident) => { unsafe { ldexpf($x, $e) } };
+    // MSVC has no ldexpf or frexpf to link. Through f64 the results are the same: exact, or rounded once.
+    (@ldexp f32 $x:ident $e:ident) => { unsafe { ldexp($x as f64, $e) as f32 } };
     (@ldexp f64 $x:ident $e:ident) => { unsafe { ldexp($x, $e) } };
     (@frexp f32 $x:ident) => {{
         let mut e = 0;
-        let m = unsafe { frexpf($x, &mut e) };
-        (m, e)
+        let m = unsafe { frexp($x as f64, &mut e) };
+        (m as f32, e)
     }};
     (@frexp f64 $x:ident) => {{
         let mut e = 0;
@@ -455,9 +464,7 @@ unsafe extern "C" {
     fn nextafter(x: f64, y: f64) -> f64;
     fn nextafterf(x: f32, y: f32) -> f32;
     fn ldexp(x: f64, exp: std::ffi::c_int) -> f64;
-    fn ldexpf(x: f32, exp: std::ffi::c_int) -> f32;
     fn frexp(x: f64, exp: *mut std::ffi::c_int) -> f64;
-    fn frexpf(x: f32, exp: *mut std::ffi::c_int) -> f32;
 }
 
 /// Chebyshev evaluation, matching NumPy's `i0` (`_chbevl`) for Cephes Bessel I0.

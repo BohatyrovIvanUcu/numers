@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "numers"
-version = "0.1.6"
+version = "0.1.7"
 description = "NumPy, being ported to Rust function by function"
 readme = "README.md"
 license = "MIT"

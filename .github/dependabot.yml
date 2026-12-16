@@ -7,3 +7,6 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    ignore:
+      # Pinned to the minimum supported Rust in the msrv job, which moves with rust-version only.
+      - dependency-name: dtolnay/rust-toolchain

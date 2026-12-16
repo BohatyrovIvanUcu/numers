@@ -82,7 +82,8 @@ fn ldexp_frexp_modf() {
     let vals =
         Array::from_vec(vec![0.0f64, -0.0, 1.0, -0.5, f64::INFINITY, f64::NAN], &[6]).unwrap();
     let (m, exp) = frexp(&vals);
-    assert_eq!(exp.as_slice(), &[0, 0, 1, 0, 0, 0]);
+    let odd = if cfg!(windows) { -1 } else { 0 }; // the C library's exponent for inf and NaN
+    assert_eq!(exp.as_slice(), &[0, 0, 1, 0, odd, odd]);
     assert_eq!(m.as_slice()[0], 0.0);
     assert!(m.as_slice()[1] == 0.0 && m.as_slice()[1].is_sign_negative());
     assert_eq!(m.as_slice()[2], 0.5);

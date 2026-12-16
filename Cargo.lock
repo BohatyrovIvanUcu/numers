@@ -651,7 +651,7 @@ dependencies = [
 
 [[package]]
 name = "numers"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "faer",
  "rayon",
@@ -659,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "numers-py"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "numers",
  "numpy",

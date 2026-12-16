@@ -43,6 +43,10 @@ def test_star_import():
     assert type(names["zeros"](3)) is np.Array
 
 
+# Not NumPy's algorithm, so the last bits may differ, as the README says.
+LAST_BIT = {"np.fft.fft(a)"}
+
+
 @pytest.mark.parametrize("expr", [
     "a[0]", "a[1:]", "m[0]", "m[:, 1]", "a[a > 1]", "a.sum()", "m.sum(0)", "a.mean()", "a.max()", "a.argmax()", "a.std()",
     "a.prod()", "a.dot(a)", "a @ a", "m @ a", "a * 2", "a - 1", "a / 0", "-a", "a > 1", "a.T", "m.T", "a.astype(int)", "a.copy()",
@@ -63,6 +67,9 @@ def test_expressions(expr):
             return eval(expr, {"np": mod, "a": mod.array([0.0, 1.0, 2.0]), "m": mod.array([[2.0, 1.0, 0.0], [1.0, 3.0, 1.0], [0.0, 1.0, 4.0]])})
 
     def same(got, want):
+        if expr in LAST_BIT:
+            numpy.testing.assert_allclose(got, want, rtol=1e-14, atol=1e-15)
+            return
         if type(want) is numpy.ndarray:
             assert isinstance(got, numpy.ndarray) and got.dtype == want.dtype
         else:

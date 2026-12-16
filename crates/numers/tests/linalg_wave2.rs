@@ -282,3 +282,70 @@ fn einsum_and_path_cases() {
     .unwrap();
     assert_eq!(ell_res.shape(), &[2, 2, 2]);
 }
+
+/// The paths that NumPy's own tests expect from `einsum_path`.
+#[test]
+fn einsum_paths_match_numpy() {
+    fn path(eq: &str, size: impl Fn(char) -> usize, optimize: EinsumOptimize) -> Vec<Vec<usize>> {
+        let terms = eq.split("->").next().unwrap().split(',');
+        let shapes: Vec<Vec<usize>> = terms.map(|t| t.chars().map(&size).collect()).collect();
+        let shapes: Vec<&[usize]> = shapes.iter().map(Vec::as_slice).collect();
+        einsum_path(&parse_subscripts(eq, &shapes).unwrap(), optimize).steps
+    }
+    let sizes = |c: char| [2, 3, 4, 5, 4, 3, 2, 6, 5, 4][c as usize - 'a' as usize];
+    let (greedy, optimal) = (EinsumOptimize::Greedy, EinsumOptimize::Optimal);
+    type Path = &'static [&'static [usize]];
+    let cases: [(&str, Path, Path); 6] = [
+        (
+            "acdf,jbje,gihb,hfac,gfac,gifabc,hfac",
+            &[&[3, 6], &[3, 4], &[2, 4], &[2, 3], &[0, 2], &[0, 1]],
+            &[&[3, 6], &[3, 4], &[2, 4], &[2, 3], &[0, 2], &[0, 1]],
+        ),
+        (
+            "chd,bde,agbc,hiad,bdi,cgh,agdb",
+            &[&[3, 4], &[0, 3], &[3, 4], &[1, 3], &[1, 2], &[0, 1]],
+            &[&[0, 5], &[1, 4], &[3, 4], &[1, 3], &[1, 2], &[0, 1]],
+        ),
+        ("eb,cb,fb->cef", &[&[0, 2], &[0, 1]], &[&[0, 2], &[0, 1]]),
+        (
+            "dd,fb,be,cdb->cef",
+            &[&[0, 3], &[0, 1], &[0, 1]],
+            &[&[0, 3], &[0, 1], &[0, 1]],
+        ),
+        (
+            "bca,cdb,dbf,afc->",
+            &[&[1, 2], &[0, 2], &[0, 1]],
+            &[&[1, 2], &[0, 2], &[0, 1]],
+        ),
+        (
+            "dcc,fce,ea,dbf->ab",
+            &[&[1, 2], &[0, 1], &[0, 1]],
+            &[&[1, 2], &[0, 2], &[0, 1]],
+        ),
+    ];
+    for (eq, by_greedy, by_optimal) in cases {
+        assert_eq!(path(eq, sizes, greedy), by_greedy, "{eq} greedy");
+        assert_eq!(path(eq, sizes, optimal), by_optimal, "{eq} optimal");
+    }
+    // Nothing fits in memory after the first pair: the rest goes in one step.
+    let rest: &[&[usize]] = &[&[0, 1], &[0, 1, 2, 3, 4, 5]];
+    for optimize in [greedy, optimal] {
+        assert_eq!(path("a,ac,ab,ad,cd,bd,bc->", |_| 20, optimize), rest);
+    }
+    assert_eq!(
+        path("dcc,fce,ea,dbf->ab", sizes, EinsumOptimize::None),
+        [[0, 1, 2, 3]]
+    );
+}
+
+/// A step of several operands, as a path can end, gives the same sum as pairs.
+#[test]
+fn einsum_runs_steps_of_any_length() {
+    let a = Array::arange(1.0, 5.0, 1.0).unwrap();
+    let spec = parse_subscripts("a,a,a,a->", &[a.shape(); 4]).unwrap();
+    let views = [a.view(); 4];
+    for optimize in [EinsumOptimize::None, EinsumOptimize::Greedy] {
+        let res = einsum(&spec, &views, optimize).unwrap();
+        approx_eq(res.as_slice(), &[1.0 + 16.0 + 81.0 + 256.0], 1e-12);
+    }
+}

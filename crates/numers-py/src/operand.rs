@@ -44,6 +44,29 @@ pub(crate) use with_type;
 
 const LONG_IS_64: bool = size_of::<c_long>() == 8;
 
+/// The byte order mark of a non-native dtype.
+pub const SWAPPED: u8 = if cfg!(target_endian = "little") {
+    b'>'
+} else {
+    b'<'
+};
+
+/// NumPy's type number for `both`, the common type of `a` and `b`: the wider one keeps its own
+/// number (`long long` stays `long long`, `long` stays `long` on Windows), a type neither has gets
+/// the usual one. `None` for one type under two numbers, where NumPy has rules of its own.
+pub fn common_number(
+    (k1, n1): (Kind, c_int),
+    (k2, n2): (Kind, c_int),
+    both: Kind,
+) -> Option<c_int> {
+    match (both == k1, both == k2) {
+        (true, true) => (n1 == n2).then_some(n1),
+        (true, false) => Some(n1),
+        (false, true) => Some(n2),
+        (false, false) => Some(both.type_num()),
+    }
+}
+
 impl Kind {
     /// The type of positions, `numpy.intp`.
     pub const POSITION: Kind = if size_of::<usize>() == 8 { I64 } else { I32 };
@@ -177,16 +200,22 @@ impl Operand {
                 return Operand::from_array(f);
             }
             // Exactly `float` and `int`: np.float64 is a subclass of float but has a type.
+            // Their value is in `value` too, as F64 or I64, for readers that do not settle them.
             if ffi::PyFloat_CheckExact(obj) != 0 {
-                return Some(Operand::scalar(
-                    F64,
-                    Weight::Float(ffi::PyFloat_AsDouble(obj)),
-                ));
+                let v = ffi::PyFloat_AsDouble(obj);
+                let mut x = Operand::scalar(F64, Weight::Float(v));
+                x.value = v.to_bits();
+                return Some(x);
             }
             if ffi::PyLong_CheckExact(obj) != 0 {
                 let mut overflow = 0;
                 let v = ffi::PyLong_AsLongLongAndOverflow(obj, &mut overflow);
-                return (overflow == 0).then(|| Operand::scalar(I64, Weight::Int(v)));
+                if overflow != 0 {
+                    return None;
+                }
+                let mut x = Operand::scalar(I64, Weight::Int(v));
+                x.value = v as u64;
+                return Some(x);
             }
             if ffi::PyBool_Check(obj) != 0 {
                 let mut x = Operand::scalar(Bool, Weight::Typed);
@@ -203,11 +232,6 @@ impl Operand {
     }
 
     pub unsafe fn from_array(f: &PyArrayObject_fields) -> Option<Operand> {
-        const SWAPPED: u8 = if cfg!(target_endian = "little") {
-            b'>'
-        } else {
-            b'<'
-        };
         unsafe {
             let descr = &(*f.descr).fields;
             let ndim = f.nd as usize;

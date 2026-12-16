@@ -11,8 +11,8 @@ use numers::raw::{
 };
 use numers::{BitOrder, Element, IndexMode, MAX_NDIM, PadMode, broadcast_shapes};
 use numpy::npyffi::{
-    NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_OWNDATA, NPY_ARRAY_WRITEABLE, NPY_TYPES, PY_ARRAY_API,
-    PyArrayObject,
+    NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_OWNDATA, NPY_ARRAY_WRITEABLE,
+    NPY_TYPES, PY_ARRAY_API, PyArrayObject,
 };
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
@@ -170,6 +170,25 @@ enum OrderOpt {
     F,
     K,
     A,
+}
+
+/// Whether a copy in `order` is in Fortran order, as NumPy decides it. `cur` is [`memory_order`].
+fn fortran_out(order: OrderOpt, flags: c_int, cur: Option<c_int>) -> bool {
+    match order {
+        OrderOpt::C => false,
+        OrderOpt::F => true,
+        OrderOpt::A => flags & NPY_ARRAY_F_CONTIGUOUS != 0 && flags & NPY_ARRAY_C_CONTIGUOUS == 0,
+        OrderOpt::K => cur == Some(NPY_ARRAY_F_CONTIGUOUS),
+    }
+}
+
+/// Whether an array with `flags` already is in `order`, so that it need not be copied.
+fn in_order(order: OrderOpt, flags: c_int) -> bool {
+    match order {
+        OrderOpt::C => flags & NPY_ARRAY_C_CONTIGUOUS != 0,
+        OrderOpt::F => flags & NPY_ARRAY_F_CONTIGUOUS != 0,
+        OrderOpt::A | OrderOpt::K => true,
+    }
 }
 
 unsafe fn parse_order_full(obj: *mut PyObject, default: OrderOpt) -> Option<OrderOpt> {
@@ -674,6 +693,12 @@ unsafe fn copy_operand_into_c(op: &Operand, dst: *mut u8, target_kind: Kind) -> 
     }
 }
 
+/// An array in Fortran order and not in C order: NumPy keeps that order in `insert` and `delete`.
+unsafe fn fortran_only(t: &Types, obj: *mut PyObject) -> bool {
+    let both = NPY_ARRAY_C_CONTIGUOUS | NPY_ARRAY_F_CONTIGUOUS;
+    unsafe { fields(t, obj).is_some_and(|f| f.flags & both == NPY_ARRAY_F_CONTIGUOUS) }
+}
+
 fn c_elem_strides(shape: &[usize]) -> Vec<isize> {
     let mut s = vec![0isize; shape.len()];
     let mut step = 1isize;
@@ -984,7 +1009,7 @@ pub unsafe fn delete(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         }
         let mut arena = Arena::default();
         let mut a = arena.get(py, t, arr_o)?;
-        let ax = if none_is_null(axis_o).is_null() {
+        let mut ax = if none_is_null(axis_o).is_null() {
             a.flatten();
             0
         } else {
@@ -1003,10 +1028,17 @@ pub unsafe fn delete(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
             .collect();
         let mut out_shape = a.shape().to_vec();
         out_shape[ax] = positions.len();
-        let new = new_array(py, t, a.type_num, &out_shape, 0);
+        let fortran = fortran_only(t, arr_o);
+        let new = new_array(py, t, a.type_num, &out_shape, fortran as c_int);
         if !new.is_null() && !out_shape.contains(&0) {
             let (dst, _) = target::<u8>(new);
-            let sa = a.elements(a.shape());
+            let mut sa = a.elements(a.shape());
+            if fortran {
+                // Fortran order is row-major order of the reversed axes.
+                a.shape[..a.ndim].reverse();
+                sa[..a.ndim].reverse();
+                ax = a.ndim - 1 - ax;
+            }
             if a.ndim == 1 {
                 let sz = a.kind.size();
                 for (di, &si) in positions.iter().enumerate() {
@@ -1054,19 +1086,23 @@ pub unsafe fn insert(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         if v.kind != a.kind {
             return None; // keep exact promotion / NumPy coercion rules on mismatched dtypes
         }
+        if is_scalar_obj {
+            // NumPy gives `values` the array's ndim and then moves its first axis to `ax`.
+            let k = a.ndim.checked_sub(v.ndim)?;
+            v.shape.copy_within(..v.ndim, k);
+            v.strides.copy_within(..v.ndim, k);
+            v.shape[..k].fill(1);
+            v.strides[..k].fill(0);
+            v.ndim = a.ndim;
+            v.shape[..=ax].rotate_left(1);
+            v.strides[..=ax].rotate_left(1);
+        }
         // Handle clean 1D and single/sequence slice inserts with exact NumPy shapes.
         if !is_scalar_obj && indices.windows(2).any(|w| w[0] > w[1]) {
             return None; // unsorted duplicate scatter ordering delegated cleanly
         }
         let ins_len = if is_scalar_obj {
-            if ax_none {
-                if v.ndim > 1 {
-                    return None;
-                }
-                if v.ndim == 0 { 1 } else { v.shape[0] }
-            } else {
-                if v.ndim == a.ndim { v.shape[ax] } else { 1 }
-            }
+            v.shape[ax]
         } else {
             indices.len()
         };
@@ -1092,10 +1128,19 @@ pub unsafe fn insert(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         ) else {
             return None;
         };
-        let new = new_array(py, t, a.type_num, &out_shape, 0);
+        let fortran = !ax_none && fortran_only(t, arr_o);
+        let new = new_array(py, t, a.type_num, &out_shape, fortran as c_int);
         if !new.is_null() && !out_shape.contains(&0) {
             let (dst, _) = target::<u8>(new);
-            let out_es = c_elem_strides(&out_shape);
+            let out_es = if fortran {
+                let mut reversed = out_shape.clone();
+                reversed.reverse();
+                let mut es = c_elem_strides(&reversed);
+                es.reverse();
+                es
+            } else {
+                c_elem_strides(&out_shape)
+            };
             let sa = a.elements(a.shape());
             let sz = a.kind.size();
             let mut order_src = Vec::with_capacity(out_dim);
@@ -1279,11 +1324,8 @@ unsafe fn copy_array_core(
         let es = a.elements(shape);
         let opt = parse_order_full(order_o, default_order)?;
         let cur = memory_order(shape, &[&es[..a.ndim]]);
-        let f_out = match opt {
-            OrderOpt::C => false,
-            OrderOpt::F => true,
-            OrderOpt::A | OrderOpt::K => cur == Some(1),
-        };
+        let flags = fields(t, a_o).map_or(0, |f| f.flags);
+        let f_out = fortran_out(opt, flags, cur);
         if opt == OrderOpt::K && cur.is_none() {
             // Non-contiguous multi-axis `'K'` preserves axis-permutation order in NumPy.
             return None;
@@ -1412,7 +1454,8 @@ pub unsafe fn fill_diagonal(
             return None;
         }
         let a = array(t, a_o)?;
-        if a.ndim < 2 {
+        // NumPy raises for these: below 2-D, or above it with unequal lengths.
+        if a.ndim < 2 || (a.ndim > 2 && a.shape().windows(2).any(|w| w[0] != w[1])) {
             return None;
         }
         let wrap = if wrap_o.is_null() {
@@ -2349,8 +2392,19 @@ pub unsafe fn piecewise(
             });
             cond_masks.push(flat);
         } else if let Some((ct, clen)) = seq_len(cond_o) {
-            for k in 0..clen {
-                let item = seq_item(cond_o, ct, k);
+            if clen == 0 {
+                return None;
+            }
+            // As NumPy does, a list whose first item is not a list or an array is one condition.
+            let first = seq_item(cond_o, ct, 0);
+            let items: Vec<_> = if ffi::PyList_Check(first) == 0
+                && ffi::PyObject_TypeCheck(first, t.ndarray) == 0
+            {
+                vec![cond_o]
+            } else {
+                (0..clen).map(|k| seq_item(cond_o, ct, k)).collect()
+            };
+            for item in items {
                 let mut cm = arena.get(py, t, item)?;
                 if cm.kind != Kind::Bool {
                     cm.convert(Kind::Bool);
@@ -2663,7 +2717,8 @@ pub unsafe fn ndarray_put(
 pub unsafe fn putmask(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
         let [a_o, mask_o, vals_o] = arguments([c"a", c"mask", c"values"], 3, args, named)?;
-        if a_o.is_null() || mask_o.is_null() || vals_o.is_null() {
+        // `a` is positional-only: NumPy raises TypeError when it comes by name.
+        if args.is_empty() || mask_o.is_null() || vals_o.is_null() {
             return None;
         }
         let mut arena = Arena::default();
@@ -3257,22 +3312,14 @@ unsafe fn astype_core(
         let shape = a.shape();
         let es = a.elements(shape);
         let cur = memory_order(shape, &[&es[..a.ndim]]);
-        let order_ok = match order {
-            OrderOpt::C => cur == Some(0),
-            OrderOpt::F => cur == Some(1),
-            OrderOpt::A | OrderOpt::K => true,
-        };
+        let order_ok = in_order(order, f.flags);
         if !copy_flag && a.kind == dst_kind && a.type_num == dst_type && order_ok {
             return Some(return_existing_or_view(py, t, x_o));
         }
         if order == OrderOpt::K && cur.is_none() {
             return None;
         }
-        let f_out = match order {
-            OrderOpt::C => false,
-            OrderOpt::F => true,
-            OrderOpt::A | OrderOpt::K => cur == Some(1),
-        };
+        let f_out = fortran_out(order, f.flags, cur);
         let npy_flags = if f_out { NPY_ARRAY_F_CONTIGUOUS } else { 0 };
         let new = new_array(py, t, dst_type, shape, npy_flags);
         if !new.is_null() && !shape.contains(&0) {
@@ -3404,18 +3451,14 @@ unsafe fn to_array_core(
             let shape = op.shape();
             let es = op.elements(shape);
             let cur = memory_order(shape, &[&es[..op.ndim]]);
-            let order_ok = match order {
-                OrderOpt::C => cur == Some(0),
-                OrderOpt::F => cur == Some(1),
-                OrderOpt::A | OrderOpt::K => true,
-            };
-            if copy_opt != Some(true)
-                && op.kind == dst_kind
-                && op.type_num == dst_type
-                && order_ok
-                && op.ndim >= ndmin
-            {
-                return Some(return_existing_or_view(py, t, a_o));
+            let order_ok = in_order(order, f.flags);
+            if copy_opt != Some(true) && op.kind == dst_kind && order_ok && op.ndim >= ndmin {
+                if op.type_num == dst_type {
+                    return Some(return_existing_or_view(py, t, a_o));
+                }
+                // An equivalent dtype, such as long and longlong: a view with the one asked for.
+                let descr = PY_ARRAY_API.PyArray_DescrFromType(py, dst_type);
+                return Some(PY_ARRAY_API.PyArray_View(py, a_o.cast(), descr, t.array));
             }
             if copy_opt == Some(false) {
                 return None;
@@ -3423,29 +3466,43 @@ unsafe fn to_array_core(
             if order == OrderOpt::K && cur.is_none() && op.ndim == target_ndim {
                 return None;
             }
-            let f_out = match order {
-                OrderOpt::C => false,
-                OrderOpt::F => true,
-                OrderOpt::A | OrderOpt::K => cur == Some(1),
-            };
+            let f_out = fortran_out(order, f.flags, cur);
             return alloc_converted(py, t, &op, dst_kind, dst_type, f_out, target_ndim);
         }
-        let mut arena = Arena::default();
-        let op = arena.get(py, t, a_o)?;
-        let target_ndim = op.ndim.max(ndmin);
-        if target_ndim == 0 || target_ndim > MAX_NDIM {
+        let sequence = ffi::PyList_CheckExact(a_o) != 0 || ffi::PyTuple_CheckExact(a_o) != 0;
+        if !sequence && (ndmin == 0 || Operand::new(py, t, a_o).is_none()) {
             return None;
         }
-        let (dst_kind, dst_type) = parse_dtype(py, dtype_o, (op.kind, op.type_num))?;
-        alloc_converted(
-            py,
-            t,
-            &op,
-            dst_kind,
-            dst_type,
-            order == OrderOpt::F,
-            target_ndim,
-        )
+        let descr = match none_is_null(dtype_o).is_null() {
+            true => null_mut(),
+            false => {
+                let (_, type_num) = parse_dtype(py, dtype_o, (Kind::F64, 0))?;
+                PY_ARRAY_API.PyArray_DescrFromType(py, type_num)
+            }
+        };
+        // NumPy coerces into the dtype, so values it cannot hold raise as there. Its errors stand:
+        // trying again would run the `__len__` and `__getitem__` of the items a second time.
+        let arr = PY_ARRAY_API.PyArray_FromAny(py, a_o, descr, 0, 0, 0, null_mut());
+        if arr.is_null() {
+            return Some(arr);
+        }
+        let out = match fields(t, arr).and_then(|f| Operand::from_array(f)) {
+            Some(op) if op.ndim.max(ndmin) > 0 && op.ndim.max(ndmin) <= MAX_NDIM => {
+                let target_ndim = op.ndim.max(ndmin);
+                alloc_converted(
+                    py,
+                    t,
+                    &op,
+                    op.kind,
+                    op.type_num,
+                    order == OrderOpt::F,
+                    target_ndim,
+                )
+            }
+            _ => None,
+        };
+        ffi::Py_DECREF(arr);
+        out
     }
 }
 

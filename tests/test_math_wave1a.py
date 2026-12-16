@@ -1,5 +1,6 @@
 """Targeted tests for Wave 1a math ufuncs and functions against NumPy."""
 
+import sys
 import warnings
 
 import numpy
@@ -104,7 +105,8 @@ def test_float_ufuncs_heaviside_logaddexp_nextafter_spacing_float_power():
         check_call(numpy.spacing, numers.spacing, [mx])
 
         assert _ran_in_rust("fmod", a[:5], b[:5])
-        assert not _ran_in_rust("fmod", a, b)
+        if sys.platform != "darwin":  # Apple's fmod of inf raises no flag, and NumPy's warns of nothing
+            assert not _ran_in_rust("fmod", a, b)
         check_call(numpy.fmod, numers.fmod, [a, b])
 
     # float_power promotes ints and float32 to float64
@@ -131,7 +133,8 @@ def test_ldexp_divmod_frexp_modf():
 
         b = numpy.array([2.0, -2.0, 1.0, 0.5, 3.0, 2.0, 3.0, 1.0], dtype=dt)
         assert _ran_in_rust("divmod", a[:5], b[:5])
-        assert not _ran_in_rust("divmod", a, b)
+        if sys.platform != "darwin":
+            assert not _ran_in_rust("divmod", a, b)
         check_call(numpy.divmod, numers.divmod, [a, b])
         # Zero divisor falls back to NumPy with matching warnings
         z = numpy.array([2.0, 0.0, 1.0, 0.5, 3.0, 2.0, 3.0, 1.0], dtype=dt)

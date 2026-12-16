@@ -21,7 +21,7 @@ use pyo3::prelude::*;
 
 use crate::array::{Types, fields};
 use crate::function::{Named, arguments};
-use crate::operand::{Operand, Weight};
+use crate::operand::{Operand, Weight, common_number};
 use crate::reduce::{flag, integer};
 use crate::sort::{array, none_is_null, position, target, tuple};
 use crate::ufunc::new_array;
@@ -426,7 +426,11 @@ pub unsafe fn ravel(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
         let a = array(t, a_o)?;
         let total: usize = a.shape().iter().product();
         let f_order = parse_order_cf(order_o)?;
-        reshape_core(py, t, a_o, vec![total], f_order, None)
+        // A view only if it is contiguous: `a[::2].ravel()` copies.
+        let (_, _, _, size, _, shape, strides) = raw_info(t, a_o)?;
+        let view = view_reshape_strides(&shape, &strides, size, &[total], f_order)
+            .is_some_and(|s| total < 2 || s[0] == size as isize);
+        reshape_core(py, t, a_o, vec![total], f_order, (!view).then_some(true))
     }
 }
 
@@ -1143,10 +1147,10 @@ unsafe fn join_impl(
         for op in &ops[1..] {
             if op.type_num != type_num {
                 let both = kind.promote(op.kind);
-                if op.type_num != op.kind.type_num() || type_num != kind.type_num() {
-                    return None;
-                }
-                (kind, type_num) = (both, both.type_num());
+                (kind, type_num) = (
+                    both,
+                    common_number((kind, type_num), (op.kind, op.type_num), both)?,
+                );
             }
         }
         for op in &mut ops {
