@@ -45,6 +45,16 @@ jobs:
         if: runner.os == 'Linux'
         run: NUMERS_CPU=avx2 cargo test -p numers --release && NUMERS_CPU=generic cargo test -p numers --release
 
+  # Undefined behaviour in the storage that arrays share, which views and exports lean on.
+  miri:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - run: cargo miri test -p numers --lib dyn_array
+
   msrv:
     runs-on: ubuntu-latest
     steps:
