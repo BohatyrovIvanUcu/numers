@@ -100,6 +100,127 @@ pub(crate) fn walk<const N: usize>(
     }
 }
 
+/// Broadcasts `arrays` together and walks straight runs with element offsets and steps.
+pub(crate) fn walk_broadcast<const N: usize>(
+    arrays: [&crate::Array; N],
+    run: impl FnMut([isize; N], usize, [isize; N]),
+) -> Result<crate::layout::Dims> {
+    let shapes: [&[usize]; N] = std::array::from_fn(|i| arrays[i].shape());
+    let shape = crate::layout::broadcast_many(&shapes)?;
+    let mut b_strides: [crate::layout::Strides; N] =
+        std::array::from_fn(|_| crate::layout::Strides::empty());
+    for i in 0..N {
+        b_strides[i] = crate::layout::broadcast_strides(
+            arrays[i].shape(),
+            &arrays[i].element_strides(),
+            &shape,
+        )?;
+    }
+    let stride_slices: [&[isize]; N] = std::array::from_fn(|i| b_strides[i].as_slice());
+    walk(&shape, stride_slices, run);
+    Ok(shape)
+}
+
+/// Dynamic-arity broadcasted walk over `&[&Array]`, yielding element offsets and steps per run.
+pub(crate) fn walk_many(
+    arrays: &[&crate::Array],
+    mut run: impl FnMut(&[isize], usize, &[isize]),
+) -> Result<crate::layout::Dims> {
+    if arrays.is_empty() {
+        return Err(Error::Empty);
+    }
+    let shapes: Vec<&[usize]> = arrays.iter().map(|a| a.shape()).collect();
+    let shape = crate::layout::broadcast_many(&shapes)?;
+    if shape.contains(&0) {
+        return Ok(shape);
+    }
+    let k_len = arrays.len();
+    let ndim = shape.len();
+    if ndim == 0 {
+        let zeros = vec![0isize; k_len];
+        run(&zeros, 1, &zeros);
+        return Ok(shape);
+    }
+
+    let mut used = Vec::with_capacity(k_len);
+    for a in arrays {
+        let mut s = crate::layout::broadcast_strides(a.shape(), &a.element_strides(), &shape)?;
+        for (ax, &d) in shape.iter().enumerate() {
+            if d == 1 {
+                s[ax] = 0;
+            }
+        }
+        used.push(s);
+    }
+    let used_refs: Vec<&[isize]> = used.iter().map(|s| s.as_slice()).collect();
+    let order = crate::layout::axis_order(ndim, &used_refs)?;
+
+    let mut dims: Vec<usize> = Vec::new();
+    let mut steps: Vec<isize> = Vec::new();
+    for &axis in order.iter() {
+        let len = shape[axis];
+        if len == 1 {
+            continue;
+        }
+        let n = dims.len();
+        let merge = n > 0
+            && (0..k_len).all(|j| {
+                let prev = steps[(n - 1) * k_len + j];
+                used[j][axis].checked_mul(len as isize) == Some(prev)
+            });
+        if merge {
+            dims[n - 1] *= len;
+            let base = (n - 1) * k_len;
+            for j in 0..k_len {
+                steps[base + j] = used[j][axis];
+            }
+        } else {
+            dims.push(len);
+            for s in &used {
+                steps.push(s[axis]);
+            }
+        }
+    }
+    if dims.is_empty() {
+        dims.push(1);
+        steps.resize(k_len, 0);
+    }
+
+    let inner = dims.len() - 1;
+    let step_inner = &steps[inner * k_len..(inner + 1) * k_len];
+    let mut index = vec![0usize; dims.len()];
+    let mut at = vec![0isize; k_len];
+    loop {
+        run(&at, dims[inner], step_inner);
+        if inner == 0 {
+            break;
+        }
+        let mut axis = inner;
+        let done = loop {
+            axis -= 1;
+            index[axis] += 1;
+            let base = axis * k_len;
+            for j in 0..k_len {
+                at[j] += steps[base + j];
+            }
+            if index[axis] < dims[axis] {
+                break false;
+            }
+            for j in 0..k_len {
+                at[j] -= steps[base + j] * dims[axis] as isize;
+            }
+            index[axis] = 0;
+            if axis == 0 {
+                break true;
+            }
+        };
+        if done {
+            break;
+        }
+    }
+    Ok(shape)
+}
+
 /// Elements per thread, at least: fewer take longer to hand over than to compute.
 const GRAIN: usize = 1 << 16;
 
@@ -638,5 +759,68 @@ unsafe fn binary2_run<A: Copy, B: Copy, O1, O2>(
         [1, 1, 1, 0] => run!(1, 1, 1, 0),
         [1, 1, 0, 1] => run!(1, 1, 0, 1),
         [so1, so2, sa, sb] => run!(so1, so2, sa, sb),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Array, DType, MAX_NDIM, Order, Scalar};
+
+    #[test]
+    fn walk_broadcast_and_many_handle_broadcast_negative_and_high_dims() {
+        let a = Array::from_vec(vec![1i32, 2, 3], &[3, 1]).unwrap();
+        let b = Array::from_vec(vec![10i32, 20, 30, 40], &[4])
+            .unwrap()
+            .slice(0, 3, -1, 4)
+            .unwrap();
+        let pa = a.as_ptr().cast::<i32>();
+        let pb = b.as_ptr().cast::<i32>();
+        let mut sum_broadcast = 0i32;
+        let shape = walk_broadcast([&a, &b], |at, len, step| {
+            for i in 0..len as isize {
+                // SAFETY: `walk_broadcast` yields valid element offsets for `a` and `b`.
+                unsafe {
+                    sum_broadcast +=
+                        *pa.offset(at[0] + i * step[0]) + *pb.offset(at[1] + i * step[1]);
+                }
+            }
+        })
+        .unwrap();
+        assert_eq!(&*shape, &[3, 4]);
+        assert_eq!(sum_broadcast, 4 * (1 + 2 + 3) + 3 * (10 + 20 + 30 + 40));
+
+        let c = Array::from_scalar(Scalar::I32(100)).unwrap();
+        let pc = c.as_ptr().cast::<i32>();
+        let mut count = 0usize;
+        let mut sum_many = 0i32;
+        walk_many(&[&a, &b, &c], |at, len, step| {
+            count += len;
+            for i in 0..len as isize {
+                // SAFETY: `walk_many` yields valid element offsets for `[a, b, c]`.
+                unsafe {
+                    sum_many += *pa.offset(at[0] + i * step[0])
+                        + *pb.offset(at[1] + i * step[1])
+                        + *pc.offset(at[2] + i * step[2]);
+                }
+            }
+        })
+        .unwrap();
+        assert_eq!(count, 12);
+        assert_eq!(sum_many, sum_broadcast + 1200);
+
+        let a64 = Array::ones(DType::I32, &[1; MAX_NDIM], Order::C).unwrap();
+        let mut visited64 = 0usize;
+        let shape64 = walk_many(&[&a64], |_, len, _| visited64 += len).unwrap();
+        assert_eq!(shape64.len(), MAX_NDIM);
+        assert_eq!(visited64, 1);
+
+        let mut shape10 = [1usize; 10];
+        shape10[0] = 2;
+        shape10[9] = 3;
+        let a10 = Array::ones(DType::I32, &shape10, Order::C).unwrap();
+        let mut visited10 = 0usize;
+        walk_many(&[&a10], |_, len, _| visited10 += len).unwrap();
+        assert_eq!(visited10, 6);
     }
 }

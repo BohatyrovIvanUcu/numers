@@ -278,6 +278,63 @@ pub fn broadcast_shapes(a: &[usize], b: &[usize]) -> Result<Dims> {
     Ok(shape)
 }
 
+/// Broadcasted shape of all shapes in `shapes` (`Dims::empty()` when `shapes` is empty).
+pub fn broadcast_many(shapes: &[&[usize]]) -> Result<Dims> {
+    let Some((first, rest)) = shapes.split_first() else {
+        return Ok(Dims::empty());
+    };
+    let mut acc = Dims::try_from_slice(first)?;
+    for &s in rest {
+        acc = broadcast_shapes(&acc, s)?;
+    }
+    Ok(acc)
+}
+
+/// Resolves a possibly negative axis index into `0..ndim`.
+pub fn resolve_axis(axis: isize, ndim: usize) -> Result<usize> {
+    if ndim == 0 {
+        return Err(Error::AxisOutOfRange {
+            axis: axis.unsigned_abs(),
+            ndim,
+        });
+    }
+    if axis >= 0 {
+        let idx = axis as usize;
+        if idx < ndim {
+            Ok(idx)
+        } else {
+            Err(Error::AxisOutOfRange { axis: idx, ndim })
+        }
+    } else {
+        let mag = axis.unsigned_abs();
+        if mag <= ndim {
+            Ok(ndim - mag)
+        } else {
+            Err(Error::AxisOutOfRange { axis: mag, ndim })
+        }
+    }
+}
+
+/// Resolves each axis in `axes` against `ndim`, rejecting duplicates.
+pub fn normalize_axes(axes: &[isize], ndim: usize) -> Result<Dims> {
+    if ndim > MAX_NDIM {
+        return Err(Error::TooManyDims(ndim));
+    }
+    if axes.len() > MAX_NDIM {
+        return Err(Error::InvalidValue);
+    }
+    let mut out = Dims::filled(axes.len(), 0)?;
+    let mut seen = [false; MAX_NDIM];
+    for (dst, &ax) in out.iter_mut().zip(axes) {
+        let idx = resolve_axis(ax, ndim)?;
+        if std::mem::replace(&mut seen[idx], true) {
+            return Err(Error::InvalidValue);
+        }
+        *dst = idx;
+    }
+    Ok(out)
+}
+
 /// Strides walking an array of `from`/`strides` as if its shape were `to`.
 pub fn broadcast_strides(from: &[usize], strides: &[isize], to: &[usize]) -> Result<Strides> {
     let lead = to
@@ -368,5 +425,32 @@ mod tests {
 
         let order = axis_order(10, &[&sa]).unwrap();
         assert_eq!(&*order, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    }
+
+    #[test]
+    fn axis_and_broadcast_many_helpers() {
+        assert_eq!(resolve_axis(0, 3).unwrap(), 0);
+        assert_eq!(resolve_axis(-1, 3).unwrap(), 2);
+        assert_eq!(resolve_axis(-3, 3).unwrap(), 0);
+        assert!(resolve_axis(3, 3).is_err());
+        assert!(resolve_axis(-4, 3).is_err());
+        assert!(resolve_axis(0, 0).is_err());
+        assert_eq!(resolve_axis(-1, 64).unwrap(), 63);
+
+        assert_eq!(&*normalize_axes(&[-1, 0, -2], 4).unwrap(), &[3, 0, 2]);
+        assert_eq!(
+            normalize_axes(&[1, -3], 4).unwrap_err(),
+            Error::InvalidValue
+        );
+
+        assert_eq!(&*broadcast_many(&[]).unwrap(), &[]);
+        assert_eq!(
+            &*broadcast_many(&[&[2, 1, 3], &[1, 4, 1], &[5, 2, 4, 3]]).unwrap(),
+            &[5, 2, 4, 3]
+        );
+        assert_eq!(
+            broadcast_many(&[&[2, 3], &[2, 4]]).unwrap_err(),
+            Error::ShapeMismatch
+        );
     }
 }

@@ -58,8 +58,9 @@ pub use kernels::manip::{BitOrder, IndexError, IndexMode, PadMode};
 pub use kernels::random::{Generator, Pcg64, SeedSequence};
 pub use kernels::random_dist::MvNormMethod;
 pub use layout::{
-    CopyOrder, Dims, INLINE_NDIM, Layout, MAX_NDIM, Order, Strides, axis_order, broadcast_shapes,
-    broadcast_strides, checked_count, contiguous_strides, is_contiguous,
+    CopyOrder, Dims, INLINE_NDIM, Layout, MAX_NDIM, Order, Strides, axis_order, broadcast_many,
+    broadcast_shapes, broadcast_strides, checked_count, contiguous_strides, is_contiguous,
+    normalize_axes, resolve_axis,
 };
 pub use print::{
     FloatMode, PrintOptions, Sign, array_repr, array_str, array2string, get_printoptions,
