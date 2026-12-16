@@ -62,6 +62,13 @@ The pilot (f4df06b) passed `pytest` in both modes, `cargo test -p numers`, clipp
 - **`numpy_suite.py` default**: `26698 passed, 32 known, 0 new, 0 did not run`.
 - **`numpy_suite.py` native, per module** (run one module per call; `test_multiarray` and `test_array_coercion` still abort): identical to the Phase 0 counts above (1745 failures over 15 modules).
 
+### Baselines after Wave 2 + Phase 4 (`manip`, `create`/`extra`, `complex`/`fft`/`random` + coordinator wrap-up)
+- **`cargo test -p numers --release --lib`**: `69 passed, 0 failed` (full suite including `_f32_is_within_one_ulp`).
+- **`pytest`**: default `1150 passed, 16 skipped`; native `1165 passed, 1 skipped` (0 failed).
+- **`numpy_suite.py` default**: `26699 passed, 32 known, 0 new, 0 did not run`.
+- **`numpy_suite.py` native, per module**: 1745 failures across the 15 completing modules (`1727 new, 18 known` — exact match to Phase 0/Wave 1 baseline, 0 regressions).
+- **Burn-down (`crates/numers-py/src/`)**: 827 remaining matches (mostly legacy default-mode `Operand`/`fields()`/`PY_ARRAY_API` paths pending Stage 3c removal, plus `function.rs` fallback/adoption and `native.rs` view bridge).
+
 Already verified: subclasses of `ndarray` (`numpy.ma`, `numpy.matrix`) never reach the core, because `fields()` rejects them.
 
 ## The pattern: copy commit f4df06b

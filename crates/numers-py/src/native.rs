@@ -8,17 +8,22 @@ use std::ffi::{CStr, c_int, c_void};
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use numers::{DType, DynArray, Order, Storage};
+use numers::manip_dyn::{self, Layout};
+use numers::ufunc::Arg;
+use numers::{
+    Casting, Complex, DType, DynArray, FloatMode, Order, PrintOptions, Sign, Storage, complex_dyn,
+    shape_dyn,
+};
 use numpy::npyffi::{
     NPY_ARRAY_ALIGNED, NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_OWNDATA,
     NPY_ARRAY_WRITEABLE, NPY_TYPES, PY_ARRAY_API, PyArrayObject, PyDataType_ALIGNMENT,
     PyDataType_ELSIZE, npy_intp,
 };
-use pyo3::exceptions::{PyBufferError, PyTypeError, PyValueError};
+use pyo3::exceptions::{PyBufferError, PyIndexError, PyTypeError, PyValueError};
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDict, PyList, PyTuple};
+use pyo3::types::{PyBool, PyBytes, PyComplex, PyDict, PyFloat, PyInt, PyList, PySlice, PyTuple};
 
 use crate::array::{Fields, fields, types};
 use crate::operand::Kind;
@@ -211,28 +216,26 @@ pub struct NativeArray {
 }
 
 impl NativeArray {
-    /// `a[key]` for keys of Python ints, slices, `...` and `None`: a view of the same memory, or
-    /// a NumPy scalar for a single element. `None` for other keys, and for indexes out of range,
-    /// which NumPy reports.
-    fn basic<'py>(
-        slf: &Bound<'py, Self>,
-        key: &Bound<'py, PyAny>,
-    ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        let (py, me) = (slf.py(), slf.borrow());
-        let items: Vec<Bound<'py, PyAny>> = match key.cast_exact::<PyTuple>() {
+    /// `a[key]` for keys of Python ints, slices, `...` and `None`: `(inner_view, is_scalar_index)`.
+    /// `None` for other keys, and for indexes out of range, which NumPy reports.
+    fn basic_view(
+        a: &DynArray,
+        py: Python<'_>,
+        key: &Bound<'_, PyAny>,
+    ) -> PyResult<Option<(DynArray, bool)>> {
+        let items: Vec<Bound<'_, PyAny>> = match key.cast_exact::<PyTuple>() {
             Ok(tuple) => tuple.iter().collect(),
             Err(_) => vec![key.clone()],
         };
-        let int = |x: &Bound<'py, PyAny>| x.is_exact_instance_of::<pyo3::types::PyInt>();
-        let slice = |x: &Bound<'py, PyAny>| x.is_exact_instance_of::<pyo3::types::PySlice>();
-        let ellipsis = |x: &Bound<'py, PyAny>| x.is(py.Ellipsis());
+        let int = |x: &Bound<'_, PyAny>| x.is_exact_instance_of::<PyInt>();
+        let slice = |x: &Bound<'_, PyAny>| x.is_exact_instance_of::<PySlice>();
+        let ellipsis = |x: &Bound<'_, PyAny>| x.is(py.Ellipsis());
         if !items
             .iter()
             .all(|x| int(x) || slice(x) || ellipsis(x) || x.is_none())
         {
             return Ok(None);
         }
-        let a = &me.inner;
         let used = items.iter().filter(|x| int(x) || slice(x)).count();
         if used > a.ndim() || items.iter().filter(|x| ellipsis(x)).count() > 1 {
             return Ok(None);
@@ -260,7 +263,7 @@ impl NativeArray {
                     }
                     delta += i * s;
                 } else {
-                    let r = x.cast::<pyo3::types::PySlice>()?.indices(n)?;
+                    let r = x.cast::<PySlice>()?.indices(n)?;
                     if r.slicelength > 0 {
                         delta += r.start * s;
                     }
@@ -275,7 +278,22 @@ impl NativeArray {
         let Ok(inner) = a.view(delta, &shape, &strides) else {
             return Ok(None); // more axes than numers keeps
         };
-        if shape.is_empty() && !items.iter().any(ellipsis) {
+        let scalar = shape.is_empty() && !items.iter().any(ellipsis);
+        Ok(Some((inner, scalar)))
+    }
+
+    /// `a[key]` for keys of Python ints, slices, `...` and `None`: a view of the same memory, or
+    /// a NumPy scalar for a single element. `None` for other keys, and for indexes out of range,
+    /// which NumPy reports.
+    fn basic<'py>(
+        slf: &Bound<'py, Self>,
+        key: &Bound<'py, PyAny>,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let (py, me) = (slf.py(), slf.borrow());
+        let Some((inner, scalar)) = Self::basic_view(&me.inner, py, key)? else {
+            return Ok(None);
+        };
+        if scalar {
             if let DType::Opaque { .. } = inner.dtype() {
                 return Ok(None);
             }
@@ -341,13 +359,159 @@ impl NativeArray {
     }
 
     /// A view of `slf`'s memory: its base is `slf`, or what `slf` itself views, like NumPy's.
-    fn view_of(slf: &Bound<'_, Self>, inner: DynArray) -> NativeArray {
+    pub(crate) fn view_of(slf: &Bound<'_, Self>, inner: DynArray) -> NativeArray {
         let py = slf.py();
         let me = slf.borrow();
         let mut view = me.with(py, inner);
         view.base = Some(base_of(slf.as_any()));
         view
     }
+
+    /// A view of `slf`'s memory with another built-in NumPy type `num`.
+    pub(crate) fn view_as(slf: &Bound<'_, Self>, inner: DynArray, num: c_int) -> PyResult<Self> {
+        let py = slf.py();
+        // SAFETY: attached; a new reference to the dtype of a builtin type number.
+        let descr = unsafe {
+            Bound::from_owned_ptr_or_err(py, PY_ARRAY_API.PyArray_DescrFromType(py, num).cast())?
+        };
+        Ok(NativeArray {
+            inner,
+            descr: descr.unbind(),
+            view: PyOnceLock::new(),
+            owns: false,
+            base: Some(base_of(slf.as_any())),
+        })
+    }
+}
+
+/// Converts the single element of `dtype` at `ptr` to its native Python value (`bool`, `int`,
+/// `float`, `complex`).
+///
+/// # Safety
+/// `ptr` points to a valid, aligned element of non-opaque `dtype`.
+unsafe fn scalar_to_py(py: Python<'_>, dtype: DType, ptr: *const u8) -> PyResult<Bound<'_, PyAny>> {
+    unsafe {
+        Ok(match dtype {
+            DType::Bool => PyBool::new(py, *ptr != 0).to_owned().into_any(),
+            DType::I8 => (*ptr.cast::<i8>()).into_pyobject(py)?.into_any(),
+            DType::U8 => (*ptr).into_pyobject(py)?.into_any(),
+            DType::I16 => ptr.cast::<i16>().read().into_pyobject(py)?.into_any(),
+            DType::U16 => ptr.cast::<u16>().read().into_pyobject(py)?.into_any(),
+            DType::I32 => ptr.cast::<i32>().read().into_pyobject(py)?.into_any(),
+            DType::U32 => ptr.cast::<u32>().read().into_pyobject(py)?.into_any(),
+            DType::I64 => ptr.cast::<i64>().read().into_pyobject(py)?.into_any(),
+            DType::U64 => ptr.cast::<u64>().read().into_pyobject(py)?.into_any(),
+            DType::F32 => (ptr.cast::<f32>().read() as f64)
+                .into_pyobject(py)?
+                .into_any(),
+            DType::F64 => ptr.cast::<f64>().read().into_pyobject(py)?.into_any(),
+            DType::C64 => {
+                let c = ptr.cast::<Complex<f32>>().read();
+                PyComplex::from_doubles(py, c.re as f64, c.im as f64).into_any()
+            }
+            DType::C128 => {
+                let c = ptr.cast::<Complex<f64>>().read();
+                PyComplex::from_doubles(py, c.re, c.im).into_any()
+            }
+            DType::Opaque { .. } => return Err(PyTypeError::new_err("opaque dtype")),
+        })
+    }
+}
+
+fn to_list_rec<'py>(
+    py: Python<'py>,
+    a: &DynArray,
+    axis: usize,
+    offset: isize,
+) -> PyResult<Bound<'py, PyAny>> {
+    if axis == a.ndim() {
+        // SAFETY: `DynArray::new` checked every element offset lies in bounds and is aligned.
+        return unsafe { scalar_to_py(py, a.dtype(), a.as_ptr().offset(offset)) };
+    }
+    let n = a.shape()[axis];
+    let s = a.strides()[axis];
+    let mut items = Vec::with_capacity(n);
+    for i in 0..n {
+        items.push(to_list_rec(py, a, axis + 1, offset + i as isize * s)?);
+    }
+    Ok(PyList::new(py, items)?.into_any())
+}
+
+fn print_options(py: Python<'_>) -> PyResult<Option<PrintOptions>> {
+    let d = py.import("numpy")?.getattr("get_printoptions")?.call0()?;
+    let d = d.cast::<PyDict>()?;
+    if d.get_item("legacy")?
+        .is_some_and(|v| v.is_truthy().unwrap_or(true))
+        || d.get_item("formatter")?.is_some_and(|v| !v.is_none())
+    {
+        return Ok(None);
+    }
+    let get = |k: &str| {
+        d.get_item(k)?
+            .ok_or_else(|| PyValueError::new_err(k.to_string()))
+    };
+    let sign = match get("sign")?.extract::<String>()?.as_str() {
+        "-" => Sign::Minus,
+        "+" => Sign::Plus,
+        " " => Sign::Space,
+        _ => return Ok(None),
+    };
+    let floatmode = match get("floatmode")?.extract::<String>()?.as_str() {
+        "fixed" => FloatMode::Fixed,
+        "unique" => FloatMode::Unique,
+        "maxprec" => FloatMode::MaxPrec,
+        "maxprec_equal" => FloatMode::MaxPrecEqual,
+        _ => return Ok(None),
+    };
+    Ok(Some(PrintOptions {
+        precision: get("precision")?.extract()?,
+        threshold: get("threshold")?.extract()?,
+        edgeitems: get("edgeitems")?.extract()?,
+        linewidth: get("linewidth")?.extract()?,
+        suppress: get("suppress")?.extract()?,
+        nanstr: get("nanstr")?.extract()?,
+        infstr: get("infstr")?.extract()?,
+        sign,
+        floatmode,
+        legacy: false,
+    }))
+}
+
+/// Assigns Python `value` into `target` in Rust when possible without touching NumPy; returns
+/// `false` for cases left to NumPy (warnings, overflows, lists, opaque dtypes).
+fn assign_dyn(py: Python<'_>, target: &DynArray, value: &Bound<'_, PyAny>) -> bool {
+    let dt = target.dtype();
+    if !target.is_writeable() || matches!(dt, DType::Opaque { .. }) {
+        return false;
+    }
+    if value.is_exact_instance_of::<PyBool>() {
+        let v = i64::from(value.is_truthy().unwrap_or(false));
+        return manip_dyn::copyto(target, Arg::Int(v), Casting::Unsafe, None).is_ok();
+    }
+    if value.is_exact_instance_of::<PyInt>() {
+        let Ok(v) = value.extract::<i64>() else {
+            return false;
+        };
+        return manip_dyn::copyto(target, Arg::Int(v), Casting::Unsafe, None).is_ok();
+    }
+    if value.is_exact_instance_of::<PyFloat>() {
+        let v = unsafe { ffi::PyFloat_AsDouble(value.as_ptr()) };
+        return manip_dyn::copyto(target, Arg::Float(v), Casting::Unsafe, None).is_ok();
+    }
+    if let Ok(c) = value.cast_exact::<PyComplex>() {
+        if !matches!(dt, DType::C64 | DType::C128) {
+            return false;
+        }
+        let Ok(arr) = DynArray::from_vec(vec![Complex::new(c.real(), c.imag())], &[]) else {
+            return false;
+        };
+        return manip_dyn::copyto(target, Arg::Array(&arr), Casting::Unsafe, None).is_ok();
+    }
+    let _ = py;
+    let Some(src) = crate::bridge::dyn_array(value) else {
+        return false;
+    };
+    manip_dyn::copyto(target, Arg::Array(&src), Casting::Unsafe, None).is_ok()
 }
 
 /// What a buffer export keeps alive until it is released: the shape and strides it points to.
@@ -409,6 +573,223 @@ impl NativeArray {
     fn transposed(slf: &Bound<'_, Self>) -> Self {
         let inner = slf.borrow().inner.t();
         Self::view_of(slf, inner)
+    }
+
+    #[getter(mT)]
+    fn matrix_transpose(slf: &Bound<'_, Self>) -> PyResult<Self> {
+        let inner = shape_dyn::matrix_transpose(&slf.borrow().inner)
+            .map_err(|_| PyValueError::new_err("matrix transpose with ndim < 2 is undefined"))?;
+        Ok(Self::view_of(slf, inner))
+    }
+
+    #[getter]
+    fn real<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        let py = slf.py();
+        let inner = slf.borrow().inner.clone();
+        if matches!(inner.dtype(), DType::Opaque { .. }) {
+            let v = slf.borrow().view(py)?.getattr("real")?;
+            return from_numpy(py, &v, &Vec::new());
+        }
+        let Some(real_dt) = complex_dyn::real_dtype(inner.dtype()) else {
+            return Ok(slf.clone().into_any());
+        };
+        let part = complex_dyn::real(&inner).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let num = crate::bridge::type_num(real_dt).expect("real dtype has type number");
+        Ok(Bound::new(py, Self::view_as(slf, part, num)?)?.into_any())
+    }
+
+    #[setter]
+    fn set_real(slf: &Bound<'_, Self>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let py = slf.py();
+        let inner = slf.borrow().inner.clone();
+        if !matches!(inner.dtype(), DType::Opaque { .. }) && inner.is_writeable() {
+            let target = match complex_dyn::real(&inner) {
+                Ok(t) => t,
+                Err(e) => return Err(PyValueError::new_err(e.to_string())),
+            };
+            if assign_dyn(py, &target, value) {
+                return Ok(());
+            }
+        }
+        let mut seen = Vec::new();
+        let val = to_numpy(py, value, &mut seen)?;
+        slf.borrow().view(py)?.setattr("real", val)
+    }
+
+    #[getter]
+    fn imag<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        let py = slf.py();
+        let (inner, type_num) = {
+            let me = slf.borrow();
+            (me.inner.clone(), me.type_num())
+        };
+        if matches!(inner.dtype(), DType::Opaque { .. }) {
+            let v = slf.borrow().view(py)?.getattr("imag")?;
+            return from_numpy(py, &v, &Vec::new());
+        }
+        let part = complex_dyn::imag(&inner).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        if let Some(real_dt) = complex_dyn::real_dtype(inner.dtype()) {
+            let num = crate::bridge::type_num(real_dt).expect("real dtype has type number");
+            return Ok(Bound::new(py, Self::view_as(slf, part, num)?)?.into_any());
+        }
+        NativeArray::from_dyn(py, part, type_num)
+    }
+
+    #[setter]
+    fn set_imag(slf: &Bound<'_, Self>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let py = slf.py();
+        let inner = slf.borrow().inner.clone();
+        if !matches!(inner.dtype(), DType::Opaque { .. }) {
+            if complex_dyn::real_dtype(inner.dtype()).is_none() {
+                return Err(PyTypeError::new_err(
+                    "Cannot set imaginary part of non-complex array.",
+                ));
+            }
+            if inner.is_writeable()
+                && let Ok(target) = complex_dyn::imag(&inner)
+                && assign_dyn(py, &target, value)
+            {
+                return Ok(());
+            }
+        }
+        let mut seen = Vec::new();
+        let val = to_numpy(py, value, &mut seen)?;
+        slf.borrow().view(py)?.setattr("imag", val)
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        if !matches!(self.inner.dtype(), DType::Opaque { .. })
+            && crate::bridge::type_num(self.inner.dtype()) == Some(self.type_num())
+            && let Some(opts) = print_options(py)?
+        {
+            return Ok(numers::array_repr(&self.inner, &opts));
+        }
+        Ok(self.view(py)?.repr()?.to_string())
+    }
+
+    fn __str__(&self, py: Python<'_>) -> PyResult<String> {
+        if !matches!(self.inner.dtype(), DType::Opaque { .. })
+            && let Some(opts) = print_options(py)?
+        {
+            return Ok(numers::array_str(&self.inner, &opts));
+        }
+        Ok(self.view(py)?.str()?.to_string())
+    }
+
+    fn tolist<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        if matches!(self.inner.dtype(), DType::Opaque { .. }) {
+            return self.view(py)?.call_method0("tolist");
+        }
+        to_list_rec(py, &self.inner, 0, 0)
+    }
+
+    #[pyo3(signature = (*args))]
+    fn item<'py>(
+        &self,
+        py: Python<'py>,
+        args: &Bound<'py, PyTuple>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let a = &self.inner;
+        if matches!(a.dtype(), DType::Opaque { .. }) {
+            return self.view(py)?.call_method("item", args, None);
+        }
+        let ptr = match args.len() {
+            0 => {
+                if a.len() != 1 {
+                    return Err(PyValueError::new_err(
+                        "can only convert an array of size 1 to a Python scalar",
+                    ));
+                }
+                a.as_ptr()
+            }
+            1 => {
+                let first = args.get_item(0)?;
+                if let Ok(tup) = first.cast::<PyTuple>() {
+                    return self.item(py, tup);
+                }
+                let Ok(mut idx) = first.extract::<isize>() else {
+                    return self.view(py)?.call_method("item", args, None);
+                };
+                let len = a.len() as isize;
+                if idx < 0 {
+                    idx += len;
+                }
+                if !(0..len).contains(&idx) {
+                    return Err(PyIndexError::new_err(format!(
+                        "index {idx} is out of bounds for size {len}"
+                    )));
+                }
+                let mut rem = idx as usize;
+                let mut off = 0isize;
+                for (&dim, &st) in a.shape().iter().zip(a.strides()).rev() {
+                    let coord = rem % dim;
+                    rem /= dim;
+                    off += coord as isize * st;
+                }
+                // SAFETY: `off` sums valid coordinate strides within `a`.
+                unsafe { a.as_ptr().offset(off) }
+            }
+            n if n == a.ndim() => {
+                let mut off = 0isize;
+                for (axis, item) in args.iter().enumerate() {
+                    let Ok(mut idx) = item.extract::<isize>() else {
+                        return self.view(py)?.call_method("item", args, None);
+                    };
+                    let dim = a.shape()[axis] as isize;
+                    if idx < 0 {
+                        idx += dim;
+                    }
+                    if !(0..dim).contains(&idx) {
+                        return Err(PyIndexError::new_err(format!(
+                            "index {idx} is out of bounds for axis {axis} with size {dim}"
+                        )));
+                    }
+                    off += idx * a.strides()[axis];
+                }
+                // SAFETY: `off` sums valid coordinate strides within `a`.
+                unsafe { a.as_ptr().offset(off) }
+            }
+            _ => return self.view(py)?.call_method("item", args, None),
+        };
+        // SAFETY: `ptr` points to a valid element inside `a`.
+        unsafe { scalar_to_py(py, a.dtype(), ptr) }
+    }
+
+    #[pyo3(signature = (order = "C"))]
+    fn tobytes<'py>(&self, py: Python<'py>, order: &str) -> PyResult<Bound<'py, PyAny>> {
+        let layout = match order {
+            "C" | "c" => Layout::C,
+            "F" | "f" => Layout::F,
+            "A" | "a" => Layout::A,
+            "K" | "k" => Layout::K,
+            _ => {
+                return Err(PyValueError::new_err(
+                    "order must be one of 'C', 'F', 'A', or 'K'",
+                ));
+            }
+        };
+        let a = &self.inner;
+        if matches!(a.dtype(), DType::Opaque { .. }) {
+            return self.view(py)?.call_method1("tobytes", (order,));
+        }
+        if a.is_empty() {
+            return Ok(PyBytes::new(py, &[]).into_any());
+        }
+        let nbytes = a.len() * a.dtype().size();
+        let already = match layout {
+            Layout::C => a.is_c_contiguous(),
+            Layout::F => a.is_f_contiguous(),
+            Layout::A | Layout::K => a.is_c_contiguous() || a.is_f_contiguous(),
+        };
+        if already {
+            // SAFETY: contiguous layout covers `nbytes` starting at `a.as_ptr()`.
+            let slice = unsafe { std::slice::from_raw_parts(a.as_ptr(), nbytes) };
+            return Ok(PyBytes::new(py, slice).into_any());
+        }
+        let copy = manip_dyn::copy(a, layout).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        // SAFETY: `manip_dyn::copy` allocates exact storage of `nbytes` in `layout` order.
+        let slice = unsafe { std::slice::from_raw_parts(copy.as_ptr(), nbytes) };
+        Ok(PyBytes::new(py, slice).into_any())
     }
 
     /// The numers array whose memory this one views, or `None`.
@@ -1131,11 +1512,25 @@ impl NativeArray {
         key: &Bound<'_, PyAny>,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
+        let py = slf.py();
+        let target = {
+            let me = slf.borrow();
+            if me.inner.is_writeable() && !matches!(me.inner.dtype(), DType::Opaque { .. }) {
+                Self::basic_view(&me.inner, py, key)?.map(|(t, _)| t)
+            } else {
+                None
+            }
+        };
+        if let Some(target) = target
+            && assign_dyn(py, &target, value)
+        {
+            return Ok(());
+        }
         // SAFETY: as above.
         let done =
             unsafe { crate::ops::Py_mp_ass_subscript(slf.as_ptr(), key.as_ptr(), value.as_ptr()) };
         if done < 0 {
-            Err(PyErr::fetch(slf.py()))
+            Err(PyErr::fetch(py))
         } else {
             Ok(())
         }

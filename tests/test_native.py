@@ -178,3 +178,64 @@ def test_ops_reduce_select_run_in_the_core():
         _ = numers.add.reduce(fresh)
         _ = numers.divmod(fresh, 2.0)
         assert not fresh._has_view
+
+
+def test_phase4_native_methods_avoid_numpy_view():
+    base_np = numpy.arange(6.0).reshape(2, 3)
+    a = nn.arange(6.0).reshape(2, 3)
+    assert not a._has_view
+
+    # clip as method (plus function & ufunc dispatch in native mode)
+    c1 = a.clip(1.0, 4.0)
+    assert type(c1) is nn.Array and not c1._has_view and not a._has_view
+    assert c1.tolist() == base_np.clip(1.0, 4.0).tolist()
+    if numers._NATIVE:
+        assert numers.clip._in_rust(a, 1.0, 4.0)
+        c2 = numpy.clip(a, 1.0, 4.0)
+        c3 = numers.clip(a, 1.0, 4.0)
+        assert type(c2) is nn.Array and not c2._has_view
+        assert type(c3) is nn.Array and not c3._has_view
+        assert c2.tolist() == c3.tolist() == base_np.clip(1.0, 4.0).tolist()
+
+    # repr, str, printoptions, tolist, item, tobytes, real/imag/mT
+    assert repr(a) == repr(base_np)
+    assert str(a) == str(base_np)
+    f = nn.arange(2.0) + 1.23456
+    f_np = numpy.arange(2.0) + 1.23456
+    assert not f._has_view
+    with numpy.printoptions(precision=2):
+        assert repr(f) == repr(f_np)
+        assert str(f) == str(f_np)
+    assert not f._has_view
+
+    assert a.tolist() == base_np.tolist()
+    assert a.item(0, 1) == 1.0 and isinstance(a.item(0, 1), float)
+    assert a.item(-1) == 5.0 and a.item((1, -2)) == 4.0
+    assert nn.array(7).item() == 7 and nn.array(7).tolist() == 7
+    assert a.tobytes() == base_np.tobytes()
+    assert a.tobytes("F") == base_np.tobytes("F")
+    assert a[:, ::2].tobytes("K") == base_np[:, ::2].tobytes("K")
+
+    assert a.real is a
+    assert a.imag.tolist() == base_np.imag.tolist() and not a.imag.writeable
+    assert a.mT.tolist() == base_np.mT.tolist() and a.mT._same_storage(a)
+    assert not a._has_view
+
+    # complex .real / .imag zero-copy views + setters (slice gives a fresh NativeArray view)
+    z = nn.array([0.0 + 0.0j, 1.0 + 0.0j])[::1]
+    assert not z._has_view
+    zr, zi = z.real, z.imag
+    assert type(zr) is nn.Array and zr._same_storage(z) and not zr._has_view
+    assert type(zi) is nn.Array and zi._same_storage(z) and not zi._has_view
+    z.real = 10.0
+    z.imag = nn.arange(2.0) - 2.0
+    assert z.tolist() == [10.0 - 2.0j, 10.0 - 1.0j]
+    assert not z._has_view
+
+    # basic __setitem__ without NumPy view
+    w = nn.zeros((2, 3)) + 0.0
+    assert not w._has_view
+    w[0, 1] = 9.0
+    w[1, :] = nn.arange(10.0, 13.0)
+    assert not w._has_view
+    assert w.tolist() == [[0.0, 9.0, 0.0], [10.0, 11.0, 12.0]]

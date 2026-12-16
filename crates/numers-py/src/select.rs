@@ -7,7 +7,7 @@ use numers::{Element, MAX_NDIM};
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
-use crate::array::Types;
+use crate::array::{Types, fields};
 use crate::operand::{Kind, Operand, Weight, with_type};
 use crate::ufunc::{DETACH_FROM, Op, common, memory_order, new_array};
 
@@ -211,6 +211,98 @@ pub unsafe fn clip_into(
         }
         with_type!(kind, T => run(py, t, args, [kind; 3], type_num,
             |x: T, low: T, high: T| x.clip(low, high)))
+    }
+}
+
+/// `numpy.clip(a, min, max, out=...)` and `ndarray.clip(min, max, out=...)`: mirrors NumPy's
+/// `_methods._clip` handling of `None` bounds and out-of-range Python integers on integer arrays.
+pub unsafe fn clip_fn(
+    py: Python<'_>,
+    t: &Types,
+    a: *mut PyObject,
+    mut min: *mut PyObject,
+    mut max: *mut PyObject,
+    out: *mut PyObject,
+) -> Option<*mut PyObject> {
+    unsafe {
+        let int_bounds = |k: Kind| -> Option<(i128, i128)> {
+            Some(match k {
+                Kind::I8 => (i8::MIN as i128, i8::MAX as i128),
+                Kind::U8 => (0, u8::MAX as i128),
+                Kind::I16 => (i16::MIN as i128, i16::MAX as i128),
+                Kind::U16 => (0, u16::MAX as i128),
+                Kind::I32 => (i32::MIN as i128, i32::MAX as i128),
+                Kind::U32 => (0, u32::MAX as i128),
+                Kind::I64 => (i64::MIN as i128, i64::MAX as i128),
+                Kind::U64 => (0, u64::MAX as i128),
+                Kind::Bool | Kind::F32 | Kind::F64 => return None,
+            })
+        };
+        let bounds = if t.native {
+            crate::bridge::dyn_array(Borrowed::from_ptr(py, a).as_any()).and_then(|d| {
+                Some(match d.dtype() {
+                    numers::DType::I8 => (i8::MIN as i128, i8::MAX as i128),
+                    numers::DType::U8 => (0, u8::MAX as i128),
+                    numers::DType::I16 => (i16::MIN as i128, i16::MAX as i128),
+                    numers::DType::U16 => (0, u16::MAX as i128),
+                    numers::DType::I32 => (i32::MIN as i128, i32::MAX as i128),
+                    numers::DType::U32 => (0, u32::MAX as i128),
+                    numers::DType::I64 => (i64::MIN as i128, i64::MAX as i128),
+                    numers::DType::U64 => (0, u64::MAX as i128),
+                    _ => return None,
+                })
+            })
+        } else {
+            fields(t, a)
+                .and_then(|f| Kind::from_type_num((*f.descr).fields.type_num))
+                .and_then(int_bounds)
+        };
+        let mut clamp_min = false;
+        let mut clamp_max = false;
+        if let Some((lo_b, hi_b)) = bounds {
+            let py_int_val = |obj: *mut PyObject| -> Option<Result<i128, bool>> {
+                if ffi::PyLong_CheckExact(obj) == 0 {
+                    return None;
+                }
+                let b = Borrowed::from_ptr(py, obj);
+                if let Ok(v) = b.extract::<i128>() {
+                    Some(Ok(v))
+                } else {
+                    Some(Err(b.lt(0).ok()?))
+                }
+            };
+            if !min.is_null()
+                && min != ffi::Py_None()
+                && let Some(r) = py_int_val(min)
+            {
+                clamp_min = match r {
+                    Ok(v) => v <= lo_b,
+                    Err(neg) => neg,
+                };
+            }
+            if !max.is_null()
+                && max != ffi::Py_None()
+                && let Some(r) = py_int_val(max)
+            {
+                clamp_max = match r {
+                    Ok(v) => v >= hi_b,
+                    Err(neg) => !neg,
+                };
+            }
+        }
+        if clamp_min || min == ffi::Py_None() {
+            min = null_mut();
+        }
+        if clamp_max || max == ffi::Py_None() {
+            max = null_mut();
+        }
+        let out_opt = (!out.is_null() && out != ffi::Py_None()).then_some(out);
+        match (min.is_null(), max.is_null()) {
+            (false, false) => clip_into(py, t, &[a, min, max], out_opt),
+            (true, false) => crate::ufunc::call(py, t, Op::Minimum, &[a, max], out_opt),
+            (false, true) => crate::ufunc::call(py, t, Op::Maximum, &[a, min], out_opt),
+            (true, true) => crate::ufunc::call(py, t, Op::Positive, &[a], out_opt),
+        }
     }
 }
 

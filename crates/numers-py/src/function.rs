@@ -64,6 +64,29 @@ const PORTED: &[(&str, &str, Rust)] = &[
     ("numpy", "where", |py, t, args, named| unsafe {
         named.is_empty().then(|| select::where_(py, t, args))?
     }),
+    ("numpy", "clip", |py, t, args, named| unsafe {
+        let [a, a_min, a_max, out, min, max] = arguments(
+            [c"a", c"a_min", c"a_max", c"out", c"min", c"max"],
+            4,
+            args,
+            named,
+        )?;
+        if a.is_null() {
+            return None;
+        }
+        let has_amin = !a_min.is_null();
+        let has_amax = !a_max.is_null();
+        let has_min = !min.is_null();
+        let has_max = !max.is_null();
+        let (lo, hi) = if has_amin && has_amax && !has_min && !has_max {
+            (a_min, a_max)
+        } else if !has_amin && !has_amax {
+            (min, max)
+        } else {
+            return None;
+        };
+        select::clip_fn(py, t, a, lo, hi, out)
+    }),
     ("numpy", "dot", |py, t, args, named| unsafe {
         let [a, b, out] = arguments([c"a", c"b", c"out"], 3, args, named)?;
         if a.is_null() || b.is_null() {
@@ -347,7 +370,7 @@ const PORTED: &[(&str, &str, Rust)] = &[
 
 /// Methods with the same parameters as the function, and `sort` and `partition`, which work in
 /// place.
-const METHODS: [(&CStr, Rust); 27] = [
+const METHODS: [(&CStr, Rust); 28] = [
     (c"sort", sort::sort),
     (c"argsort", sort::argsort),
     (c"partition", sort::partition),
@@ -375,6 +398,13 @@ const METHODS: [(&CStr, Rust); 27] = [
     (c"astype", manip_fn::ndarray_astype),
     (c"conj", complex_fn::ndarray_conj),
     (c"conjugate", complex_fn::ndarray_conj),
+    (c"clip", |py, t, args, named| unsafe {
+        let [a, min, max, out] = arguments([c"self", c"min", c"max", c"out"], 4, args, named)?;
+        if a.is_null() {
+            return None;
+        }
+        select::clip_fn(py, t, a, min, max, out)
+    }),
 ];
 
 /// The methods of `numpy.ndarray` that `METHODS` replaces.
@@ -437,6 +467,7 @@ pub fn methods(ndarray: &Bound<'_, PyAny>) -> PyResult<(Replaced, Vec<ffi::PyMet
         method::<24>,
         method::<25>,
         method::<26>,
+        method::<27>,
     ];
     let mut base = [null_mut(); METHODS.len()];
     let mut ours = Vec::new();
@@ -484,6 +515,16 @@ impl Function {
             }
             if let Some(result) = self.run(args, kwargs) {
                 let result = result?;
+                if seen.is_empty()
+                    && (result.is_instance_of::<crate::native::NativeArray>()
+                        || result.is_none()
+                        || result.is_exact_instance_of::<pyo3::types::PyBool>()
+                        || result.is_exact_instance_of::<pyo3::types::PyInt>()
+                        || result.is_exact_instance_of::<pyo3::types::PyFloat>()
+                        || result.is_exact_instance_of::<pyo3::types::PyComplex>())
+                {
+                    return Ok(result);
+                }
                 for x in args
                     .iter()
                     .chain(kwargs.into_iter().flat_map(|k| k.values()))
