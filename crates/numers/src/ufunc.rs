@@ -17,9 +17,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::array::{Error, MAX_NDIM, Result};
 use crate::dtype_rules::{Casting, can_cast, promote_types};
-use crate::dyn_array::{DType, DynArray, Item, Order};
+use crate::dyn_array::{DType, DynArray, Order};
 use crate::element::{Bits, Cast, Element, Float, Integer, Number, RawBool};
-use crate::walk::{axis_order, binary, broadcast_shape, broadcast_strides, unary};
+use crate::walk::{axis_order, binary, broadcast_shape, broadcast_strides, simd, unary, walk_par};
 
 /// An input: an array, or a Python number, which takes the type of the arrays next to it (NEP 50).
 #[derive(Clone, Copy, Debug)]
@@ -399,17 +399,23 @@ fn to_float(d: DType) -> Option<DType> {
 /// The common type of the inputs. `None` without an array, for types numers has no loops for,
 /// and where NumPy has rules of its own.
 fn common(op: Ufunc, args: &[Arg]) -> Option<DType> {
-    let typed: Vec<DType> = args
-        .iter()
-        .filter_map(|a| match a {
-            Arg::Array(a) => Some(a.dtype()),
-            _ => None,
-        })
-        .collect();
-    if typed.iter().any(|&d| rank(d) == u8::MAX) {
+    let mut typed = [DType::Bool; 2];
+    let mut n_typed = 0usize;
+    for a in args {
+        if let Arg::Array(a) = a {
+            let d = a.dtype();
+            if rank(d) == u8::MAX || n_typed == 2 {
+                return None;
+            }
+            typed[n_typed] = d;
+            n_typed += 1;
+        }
+    }
+    if n_typed == 0 {
         return None;
     }
-    let mut dtype = *typed.first()?;
+    let typed = &typed[..n_typed];
+    let mut dtype = typed[0];
     // Next to a float, each integer becomes a float on its own: uint16, int8 and float32 give
     // float32, although uint16 and int8 alone give int32.
     let floats = typed.iter().any(|&d| is_float(d));
@@ -443,17 +449,17 @@ fn common(op: Ufunc, args: &[Arg]) -> Option<DType> {
     Some(dtype)
 }
 
-/// A 0-d array of `dtype` with the value of a Python number. An error if an `int` does not fit,
-/// as NumPy's `OverflowError`.
-fn scalar(arg: Arg, dtype: DType) -> Result<DynArray> {
-    fn one<T: Item>(x: T) -> Result<DynArray> {
-        DynArray::from_vec(vec![x], &[])
-    }
+/// Writes a Python number into `slot` as `dtype`. An error if an `int` does not fit, as NumPy's
+/// `OverflowError`.
+fn write_scalar(arg: Arg, dtype: DType, slot: &mut u64) -> Result<()> {
+    let ptr = (slot as *mut u64).cast::<u8>();
     match arg {
-        Arg::Array(a) => Ok(a.clone()),
-        Arg::Float(x) => {
-            with_real!(dtype, T => one::<T>(Cast::<T>::cast(x)), Err(Error::InvalidValue))
-        }
+        Arg::Array(_) => Err(Error::InvalidValue),
+        Arg::Float(x) => with_real!(dtype, T => {
+            // SAFETY: `slot` is 8-byte aligned and at least as wide as every real `T`.
+            unsafe { ptr.cast::<T>().write(Cast::<T>::cast(x)) };
+            Ok(())
+        }, Err(Error::InvalidValue)),
         Arg::Int(x) => with_real!(dtype, T => {
             let v: T = Cast::<T>::cast(x);
             // NumPy refuses Python ints that its type cannot hold; floats hold them roughly.
@@ -461,9 +467,39 @@ fn scalar(arg: Arg, dtype: DType) -> Result<DynArray> {
             if !is_float(dtype) && (Cast::<i64>::cast(v) != x || (unsigned && x < 0)) {
                 return Err(Error::InvalidValue);
             }
-            one::<T>(v)
+            // SAFETY: `slot` is 8-byte aligned and at least as wide as every real `T`.
+            unsafe { ptr.cast::<T>().write(v) };
+            Ok(())
         }, Err(Error::InvalidValue)),
     }
+}
+
+/// Casts `len` elements of `src` (with element stride `step`) from `from` to `to` into `dst`.
+///
+/// # Safety
+/// `src` must be valid for `len` elements separated by `step`; `dst` must be writable for `len`
+/// contiguous elements of `to`.
+unsafe fn cast_1d(from: DType, to: DType, src: *const u8, step: isize, dst: *mut u8, len: usize) {
+    with_real!(to, O => with_real!(from, I => {
+        let src = src.cast::<I>();
+        let dst = dst.cast::<O>();
+        simd(#[inline(always)] || unsafe {
+            if step == 1 {
+                for i in 0..len {
+                    dst.add(i).write(Cast::<O>::cast(*src.add(i)));
+                }
+            } else if step == 0 {
+                let v: O = Cast::<O>::cast(*src);
+                for i in 0..len {
+                    dst.add(i).write(v);
+                }
+            } else {
+                for i in 0..len as isize {
+                    dst.offset(i).write(Cast::<O>::cast(*src.offset(i * step)));
+                }
+            }
+        });
+    }, ()), ());
 }
 
 impl DynArray {
@@ -525,32 +561,53 @@ pub fn call(op: Ufunc, args: &[Arg], out: Option<&DynArray>) -> Result<Done> {
     }
     let (run, result) = op.types(args).ok_or(Error::InvalidValue)?;
     let (f, _) = op.find(run).ok_or(Error::InvalidValue)?;
-    let inputs = args
-        .iter()
-        .map(|&a| match a {
-            Arg::Array(a) => a.astype(run),
-            _ => scalar(a, run),
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let last = inputs.len() - 1;
-    let (shape, ndim) = broadcast_shape(inputs[0].shape(), inputs[last].shape())?;
-    let shape = &shape[..ndim];
-    let mut strides = [[0isize; MAX_NDIM]; 2];
-    for (s, x) in strides.iter_mut().zip(&inputs) {
-        let b = broadcast_strides(x.shape(), &x.element_strides()[..x.ndim()], shape)?;
-        *s = b;
+
+    let mut scalars = [0u64; 2];
+    let mut ptrs = [std::ptr::null::<u8>(); 2];
+    let mut src_dtypes = [run; 2];
+    let mut arg_shapes: [&[usize]; 2] = [&[], &[]];
+    let mut raw_strides = [[0isize; MAX_NDIM]; 2];
+    let mut needs_cast = [false; 2];
+
+    for i in 0..args.len() {
+        match args[i] {
+            Arg::Array(a) => {
+                ptrs[i] = a.as_ptr().cast_const();
+                src_dtypes[i] = a.dtype();
+                arg_shapes[i] = a.shape();
+                raw_strides[i] = a.element_strides();
+                needs_cast[i] = a.dtype() != run;
+            }
+            other => {
+                write_scalar(other, run, &mut scalars[i])?;
+                ptrs[i] = (&raw const scalars[i]).cast();
+            }
+        }
     }
 
-    if let Some(out) = out {
+    let last = args.len() - 1;
+    let (shape, ndim) = broadcast_shape(arg_shapes[0], arg_shapes[last])?;
+    let shape = &shape[..ndim];
+    let mut strides = [[0isize; MAX_NDIM]; 2];
+    for i in 0..args.len() {
+        strides[i] =
+            broadcast_strides(arg_shapes[i], &raw_strides[i][..arg_shapes[i].len()], shape)?;
+    }
+
+    let target = if let Some(out) = out {
         if out.shape() != shape {
             return Err(Error::ShapeMismatch);
         }
         if !out.is_writeable() || !can_cast(result, out.dtype(), Casting::SameKind) {
             return Err(Error::InvalidValue);
         }
-        // Straight into `out` if it has the type and overlaps no input but as itself.
-        let direct =
-            out.dtype() == result && inputs.iter().all(|x| !shares(x, out) || same(x, out));
+        // Straight into `out` if it has the type and overlaps no input (or is identical to it
+        // with the same dtype).
+        let direct = out.dtype() == result
+            && args.iter().all(|a| match a {
+                Arg::Array(x) => !shares(x, out) || (x.dtype() == run && same(x, out)),
+                _ => true,
+            });
         if !direct {
             let done = call(op, args, None)?;
             assign(out, &done.array)?;
@@ -559,48 +616,144 @@ pub fn call(op: Ufunc, args: &[Arg], out: Option<&DynArray>) -> Result<Done> {
                 failed: done.failed,
             });
         }
-        let so = out.element_strides();
+        out.clone()
+    } else {
+        // A new array, laid out as the arrays given are (NumPy's "K" order).
+        let order = axis_order(ndim, &strides.each_ref().map(|s| &s[..ndim])[..args.len()]);
+        let order = &order[..ndim];
+        let mut laid = [0usize; MAX_NDIM];
+        let mut back = [0; MAX_NDIM];
+        for (i, &a) in order.iter().enumerate() {
+            laid[i] = shape[a];
+            back[a] = i;
+        }
+        DynArray::zeros(result, &laid[..ndim], Order::C)?.permute(&back[..ndim])?
+    };
+
+    let so = target.element_strides();
+    let ok = if !needs_cast[0] && !needs_cast[last] {
         let c = Call {
             shape,
-            a: (inputs[0].as_ptr().cast_const(), &strides[0][..ndim]),
-            b: (inputs[last].as_ptr().cast_const(), &strides[last][..ndim]),
-            out: (out.as_ptr(), &so[..ndim]),
+            a: (ptrs[0], &strides[0][..ndim]),
+            b: (ptrs[last], &strides[last][..ndim]),
+            out: (target.as_ptr(), &so[..ndim]),
         };
-        // SAFETY: the inputs have `run`'s type and `out` the result's; the strides fit `shape`.
-        let ok = unsafe { f(&c) };
-        return Ok(Done {
-            array: out.clone(),
-            failed: !ok,
-        });
-    }
-
-    // A new array, laid out as the arrays given are (NumPy's "K" order): the converted copies
-    // are all in C order.
-    let mut given = [[0isize; MAX_NDIM]; 2];
-    for (s, a) in given.iter_mut().zip(args) {
-        if let Arg::Array(a) = a {
-            *s = broadcast_strides(a.shape(), &a.element_strides()[..a.ndim()], shape)?;
+        // SAFETY: the inputs have `run`'s type and `target` the result's; the strides fit `shape`.
+        unsafe { f(&c) }
+    } else {
+        // Convert inputs in L1-sized chunks instead of allocating full converted arrays.
+        const CHUNK: usize = 1024;
+        let out_size = result.size() as isize;
+        let in_size = run.size() as isize;
+        let ok = AtomicBool::new(true);
+        if args.len() == 1 {
+            // SAFETY: `target` is non-overlapping (or identical with same dtype, excluded above).
+            unsafe {
+                walk_par(
+                    shape,
+                    [&so[..ndim], &strides[0][..ndim]],
+                    |at, len, step| {
+                        let mut buf = [0u64; CHUNK];
+                        let buf_ptr = buf.as_mut_ptr().cast::<u8>();
+                        let mut done = 0usize;
+                        while done < len {
+                            let n = (len - done).min(CHUNK);
+                            let a_ptr = ptrs[0].offset(
+                                (at[1] + done as isize * step[1]) * src_dtypes[0].size() as isize,
+                            );
+                            let o_ptr = target
+                                .as_ptr()
+                                .offset((at[0] + done as isize * step[0]) * out_size);
+                            cast_1d(src_dtypes[0], run, a_ptr, step[1], buf_ptr, n);
+                            let c = Call {
+                                shape: &[n],
+                                a: (buf_ptr, &[1]),
+                                b: (buf_ptr, &[1]),
+                                out: (o_ptr, &[step[0]]),
+                            };
+                            if !f(&c) {
+                                ok.store(false, Ordering::Relaxed);
+                            }
+                            done += n;
+                        }
+                    },
+                );
+            }
+        } else {
+            // SAFETY: `target` does not alias any input needing cast (`direct` checked above).
+            unsafe {
+                walk_par(
+                    shape,
+                    [&so[..ndim], &strides[0][..ndim], &strides[1][..ndim]],
+                    |at, len, step| {
+                        let mut buf_a = [0u64; CHUNK];
+                        let mut buf_b = [0u64; CHUNK];
+                        let pa_buf = buf_a.as_mut_ptr().cast::<u8>();
+                        let pb_buf = buf_b.as_mut_ptr().cast::<u8>();
+                        if needs_cast[0] && step[1] == 0 {
+                            let a_ptr = ptrs[0].offset(at[1] * src_dtypes[0].size() as isize);
+                            cast_1d(src_dtypes[0], run, a_ptr, 0, pa_buf, 1);
+                        }
+                        if needs_cast[1] && step[2] == 0 {
+                            let b_ptr = ptrs[1].offset(at[2] * src_dtypes[1].size() as isize);
+                            cast_1d(src_dtypes[1], run, b_ptr, 0, pb_buf, 1);
+                        }
+                        let mut done = 0usize;
+                        while done < len {
+                            let n = (len - done).min(CHUNK);
+                            let (a_ptr, sa) = if !needs_cast[0] {
+                                (
+                                    ptrs[0].offset((at[1] + done as isize * step[1]) * in_size),
+                                    step[1],
+                                )
+                            } else if step[1] == 0 {
+                                (pa_buf.cast_const(), 0)
+                            } else {
+                                let src = ptrs[0].offset(
+                                    (at[1] + done as isize * step[1])
+                                        * src_dtypes[0].size() as isize,
+                                );
+                                cast_1d(src_dtypes[0], run, src, step[1], pa_buf, n);
+                                (pa_buf.cast_const(), 1)
+                            };
+                            let (b_ptr, sb) = if !needs_cast[1] {
+                                (
+                                    ptrs[1].offset((at[2] + done as isize * step[2]) * in_size),
+                                    step[2],
+                                )
+                            } else if step[2] == 0 {
+                                (pb_buf.cast_const(), 0)
+                            } else {
+                                let src = ptrs[1].offset(
+                                    (at[2] + done as isize * step[2])
+                                        * src_dtypes[1].size() as isize,
+                                );
+                                cast_1d(src_dtypes[1], run, src, step[2], pb_buf, n);
+                                (pb_buf.cast_const(), 1)
+                            };
+                            let o_ptr = target
+                                .as_ptr()
+                                .offset((at[0] + done as isize * step[0]) * out_size);
+                            let c = Call {
+                                shape: &[n],
+                                a: (a_ptr, &[sa]),
+                                b: (b_ptr, &[sb]),
+                                out: (o_ptr, &[step[0]]),
+                            };
+                            if !f(&c) {
+                                ok.store(false, Ordering::Relaxed);
+                            }
+                            done += n;
+                        }
+                    },
+                );
+            }
         }
-    }
-    let order = axis_order(ndim, &given.each_ref().map(|s| &s[..ndim])[..inputs.len()]);
-    let order = &order[..ndim];
-    let laid: Vec<usize> = order.iter().map(|&a| shape[a]).collect();
-    let mut back = [0; MAX_NDIM];
-    for (i, &a) in order.iter().enumerate() {
-        back[a] = i;
-    }
-    let new = DynArray::zeros(result, &laid, Order::C)?.permute(&back[..ndim])?;
-    let so = new.element_strides();
-    let c = Call {
-        shape,
-        a: (inputs[0].as_ptr().cast_const(), &strides[0][..ndim]),
-        b: (inputs[last].as_ptr().cast_const(), &strides[last][..ndim]),
-        out: (new.as_ptr(), &so[..ndim]),
+        ok.into_inner()
     };
-    // SAFETY: as above; `new` is new and nothing else sees it.
-    let ok = unsafe { f(&c) };
+
     Ok(Done {
-        array: new,
+        array: target,
         failed: !ok,
     })
 }
@@ -608,6 +761,7 @@ pub fn call(op: Ufunc, args: &[Arg], out: Option<&DynArray>) -> Result<Done> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dyn_array::Item;
 
     fn arr<T: Item>(v: Vec<T>, shape: &[usize]) -> DynArray {
         DynArray::from_vec(v, shape).unwrap()

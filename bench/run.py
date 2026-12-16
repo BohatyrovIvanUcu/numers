@@ -41,6 +41,10 @@ def show(label, numpy_time, numers_time):
     print(f"{label:34}{numpy_time * scale:10.1f}{numers_time * scale:10.1f} {unit}{numpy_time / numers_time:8.2f}x{flag}")
 
 
+def ours(a):
+    return numers.asarray(a) if getattr(numers, "_NATIVE", False) else a.view(numers.Array)
+
+
 def lib(a):
     return numers if type(a) is numers.Array else numpy
 
@@ -122,7 +126,7 @@ def main():
                 if name == "arccosh":
                     args = [a + 1 for a in args]
                 with numpy.errstate(all="ignore"):
-                    row.append(best(f, *args) / best(f, *(a.view(numers.Array) for a in args)))
+                    row.append(best(f, *args) / best(f, *(ours(a) for a in args)))
             total += len(row)
             slow += sum(r < 0.9 for r in row)
             print(f"{name:26}{numpy.dtype(dtype)!s:8}" + "".join(f"{r:11.2f}{'x' if r >= 0.9 else '!'}" for r in row), flush=True)
@@ -147,7 +151,7 @@ def main():
         for side in sides:
             a = rng.random((side, side))
             a = a @ a.T / side + numpy.eye(side)  # the determinant fits in float64
-            row.append(best(f, numpy, a) / best(f, numers, a.view(numers.Array)))
+            row.append(best(f, numpy, a) / best(f, numers, ours(a)))
         print(f"{label:34}" + "".join(f"{r:11.2f}{'x' if r >= 0.9 else '!'}" for r in row), flush=True)
 
     print(f"\n{'not ported: cost of the detour':34}{'NumPy':>10}{'numers':>10}")

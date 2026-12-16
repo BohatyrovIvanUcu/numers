@@ -1816,6 +1816,18 @@ pub fn to_numpy<'py>(
     x: &Bound<'py, PyAny>,
     seen: &mut Seen,
 ) -> PyResult<Bound<'py, PyAny>> {
+    to_numpy_inner(py, x, seen, 0)
+}
+
+fn to_numpy_inner<'py>(
+    py: Python<'py>,
+    x: &Bound<'py, PyAny>,
+    seen: &mut Seen,
+    depth: usize,
+) -> PyResult<Bound<'py, PyAny>> {
+    if depth >= 64 {
+        return Ok(x.clone());
+    }
     if let Ok(a) = x.cast::<NativeArray>() {
         let view = a.borrow().view(py)?;
         seen.push((view.as_ptr(), x.clone().unbind()));
@@ -1831,7 +1843,7 @@ pub fn to_numpy<'py>(
         let mut changed = false;
         let mut new = Vec::with_capacity(items.len());
         for item in &items {
-            let n = to_numpy(py, item, seen)?;
+            let n = to_numpy_inner(py, item, seen, depth + 1)?;
             changed |= !n.is(item);
             new.push(n);
         }
@@ -1847,7 +1859,7 @@ pub fn to_numpy<'py>(
     if let Ok(d) = x.cast_exact::<PyDict>() {
         let new = PyDict::new(py);
         for (k, v) in d.iter() {
-            new.set_item(k, to_numpy(py, &v, seen)?)?;
+            new.set_item(k, to_numpy_inner(py, &v, seen, depth + 1)?)?;
         }
         return Ok(new.into_any());
     }
@@ -1860,6 +1872,18 @@ pub fn from_numpy<'py>(
     x: &Bound<'py, PyAny>,
     seen: &Seen,
 ) -> PyResult<Bound<'py, PyAny>> {
+    from_numpy_inner(py, x, seen, 0)
+}
+
+fn from_numpy_inner<'py>(
+    py: Python<'py>,
+    x: &Bound<'py, PyAny>,
+    seen: &Seen,
+    depth: usize,
+) -> PyResult<Bound<'py, PyAny>> {
+    if depth >= 64 {
+        return Ok(x.clone());
+    }
     let t = types(py);
     // SAFETY: a type check of a valid object.
     if unsafe { fields(t, x.as_ptr()) }.is_some() {
@@ -1879,7 +1903,7 @@ pub fn from_numpy<'py>(
     if let Ok(tuple) = x.cast::<PyTuple>() {
         let items = tuple
             .iter()
-            .map(|item| from_numpy(py, &item, seen))
+            .map(|item| from_numpy_inner(py, &item, seen, depth + 1))
             .collect::<PyResult<Vec<_>>>()?;
         if x.is_exact_instance_of::<PyTuple>() {
             return Ok(PyTuple::new(py, items)?.into_any());
@@ -1892,7 +1916,7 @@ pub fn from_numpy<'py>(
     if let Ok(list) = x.cast_exact::<PyList>() {
         let items = list
             .iter()
-            .map(|item| from_numpy(py, &item, seen))
+            .map(|item| from_numpy_inner(py, &item, seen, depth + 1))
             .collect::<PyResult<Vec<_>>>()?;
         return Ok(PyList::new(py, items)?.into_any());
     }

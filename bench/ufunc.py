@@ -23,16 +23,20 @@ def best(*a):
     return min(times)
 
 
+def ours(a):
+    return numers.asarray(a) if getattr(numers, "_NATIVE", False) else a.view(numers.Array)
+
+
 rng = numpy.random.default_rng(0)
 with numpy.errstate(all="ignore"):
     for dt in "df":
         for n in [1000, 100_000, 5_000_000]:
             a = rng.uniform(low, high, n).astype(dt)
-            t1, t2 = best(a), best(a.view(numers.Array))
+            t1, t2 = best(a), best(ours(a))
             print(dt, n, "numpy %.1f us  numers %.1f us  numpy / numers %.2f" % (t1 * 1e6, t2 * 1e6, t1 / t2))
     a = rng.uniform(0.5, 1.5, 5_000_000)
     a[123] = 0
-    print("5M with one zero: numpy %.0f us  numers %.0f us" % (best(a) * 1e6, best(a.view(numers.Array)) * 1e6))
+    print("5M with one zero: numpy %.0f us  numers %.0f us" % (best(a) * 1e6, best(ours(a)) * 1e6))
 
 # Each special value inside arrays of a few lengths, so that it lands in vector loops and in their tails.
 specials = [0.0, -0.0, -1.0, 1.0, numpy.inf, -numpy.inf, numpy.nan, -numpy.nan, 5e-324, 1e-310, 1e-40, 3e38, 1e308, 1.7e308, 710.0, -746.0]
@@ -58,7 +62,7 @@ for dt in "df":
             for lib in (numpy, numers):
                 with warnings.catch_warnings(record=True) as w, numpy.errstate(all="warn"):
                     warnings.simplefilter("always")
-                    r = f(a.view(numers.Array) if lib is numers else a)
+                    r = f(ours(a) if lib is numers else a)
                 out.append((numpy.asarray(r), sorted(str(m.message) for m in w)))
             if out[0][1] != out[1][1]:
                 warned += 1

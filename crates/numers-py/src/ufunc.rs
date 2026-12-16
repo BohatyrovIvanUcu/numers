@@ -309,6 +309,95 @@ pub fn common(op: Op, args: &[Operand]) -> Option<(Kind, c_int)> {
     Some((kind, type_num))
 }
 
+/// Maps a binding [`Op`] to its core [`numers::ufunc::Ufunc`] in O(1).
+#[inline]
+fn op_to_ufunc(op: Op) -> numers::ufunc::Ufunc {
+    use numers::ufunc::Ufunc;
+    match op {
+        Op::Add => Ufunc::Add,
+        Op::Multiply => Ufunc::Multiply,
+        Op::Maximum => Ufunc::Maximum,
+        Op::Minimum => Ufunc::Minimum,
+        Op::Fmax => Ufunc::Fmax,
+        Op::Fmin => Ufunc::Fmin,
+        Op::Equal => Ufunc::Equal,
+        Op::NotEqual => Ufunc::NotEqual,
+        Op::Less => Ufunc::Less,
+        Op::LessEqual => Ufunc::LessEqual,
+        Op::Greater => Ufunc::Greater,
+        Op::GreaterEqual => Ufunc::GreaterEqual,
+        Op::LogicalAnd => Ufunc::LogicalAnd,
+        Op::LogicalOr => Ufunc::LogicalOr,
+        Op::LogicalXor => Ufunc::LogicalXor,
+        Op::LogicalNot => Ufunc::LogicalNot,
+        Op::Subtract => Ufunc::Subtract,
+        Op::FloorDivide => Ufunc::FloorDivide,
+        Op::Remainder => Ufunc::Remainder,
+        Op::Fmod => Ufunc::Fmod,
+        Op::Power => Ufunc::Power,
+        Op::Negative => Ufunc::Negative,
+        Op::Positive => Ufunc::Positive,
+        Op::Conjugate => Ufunc::Conjugate,
+        Op::Absolute => Ufunc::Absolute,
+        Op::Sign => Ufunc::Sign,
+        Op::Square => Ufunc::Square,
+        Op::BitwiseAnd => Ufunc::BitwiseAnd,
+        Op::BitwiseOr => Ufunc::BitwiseOr,
+        Op::BitwiseXor => Ufunc::BitwiseXor,
+        Op::Invert => Ufunc::Invert,
+        Op::LeftShift => Ufunc::LeftShift,
+        Op::RightShift => Ufunc::RightShift,
+        Op::Gcd => Ufunc::Gcd,
+        Op::Lcm => Ufunc::Lcm,
+        Op::BitwiseCount => Ufunc::BitwiseCount,
+        Op::Divide => Ufunc::Divide,
+        Op::FloatPower => Ufunc::FloatPower,
+        Op::Arctan2 => Ufunc::Arctan2,
+        Op::Hypot => Ufunc::Hypot,
+        Op::Copysign => Ufunc::Copysign,
+        Op::Heaviside => Ufunc::Heaviside,
+        Op::Logaddexp => Ufunc::Logaddexp,
+        Op::Logaddexp2 => Ufunc::Logaddexp2,
+        Op::Nextafter => Ufunc::Nextafter,
+        Op::Spacing => Ufunc::Spacing,
+        Op::Sqrt => Ufunc::Sqrt,
+        Op::Cbrt => Ufunc::Cbrt,
+        Op::Exp => Ufunc::Exp,
+        Op::Exp2 => Ufunc::Exp2,
+        Op::Expm1 => Ufunc::Expm1,
+        Op::Log => Ufunc::Log,
+        Op::Log2 => Ufunc::Log2,
+        Op::Log10 => Ufunc::Log10,
+        Op::Log1p => Ufunc::Log1p,
+        Op::Sin => Ufunc::Sin,
+        Op::Cos => Ufunc::Cos,
+        Op::Tan => Ufunc::Tan,
+        Op::Arcsin => Ufunc::Arcsin,
+        Op::Arccos => Ufunc::Arccos,
+        Op::Arctan => Ufunc::Arctan,
+        Op::Sinh => Ufunc::Sinh,
+        Op::Cosh => Ufunc::Cosh,
+        Op::Tanh => Ufunc::Tanh,
+        Op::Arcsinh => Ufunc::Arcsinh,
+        Op::Arccosh => Ufunc::Arccosh,
+        Op::Arctanh => Ufunc::Arctanh,
+        Op::Deg2rad => Ufunc::Deg2rad,
+        Op::Radians => Ufunc::Radians,
+        Op::Rad2deg => Ufunc::Rad2deg,
+        Op::Degrees => Ufunc::Degrees,
+        Op::Fabs => Ufunc::Fabs,
+        Op::Signbit => Ufunc::Signbit,
+        Op::Reciprocal => Ufunc::Reciprocal,
+        Op::Floor => Ufunc::Floor,
+        Op::Ceil => Ufunc::Ceil,
+        Op::Trunc => Ufunc::Trunc,
+        Op::Rint => Ufunc::Rint,
+        Op::Isnan => Ufunc::Isnan,
+        Op::Isinf => Ufunc::Isinf,
+        Op::Isfinite => Ufunc::Isfinite,
+    }
+}
+
 /// `op` by numers' core on its own arrays: the arguments go in as [`numers::DynArray`]s and the
 /// result comes back as a numers array, with no NumPy array on the way. `None` where the core has
 /// no loop, NumPy has rules of its own or warns about a failed element; [`call`] goes on then.
@@ -320,25 +409,31 @@ unsafe fn by_core(
     out: Option<*mut PyObject>,
 ) -> Option<*mut PyObject> {
     use numers::DType;
-    use numers::ufunc::{Arg, Ufunc};
+    use numers::ufunc::Arg;
 
     use crate::bridge::{operand, to_python, type_num};
 
+    #[derive(Clone, Copy)]
     enum Given {
         Array(usize),
         Int(i64),
         Float(f64),
     }
     unsafe {
-        let f = *Ufunc::ALL.iter().find(|u| u.name() == op.name())?;
+        if args.len() > 2 {
+            return None;
+        }
+        let f = op_to_ufunc(op);
         // Each array with the usual type number: NumPy has rules of its own for `long long`.
         let usual = |x: *mut PyObject| {
             let (a, num) = operand(Borrowed::from_ptr(py, x).as_any())?;
             (type_num(a.dtype()) == Some(num)).then_some(a)
         };
-        let (mut arrays, mut given) = (Vec::with_capacity(2), Vec::with_capacity(2));
-        for &x in args {
-            given.push(if ffi::PyLong_CheckExact(x) != 0 {
+        let mut arrays: [Option<numers::DynArray>; 2] = [None, None];
+        let mut n_arrays = 0usize;
+        let mut given = [Given::Int(0); 2];
+        for (idx, &x) in args.iter().enumerate() {
+            given[idx] = if ffi::PyLong_CheckExact(x) != 0 {
                 let mut overflow = 0;
                 let v = ffi::PyLong_AsLongLongAndOverflow(x, &mut overflow);
                 if overflow != 0 {
@@ -348,22 +443,28 @@ unsafe fn by_core(
             } else if ffi::PyFloat_CheckExact(x) != 0 {
                 Given::Float(ffi::PyFloat_AsDouble(x))
             } else {
-                arrays.push(usual(x)?);
-                Given::Array(arrays.len() - 1)
-            });
+                arrays[n_arrays] = Some(usual(x)?);
+                let slot = n_arrays;
+                n_arrays += 1;
+                Given::Array(slot)
+            };
         }
-        if arrays.iter().all(|a| a.ndim() == 0) {
+        if arrays[..n_arrays]
+            .iter()
+            .all(|a| a.as_ref().unwrap().ndim() == 0)
+        {
             return None; // NumPy returns a scalar
         }
-        let argv: Vec<Arg> = given
-            .iter()
-            .map(|g| match *g {
-                Given::Array(i) => Arg::Array(&arrays[i]),
+        let mut argv_storage = [Arg::Int(0), Arg::Int(0)];
+        for (i, g) in given[..args.len()].iter().enumerate() {
+            argv_storage[i] = match *g {
+                Given::Array(slot) => Arg::Array(arrays[slot].as_ref().unwrap()),
                 Given::Int(v) => Arg::Int(v),
                 Given::Float(v) => Arg::Float(v),
-            })
-            .collect();
-        let (run, _) = f.types(&argv)?;
+            };
+        }
+        let argv = &argv_storage[..args.len()];
+        let (run, _) = f.types(argv)?;
         let float = matches!(run, DType::F32 | DType::F64);
         // ponytail: a Python float out of float32's range: NumPy warns "overflow encountered in
         // cast" for it, and its logical loops see 1e-46 as true; the core has neither yet, so
@@ -371,7 +472,7 @@ unsafe fn by_core(
         let lost =
             |v: f64| (v.is_finite() && (v as f32).is_infinite()) || (v != 0.0 && v as f32 == 0.0);
         if run == DType::F32
-            && given
+            && given[..args.len()]
                 .iter()
                 .any(|g| matches!(*g, Given::Float(v) if lost(v)))
         {
@@ -390,9 +491,16 @@ unsafe fn by_core(
         if reports {
             PY_UFUNC_API.PyUFunc_clearfperr(py);
         }
-        let large = arrays.iter().any(|a| a.len() >= DETACH_FROM);
-        let run = || numers::ufunc::call(f, &argv, target.as_ref());
-        let done = if large { py.detach(run) } else { run() }.ok()?;
+        let large = arrays[..n_arrays]
+            .iter()
+            .any(|a| a.as_ref().unwrap().len() >= DETACH_FROM);
+        let run_call = || numers::ufunc::call(f, argv, target.as_ref());
+        let done = if large {
+            py.detach(run_call)
+        } else {
+            run_call()
+        }
+        .ok()?;
         if done.failed {
             return None;
         }
