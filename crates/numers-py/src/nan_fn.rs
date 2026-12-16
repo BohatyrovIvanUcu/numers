@@ -15,7 +15,9 @@ use numers::{DType, DynArray};
 
 use crate::array::{Types, fields};
 use crate::bridge::type_num;
-use crate::create_fn::{core_array, core_result, core_run};
+use crate::create_fn::{
+    core_array, core_array_num, core_result, core_result_like, core_run, core_usual,
+};
 use crate::function::{Named, arguments};
 use crate::linalg::watched;
 use crate::operand::{Kind, Operand, with_type};
@@ -63,7 +65,7 @@ unsafe fn nan_reduce_core(
     p: Params,
 ) -> Output {
     unsafe {
-        let a = core_array(py, obj)?;
+        let (a, num) = core_array_num(py, obj)?;
         if a.ndim() == 0 {
             return None;
         }
@@ -71,7 +73,7 @@ unsafe fn nan_reduce_core(
         if !float && let Some(r) = reduction(what) {
             return reduce::reduce(py, t, r, obj, p);
         }
-        if !p.dtype.is_null() && !is_dtype(py, p.dtype, type_num(a.dtype())?) {
+        if !p.dtype.is_null() && !is_dtype(py, p.dtype, num) {
             return None;
         }
         let lost = lost_axes(p.axis, a.ndim())?;
@@ -94,7 +96,7 @@ unsafe fn nan_reduce_core(
         if errors != 0 && (t.report)(c"reduce".as_ptr(), errors) < 0 {
             return Some(null_mut());
         }
-        core_result(py, Ok(out), true)
+        core_result_like(py, Ok(out), Some((a.dtype(), num)), true)
     }
 }
 
@@ -772,7 +774,7 @@ unsafe fn average_core(
     keepdims: bool,
 ) -> Output {
     unsafe {
-        let a = core_array(py, a_obj)?;
+        let a = core_usual(py, a_obj)?;
         let ndim = a.ndim();
         let pair = |avg: *mut PyObject, sow: Output| -> Output {
             match sow {
@@ -798,7 +800,7 @@ unsafe fn average_core(
             let sow = nan_dyn::average_count(&a, &lost[..ndim], keepdims);
             return pair(avg, core_result(py, sow, true));
         }
-        let w = match core_array(py, weights) {
+        let w = match core_usual(py, weights) {
             Some(w) => w,
             None => {
                 let values = flat_weights(weights)?;
@@ -1282,15 +1284,20 @@ unsafe fn array_api_cumulative(
         }
         let include_initial = flag(include_initial)?;
         if t.native {
-            let a = core_array(py, x)?;
+            let (a, num) = core_array_num(py, x)?;
             let ax = match core_axis(axis, a.ndim())? {
                 Some(ax) => ax,
                 None if a.ndim() > 1 => return None,
                 None => 0,
             };
             let sum = numers::sort_dyn::sum_dtype(a.dtype()).ok()?;
+            let sum_num = if sum == a.dtype() {
+                num
+            } else {
+                type_num(sum)?
+            };
             let dtype = none_is_null(dtype);
-            if !dtype.is_null() && !is_dtype(py, dtype, type_num(sum)?) {
+            if !dtype.is_null() && !is_dtype(py, dtype, sum_num) {
                 return None;
             }
             let float = is_float(&a);
@@ -1308,7 +1315,7 @@ unsafe fn array_api_cumulative(
             if errors != 0 && (t.report)(c"accumulate".as_ptr(), errors) < 0 {
                 return Some(null_mut());
             }
-            return core_result(py, result, false);
+            return core_result_like(py, result, Some((sum, sum_num)), false);
         }
         let a = array(t, x)?;
         let axis = none_is_null(axis);

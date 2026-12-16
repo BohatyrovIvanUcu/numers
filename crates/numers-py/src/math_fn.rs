@@ -13,7 +13,9 @@ use numers::math_dyn;
 use numers::{DType, DynArray};
 
 use crate::array::{Types, fields};
-use crate::create_fn::{CoreValue, core_array, core_result, core_run, core_value};
+use crate::create_fn::{
+    CoreValue, core_array, core_array_num, core_result, core_result_like, core_run, core_value,
+};
 use crate::function::{Named, arguments};
 use crate::operand::{Kind, Operand, Weight, with_type};
 use crate::reduce::{flag, integer};
@@ -61,7 +63,7 @@ pub unsafe fn round(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
             return None;
         }
         if t.native {
-            let a = core_array(py, a)?;
+            let (a, num) = core_array_num(py, a)?;
             let decimals = if decimals.is_null() {
                 0
             } else {
@@ -75,7 +77,7 @@ pub unsafe fn round(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
             if watch && PY_UFUNC_API.PyUFunc_getfperr(py) != 0 {
                 return None; // NumPy warns
             }
-            return core_result(py, result, false);
+            return core_result_like(py, result, Some((a.dtype(), num)), false);
         }
         let a = array(t, a)?;
         let decimals = if decimals.is_null() {
@@ -297,12 +299,12 @@ pub unsafe fn nan_to_num(
             Some(float_arg(neginf)?)
         };
         if t.native {
-            let a = core_array(py, x)?;
+            let (a, num) = core_array_num(py, x)?;
             if do_copy {
                 let result = core_run(py, a.len(), || {
                     math_dyn::nan_to_num(&a, nan_val, posinf_val, neginf_val)
                 });
-                return core_result(py, result, false);
+                return core_result_like(py, result, Some((a.dtype(), num)), false);
             }
             if ffi::Py_TYPE(x) != t.native_type {
                 return None;

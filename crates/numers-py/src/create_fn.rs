@@ -32,12 +32,28 @@ type Output = Option<*mut PyObject>;
 /// An array for the core: a numers array, or a NumPy array that numers keeps without a copy, of a
 /// type the core knows and with NumPy's usual type number for it. `None` for anything else, which
 /// NumPy then gets.
-pub(crate) unsafe fn core_array(py: Python<'_>, obj: *mut PyObject) -> Option<DynArray> {
+pub(crate) unsafe fn core_usual(py: Python<'_>, obj: *mut PyObject) -> Option<DynArray> {
+    let (a, num) = unsafe { core_array_num(py, obj) }?;
+    (type_num(a.dtype())? == num).then_some(a)
+}
+
+/// [`core_usual`], with any type number NumPy has for the type (`long long` too), and that number.
+/// For results that do not mix types: those of the type of the input keep its number.
+pub(crate) unsafe fn core_array_num(
+    py: Python<'_>,
+    obj: *mut PyObject,
+) -> Option<(DynArray, c_int)> {
     if obj.is_null() {
         return None;
     }
     let (a, num) = operand(unsafe { Borrowed::from_ptr(py, obj) }.as_any())?;
-    (type_num(a.dtype())? == num).then_some(a)
+    type_num(a.dtype())?;
+    Some((a, num))
+}
+
+/// [`core_array_num`] without the number.
+pub(crate) unsafe fn core_array(py: Python<'_>, obj: *mut PyObject) -> Option<DynArray> {
+    unsafe { core_array_num(py, obj) }.map(|(a, _)| a)
 }
 
 /// A value for the core: a Python `int` or `float`, which takes the type of what it meets
@@ -76,7 +92,7 @@ pub(crate) unsafe fn core_value(py: Python<'_>, obj: *mut PyObject) -> Option<Co
             let b = RawBool::from(obj == ffi::Py_True());
             return Some(CoreValue::Array(DynArray::from_vec(vec![b], &[]).ok()?));
         }
-        core_array(py, obj).map(CoreValue::Array)
+        core_usual(py, obj).map(CoreValue::Array)
     }
 }
 
@@ -118,8 +134,19 @@ pub(crate) unsafe fn core_result(
     result: numers::Result<DynArray>,
     scalar: bool,
 ) -> Output {
+    unsafe { core_result_like(py, result, None, scalar) }
+}
+
+/// [`core_result`], with NumPy's type number `like.1` if the result is of type `like.0`.
+pub(crate) unsafe fn core_result_like(
+    py: Python<'_>,
+    result: numers::Result<DynArray>,
+    like: Option<(DType, c_int)>,
+    scalar: bool,
+) -> Output {
     let a = result.ok()?;
-    Some(to_python(py, a, None, scalar).map_or_else(
+    let num = like.filter(|&(d, _)| d == a.dtype()).map(|(_, n)| n);
+    Some(to_python(py, a, num, scalar).map_or_else(
         |e| {
             e.restore(py);
             null_mut()
@@ -129,11 +156,15 @@ pub(crate) unsafe fn core_result(
 }
 
 /// [`core_result`] of several arrays, as a tuple.
-pub(crate) unsafe fn core_tuple(py: Python<'_>, result: numers::Result<Vec<DynArray>>) -> Output {
+pub(crate) unsafe fn core_tuple(
+    py: Python<'_>,
+    result: numers::Result<Vec<DynArray>>,
+    num: Option<c_int>,
+) -> Output {
     let arrays = result.ok()?;
     let mut out = Vec::with_capacity(arrays.len());
     for a in arrays {
-        match to_python(py, a, None, false) {
+        match to_python(py, a, num, false) {
             Ok(obj) => out.push(obj.into_ptr()),
             Err(e) => {
                 for p in out {
@@ -391,13 +422,16 @@ unsafe fn like_filled(
             return None;
         }
         if t.native {
-            let a = core_array(py, a_obj)?;
+            let (a, num) = core_array_num(py, a_obj)?;
             let shape = if none_is_null(shape_obj).is_null() {
                 a.shape().to_vec()
             } else {
                 parse_shape(shape_obj)?
             };
             let dtype = core_dtype(py, dtype_obj, a.dtype())?;
+            let like = none_is_null(dtype_obj)
+                .is_null()
+                .then_some((a.dtype(), num));
             let order = core_order(order_obj, true)?;
             let result = match fill {
                 FillKind::One => create_dyn::ones_like(&a, dtype, order, &shape),
@@ -405,7 +439,7 @@ unsafe fn like_filled(
                     create_dyn::zeros_like(&a, dtype, order, &shape)
                 }
             };
-            return core_result(py, result, false);
+            return core_result_like(py, result, like, false);
         }
         let a = array(t, a_obj)?;
         let shape = if none_is_null(shape_obj).is_null() {
@@ -562,20 +596,20 @@ pub unsafe fn full_like(
             return None;
         }
         if t.native {
-            let a = core_array(py, a_obj)?;
+            let (a, num) = core_array_num(py, a_obj)?;
             let shape = if none_is_null(shape_obj).is_null() {
                 a.shape().to_vec()
             } else {
                 parse_shape(shape_obj)?
             };
             let dtype = core_dtype(py, dtype_obj, a.dtype())?;
+            let like = none_is_null(dtype_obj)
+                .is_null()
+                .then_some((a.dtype(), num));
             let order = core_order(order_obj, true)?;
             let value = core_value(py, fill_obj)?;
-            return core_result(
-                py,
-                create_dyn::full_like(&a, value.arg(), dtype, order, &shape),
-                false,
-            );
+            let result = create_dyn::full_like(&a, value.arg(), dtype, order, &shape);
+            return core_result_like(py, result, like, false);
         }
         let a = array(t, a_obj)?;
         let shape = if none_is_null(shape_obj).is_null() {
@@ -1123,8 +1157,9 @@ unsafe fn tril_triu(
             isize::try_from(integer(k_o)?).ok()?
         };
         if t.native {
-            let a = core_array(py, m_o)?;
-            return core_result(py, create_dyn::tril(&a, k, upper), false);
+            let (a, num) = core_array_num(py, m_o)?;
+            let result = create_dyn::tril(&a, k, upper);
+            return core_result_like(py, result, Some((a.dtype(), num)), false);
         }
         let a = array(t, m_o)?;
         let shape = a.shape();
@@ -1173,8 +1208,9 @@ pub unsafe fn diag(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
             isize::try_from(integer(k_o)?).ok()?
         };
         if t.native {
-            let a = core_array(py, v_o)?;
-            return core_result(py, create_dyn::diag(&a, k), false);
+            let (a, num) = core_array_num(py, v_o)?;
+            let result = create_dyn::diag(&a, k);
+            return core_result_like(py, result, Some((a.dtype(), num)), false);
         }
         let a = array(t, v_o)?;
         let shape = a.shape();
@@ -1218,8 +1254,9 @@ pub unsafe fn diagflat(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
             isize::try_from(integer(k_o)?).ok()?
         };
         if t.native {
-            let a = core_array(py, v_o)?;
-            return core_result(py, create_dyn::diagflat(&a, k), false);
+            let (a, num) = core_array_num(py, v_o)?;
+            let result = create_dyn::diagflat(&a, k);
+            return core_result_like(py, result, Some((a.dtype(), num)), false);
         }
         let a = array(t, v_o)?;
         let shape = a.shape();
@@ -1359,11 +1396,17 @@ pub unsafe fn meshgrid(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
         }
         if t.native {
             let mut xs = Vec::with_capacity(ndim);
+            let mut nums = Vec::with_capacity(ndim);
             for &obj in args {
-                xs.push(core_array(py, obj)?);
+                let (x, num) = core_array_num(py, obj)?;
+                xs.push(x);
+                nums.push(num);
+            }
+            if nums.iter().any(|&n| n != nums[0]) {
+                return None;
             }
             let refs: Vec<&DynArray> = xs.iter().collect();
-            return core_tuple(py, create_dyn::meshgrid(&refs, xy));
+            return core_tuple(py, create_dyn::meshgrid(&refs, xy), Some(nums[0]));
         }
         let mut ops = Vec::with_capacity(ndim);
         for &obj in args {
@@ -1470,7 +1513,7 @@ pub unsafe fn indices(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
         if t.native {
             let dtype = core_dtype(py, dtype_o, numers::index_dyn::POSITION)?;
             if sparse {
-                return core_tuple(py, create_dyn::indices_sparse(&dims, dtype));
+                return core_tuple(py, create_dyn::indices_sparse(&dims, dtype), None);
             }
             return core_result(py, create_dyn::indices(&dims, dtype), false);
         }
@@ -1538,7 +1581,7 @@ unsafe fn tri_indices_py(
     unsafe {
         if t.native {
             let pair = create_dyn::tri_indices(n, m, k, upper).map(|(r, c)| vec![r, c]);
-            return core_tuple(py, pair);
+            return core_tuple(py, pair, None);
         }
         let count = tri_indices_count(n, m, k, upper);
         let pos_type = Kind::POSITION.type_num();
@@ -1655,7 +1698,7 @@ pub unsafe fn triu_indices_from(
 unsafe fn diag_indices_py(py: Python<'_>, t: &Types, n: usize, ndim: usize) -> Output {
     unsafe {
         if t.native {
-            return core_tuple(py, create_dyn::diag_indices(n, ndim));
+            return core_tuple(py, create_dyn::diag_indices(n, ndim), None);
         }
         if ndim == 0 {
             return None;
