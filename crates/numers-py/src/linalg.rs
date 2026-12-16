@@ -351,7 +351,7 @@ pub unsafe fn via_method(
             ffi::PyTuple_Size(names)
         };
         let args = std::slice::from_raw_parts(args, (nargs + keywords) as usize);
-        if t.native {
+        if ffi::Py_TYPE(this) == t.native_type {
             // NumPy's views for all numers arrays, also out=, which comes back as itself.
             let mut seen = Vec::new();
             let all = std::iter::once(&this)
