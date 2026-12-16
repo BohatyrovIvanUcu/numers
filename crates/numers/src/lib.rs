@@ -53,6 +53,7 @@ mod print;
 mod random;
 mod random_dist;
 mod reduce;
+pub mod reductions;
 mod shape;
 mod sort;
 pub mod ufunc;
