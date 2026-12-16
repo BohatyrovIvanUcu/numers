@@ -3413,13 +3413,13 @@ unsafe fn to_array_core(
             let es = op.elements(shape);
             let cur = memory_order(shape, &[&es[..op.ndim]]);
             let order_ok = in_order(order, f.flags);
-            if copy_opt != Some(true)
-                && op.kind == dst_kind
-                && op.type_num == dst_type
-                && order_ok
-                && op.ndim >= ndmin
-            {
-                return Some(return_existing_or_view(py, t, a_o));
+            if copy_opt != Some(true) && op.kind == dst_kind && order_ok && op.ndim >= ndmin {
+                if op.type_num == dst_type {
+                    return Some(return_existing_or_view(py, t, a_o));
+                }
+                // An equivalent dtype, such as long and longlong: a view with the one asked for.
+                let descr = PY_ARRAY_API.PyArray_DescrFromType(py, dst_type);
+                return Some(PY_ARRAY_API.PyArray_View(py, a_o.cast(), descr, t.array));
             }
             if copy_opt == Some(false) {
                 return None;
@@ -3430,22 +3430,40 @@ unsafe fn to_array_core(
             let f_out = fortran_out(order, f.flags, cur);
             return alloc_converted(py, t, &op, dst_kind, dst_type, f_out, target_ndim);
         }
-        let mut arena = Arena::default();
-        let op = arena.get(py, t, a_o)?;
-        let target_ndim = op.ndim.max(ndmin);
-        if target_ndim == 0 || target_ndim > MAX_NDIM {
+        let sequence = ffi::PyList_CheckExact(a_o) != 0 || ffi::PyTuple_CheckExact(a_o) != 0;
+        if !sequence && (ndmin == 0 || Operand::new(py, t, a_o).is_none()) {
             return None;
         }
-        let (dst_kind, dst_type) = parse_dtype(py, dtype_o, (op.kind, op.type_num))?;
-        alloc_converted(
-            py,
-            t,
-            &op,
-            dst_kind,
-            dst_type,
-            order == OrderOpt::F,
-            target_ndim,
-        )
+        let descr = match none_is_null(dtype_o).is_null() {
+            true => null_mut(),
+            false => {
+                let (_, type_num) = parse_dtype(py, dtype_o, (Kind::F64, 0))?;
+                PY_ARRAY_API.PyArray_DescrFromType(py, type_num)
+            }
+        };
+        // NumPy coerces into the dtype, so values it cannot hold raise as there. Its errors stand:
+        // trying again would run the `__len__` and `__getitem__` of the items a second time.
+        let arr = PY_ARRAY_API.PyArray_FromAny(py, a_o, descr, 0, 0, 0, null_mut());
+        if arr.is_null() {
+            return Some(arr);
+        }
+        let out = match fields(t, arr).and_then(|f| Operand::from_array(f)) {
+            Some(op) if op.ndim.max(ndmin) > 0 && op.ndim.max(ndmin) <= MAX_NDIM => {
+                let target_ndim = op.ndim.max(ndmin);
+                alloc_converted(
+                    py,
+                    t,
+                    &op,
+                    op.kind,
+                    op.type_num,
+                    order == OrderOpt::F,
+                    target_ndim,
+                )
+            }
+            _ => None,
+        };
+        ffi::Py_DECREF(arr);
+        out
     }
 }
 
