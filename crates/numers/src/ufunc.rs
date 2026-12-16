@@ -343,7 +343,9 @@ impl Ufunc {
                 _ => None,
             })
         };
-        let run = if !self.wants_float() || is_float(common) {
+        let run = if self == Ufunc::FloatPower {
+            DType::F64 // float_power always works in float64
+        } else if !self.wants_float() || is_float(common) {
             common
         } else if self == Ufunc::Divide {
             DType::F64
@@ -572,11 +574,15 @@ pub fn call(op: Ufunc, args: &[Arg], out: Option<&DynArray>) -> Result<Done> {
         });
     }
 
-    // A new array, laid out as the inputs are (NumPy's "K" order).
-    let order = axis_order(
-        ndim,
-        &strides.each_ref().map(|s| &s[..ndim])[..inputs.len()],
-    );
+    // A new array, laid out as the arrays given are (NumPy's "K" order): the converted copies
+    // are all in C order.
+    let mut given = [[0isize; MAX_NDIM]; 2];
+    for (s, a) in given.iter_mut().zip(args) {
+        if let Arg::Array(a) = a {
+            *s = broadcast_strides(a.shape(), &a.element_strides()[..a.ndim()], shape)?;
+        }
+    }
+    let order = axis_order(ndim, &given.each_ref().map(|s| &s[..ndim])[..inputs.len()]);
     let order = &order[..ndim];
     let laid: Vec<usize> = order.iter().map(|&a| shape[a]).collect();
     let mut back = [0; MAX_NDIM];
@@ -647,6 +653,10 @@ mod tests {
             Some((DType::F64, DType::F64))
         );
         assert_eq!(t(Ufunc::Sqrt, &[Arg::Array(&u8a)]), None); // float16
+        assert_eq!(
+            t(Ufunc::FloatPower, &[Arg::Array(&f32a), Arg::Array(&f32a)]),
+            Some((DType::F64, DType::F64))
+        );
     }
 
     #[test]
@@ -686,6 +696,9 @@ mod tests {
         let f = arr(vec![1.0f64, 2.0, 3.0, 4.0], &[2, 2]).t();
         let done = call(Ufunc::Negative, &[Arg::Array(&f)], None).unwrap();
         assert!(done.array.is_f_contiguous());
+        let i = arr(vec![1i16, 2, 3, 4], &[2, 2]).t(); // converted to float32 first
+        let done = call(Ufunc::Sqrt, &[Arg::Array(&i)], None).unwrap();
+        assert!(done.array.is_f_contiguous() && !done.array.is_c_contiguous());
 
         let z = arr(vec![1i32, 0], &[2]);
         let done = call(Ufunc::FloorDivide, &[Arg::Array(&z), Arg::Array(&z)], None).unwrap();

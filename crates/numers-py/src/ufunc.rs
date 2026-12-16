@@ -309,6 +309,116 @@ pub fn common(op: Op, args: &[Operand]) -> Option<(Kind, c_int)> {
     Some((kind, type_num))
 }
 
+/// `op` by numers' core on its own arrays: the arguments go in as [`numers::DynArray`]s and the
+/// result comes back as a numers array, with no NumPy array on the way. `None` where the core has
+/// no loop, NumPy has rules of its own or warns about a failed element; [`call`] goes on then.
+unsafe fn by_core(
+    py: Python<'_>,
+    t: &Types,
+    op: Op,
+    args: &[*mut PyObject],
+    out: Option<*mut PyObject>,
+) -> Option<*mut PyObject> {
+    use numers::DType;
+    use numers::ufunc::{Arg, Ufunc};
+
+    use crate::bridge::{operand, to_python, type_num};
+
+    enum Given {
+        Array(usize),
+        Int(i64),
+        Float(f64),
+    }
+    unsafe {
+        let f = *Ufunc::ALL.iter().find(|u| u.name() == op.name())?;
+        // Each array with the usual type number: NumPy has rules of its own for `long long`.
+        let usual = |x: *mut PyObject| {
+            let (a, num) = operand(Borrowed::from_ptr(py, x).as_any())?;
+            (type_num(a.dtype()) == Some(num)).then_some(a)
+        };
+        let (mut arrays, mut given) = (Vec::with_capacity(2), Vec::with_capacity(2));
+        for &x in args {
+            given.push(if ffi::PyLong_CheckExact(x) != 0 {
+                let mut overflow = 0;
+                let v = ffi::PyLong_AsLongLongAndOverflow(x, &mut overflow);
+                if overflow != 0 {
+                    return None;
+                }
+                Given::Int(v)
+            } else if ffi::PyFloat_CheckExact(x) != 0 {
+                Given::Float(ffi::PyFloat_AsDouble(x))
+            } else {
+                arrays.push(usual(x)?);
+                Given::Array(arrays.len() - 1)
+            });
+        }
+        if arrays.iter().all(|a| a.ndim() == 0) {
+            return None; // NumPy returns a scalar
+        }
+        let argv: Vec<Arg> = given
+            .iter()
+            .map(|g| match *g {
+                Given::Array(i) => Arg::Array(&arrays[i]),
+                Given::Int(v) => Arg::Int(v),
+                Given::Float(v) => Arg::Float(v),
+            })
+            .collect();
+        let (run, _) = f.types(&argv)?;
+        let float = matches!(run, DType::F32 | DType::F64);
+        // ponytail: a Python float out of float32's range: NumPy warns "overflow encountered in
+        // cast" for it, and its logical loops see 1e-46 as true; the core has neither yet, so
+        // NumPy's path takes those.
+        let lost =
+            |v: f64| (v.is_finite() && (v as f32).is_infinite()) || (v != 0.0 && v as f32 == 0.0);
+        if run == DType::F32
+            && given
+                .iter()
+                .any(|g| matches!(*g, Given::Float(v) if lost(v)))
+        {
+            return None;
+        }
+        if op == Op::Power && float {
+            return None; // NumPy's special loops for some exponents
+        }
+        let target = match out {
+            None => None,
+            // `out` may be an input, which NumPy needs unchanged if it has to take over.
+            Some(_) if op.may_repeat() => return None,
+            Some(o) => Some(usual(o)?),
+        };
+        let reports = f.reports() && float;
+        if reports {
+            PY_UFUNC_API.PyUFunc_clearfperr(py);
+        }
+        let large = arrays.iter().any(|a| a.len() >= DETACH_FROM);
+        let run = || numers::ufunc::call(f, &argv, target.as_ref());
+        let done = if large { py.detach(run) } else { run() }.ok()?;
+        if done.failed {
+            return None;
+        }
+        if reports {
+            let errors = PY_UFUNC_API.PyUFunc_getfperr(py);
+            if errors != 0 && op.may_repeat() {
+                return None;
+            }
+            // Warns, raises or stays silent, as `errstate` says.
+            if errors != 0 && (t.report)(op.name().as_ptr(), errors) < 0 {
+                return Some(null_mut());
+            }
+        }
+        if let Some(o) = out {
+            return Some(ffi::Py_NewRef(o));
+        }
+        Some(to_python(py, done.array, None, false).map_or_else(
+            |e| {
+                e.restore(py);
+                null_mut()
+            },
+            Bound::into_ptr,
+        ))
+    }
+}
+
 /// Computes `op` in Rust. `None` means that NumPy has to do it; no Python error is set then.
 pub unsafe fn call(
     py: Python<'_>,
@@ -318,6 +428,11 @@ pub unsafe fn call(
     out: Option<*mut PyObject>,
 ) -> Option<*mut PyObject> {
     unsafe {
+        if t.native
+            && let Some(done) = by_core(py, t, op, args, out)
+        {
+            return Some(done);
+        }
         // Up to two operands, the second slot of a unary operation is never looked at.
         let mut operands = [
             Operand::new(py, t, args[0])?,
@@ -1263,6 +1378,33 @@ pub fn _ran_in_rust(
     // SAFETY: all are valid objects; a non-null result is a reference we own.
     unsafe {
         match call(py, t, op, &ptrs, out.map(|o| o.as_ptr())) {
+            Some(result) if result.is_null() => Err(PyErr::fetch(py)),
+            Some(result) => {
+                ffi::Py_DECREF(result);
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+}
+
+/// For the tests: whether numers' core computes this call on its own arrays ([`by_core`]).
+#[pyfunction]
+#[pyo3(signature = (name, *args, out = None))]
+pub fn _by_core(
+    py: Python<'_>,
+    name: &str,
+    args: &Bound<'_, PyTuple>,
+    out: Option<Bound<'_, PyAny>>,
+) -> PyResult<bool> {
+    let op = Op::ALL
+        .iter()
+        .find(|op| op.name().to_bytes() == name.as_bytes());
+    let op = *op.ok_or_else(|| PyTypeError::new_err("not a ufunc of the core"))?;
+    let ptrs: Vec<_> = args.iter().map(|x| x.as_ptr()).collect();
+    // SAFETY: all are valid objects; a non-null result is a reference we own.
+    unsafe {
+        match by_core(py, types(py), op, &ptrs, out.map(|o| o.as_ptr())) {
             Some(result) if result.is_null() => Err(PyErr::fetch(py)),
             Some(result) => {
                 ffi::Py_DECREF(result);

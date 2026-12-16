@@ -386,6 +386,9 @@ impl DynArray {
 /// Strides, in bytes, of a contiguous array.
 pub fn contiguous_strides(shape: &[usize], size: usize, order: Order) -> [isize; MAX_NDIM] {
     let mut strides = [0; MAX_NDIM];
+    if shape.contains(&0) {
+        return strides; // as NumPy 2 lays out an empty array
+    }
     let mut step = size as isize;
     let mut set = |i: usize| {
         strides[i] = step;

@@ -13,12 +13,20 @@ use crate::native::{NativeArray, wrap};
 /// The array in `obj` as a [`DynArray`] on the same memory: a numers array as it is, a NumPy array
 /// of a type numers keeps without a copy. `None` for anything else.
 pub fn dyn_array(obj: &Bound<'_, PyAny>) -> Option<DynArray> {
+    operand(obj).map(|(a, _)| a)
+}
+
+/// [`dyn_array`], with NumPy's type number of the elements, which tells `long` from `long long`.
+pub fn operand(obj: &Bound<'_, PyAny>) -> Option<(DynArray, c_int)> {
+    let of = |a: &Bound<'_, NativeArray>| {
+        let a = a.borrow();
+        (a.inner.clone(), a.type_num())
+    };
     if let Ok(a) = obj.cast::<NativeArray>() {
-        return Some(a.borrow().inner.clone());
+        return Some(of(a));
     }
     let ours = wrap(obj.py(), obj, &Default::default()).ok()?;
-    let a = ours.cast::<NativeArray>().ok()?;
-    Some(a.borrow().inner.clone())
+    Some(of(ours.cast::<NativeArray>().ok()?))
 }
 
 /// NumPy's usual type number for a type numers keeps.

@@ -99,3 +99,15 @@ def test_libraries():
     pd = pytest.importorskip("pandas")
     a = nn.arange(6.0).reshape(3, 2)
     assert pd.DataFrame(a).shape == (3, 2)
+
+
+def test_ufuncs_run_in_the_core():
+    from numers._numers import _by_core
+
+    a = nn.arange(6.0).reshape(2, 3)
+    i = nn.asarray(numpy.arange(6, dtype=numpy.int32))
+    assert _by_core("add", a, 1) and _by_core("sqrt", a) and _by_core("less", i, 2.5)
+    assert _by_core("add", numpy.arange(3.0), 1)  # NumPy's array in, numers' out
+    out = nn.zeros((2, 3))
+    assert _by_core("add", a, a, out=out) and out[1, 2] == 10.0
+    assert not _by_core("floor_divide", i, 0)  # NumPy warns about the zero

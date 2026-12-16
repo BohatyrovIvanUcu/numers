@@ -301,6 +301,16 @@ impl NativeArray {
         Ok(view.bind(py).clone())
     }
 
+    /// NumPy's type number of the elements: which of `long` and `long long` they are.
+    pub fn type_num(&self) -> c_int {
+        // SAFETY: `descr` is a NumPy dtype, alive as long as `self`.
+        unsafe {
+            (*self.descr.as_ptr().cast::<numpy::npyffi::PyArray_Descr>())
+                .fields
+                .type_num
+        }
+    }
+
     /// A numers array on `inner`, whose elements are NumPy's type `num`; `owns` if nothing else
     /// sees its storage.
     pub fn from_dyn(py: Python<'_>, inner: DynArray, num: c_int) -> PyResult<Bound<'_, PyAny>> {
