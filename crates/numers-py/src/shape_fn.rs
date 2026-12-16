@@ -11,7 +11,8 @@ use numers::raw::{
     broadcast_strides, copy_strided_c, copy_strided_f, copy_strided_to, repeat_raw, roll_raw,
     tile_raw,
 };
-use numers::{MAX_NDIM, broadcast_shapes};
+use numers::shape_dyn;
+use numers::{DynArray, MAX_NDIM, Order, broadcast_shapes};
 use numpy::npyffi::{
     NPY_ARRAY_ALIGNED, NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_WRITEABLE, PY_ARRAY_API, npy_intp,
 };
@@ -19,11 +20,12 @@ use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
 use crate::array::{Types, fields};
+use crate::bridge::{dyn_array, operand, to_python, type_num};
 use crate::function::{Named, arguments};
 use crate::operand::{Operand, Weight, common_number};
 use crate::reduce::{flag, integer};
 use crate::sort::{array, none_is_null, position, target, tuple};
-use crate::ufunc::new_array;
+use crate::ufunc::{DETACH_FROM, new_array};
 
 type Output = Option<*mut PyObject>;
 
@@ -124,6 +126,48 @@ pub(crate) unsafe fn parse_order_cf(obj: *mut PyObject) -> Option<bool> {
         } else {
             None
         }
+    }
+}
+
+/// Extracts a core [`DynArray`] and its NumPy type number when the type is non-opaque.
+unsafe fn dyn_operand(py: Python<'_>, obj: *mut PyObject) -> Option<(DynArray, c_int)> {
+    if obj.is_null() {
+        return None;
+    }
+    let (a, num) = unsafe { operand(Borrowed::from_ptr(py, obj).as_any())? };
+    type_num(a.dtype())?;
+    Some((a, num))
+}
+
+/// Converts `res` to a Python `NativeArray` while keeping `_keep` alive so `Arc::strong_count`
+/// accurately distinguishes views (`OWNDATA=False`) from fresh allocations (`OWNDATA=True`).
+unsafe fn to_py_keep(py: Python<'_>, res: DynArray, num: c_int, _keep: DynArray) -> *mut PyObject {
+    let out = to_python(py, res, Some(num), false).map_or_else(
+        |e| {
+            e.restore(py);
+            null_mut()
+        },
+        Bound::into_ptr,
+    );
+    drop(_keep);
+    out
+}
+
+unsafe fn parse_order_dyn(obj: *mut PyObject) -> Option<Order> {
+    unsafe { parse_order_cf(obj) }.map(|f| if f { Order::F } else { Order::C })
+}
+
+unsafe fn parse_isize_seq(obj: *mut PyObject) -> Option<Vec<isize>> {
+    unsafe {
+        if ffi::PyLong_CheckExact(obj) != 0 {
+            return Some(vec![integer(obj)? as isize]);
+        }
+        let items = extract_seq(obj)?;
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            out.push(integer(item)? as isize);
+        }
+        Some(out)
     }
 }
 
@@ -360,15 +404,22 @@ pub unsafe fn reshape(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
         if a_o.is_null() || shape_o.is_null() {
             return None;
         }
-        let a = array(t, a_o)?;
-        let total: usize = a.shape().iter().product();
-        let new_shape = resolve_new_shape(shape_o, total)?;
-        let f_order = parse_order_cf(order_o)?;
         let copy_opt = if none_is_null(copy_o).is_null() {
             None
         } else {
             Some(flag(copy_o)?)
         };
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            let new_shape = resolve_new_shape(shape_o, a.len())?;
+            let order = parse_order_dyn(order_o)?;
+            let res = shape_dyn::reshape(&a, &new_shape, order, copy_opt).ok()?;
+            return Some(to_py_keep(py, res, num, a));
+        }
+        let a = array(t, a_o)?;
+        let total: usize = a.shape().iter().product();
+        let new_shape = resolve_new_shape(shape_o, total)?;
+        let f_order = parse_order_cf(order_o)?;
         reshape_core(py, t, a_o, new_shape, f_order, copy_opt)
     }
 }
@@ -384,8 +435,6 @@ pub unsafe fn reshape_method(
             return None;
         }
         let a_o = args[0];
-        let a = array(t, a_o)?;
-        let total: usize = a.shape().iter().product();
         let mut order_o = null_mut();
         let mut copy_o = null_mut();
         for &(k, v) in named {
@@ -397,12 +446,30 @@ pub unsafe fn reshape_method(
                 return None;
             }
         }
-        let f_order = parse_order_cf(order_o)?;
         let copy_opt = if none_is_null(copy_o).is_null() {
             None
         } else {
             Some(flag(copy_o)?)
         };
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            let order = parse_order_dyn(order_o)?;
+            let total = a.len();
+            let new_shape = if args.len() == 2 {
+                resolve_new_shape(args[1], total)?
+            } else {
+                let mut raw = Vec::with_capacity(args.len() - 1);
+                for &item in &args[1..] {
+                    raw.push(integer(item)?);
+                }
+                resolve_dim_list(&raw, total)?
+            };
+            let res = shape_dyn::reshape(&a, &new_shape, order, copy_opt).ok()?;
+            return Some(to_py_keep(py, res, num, a));
+        }
+        let a = array(t, a_o)?;
+        let total: usize = a.shape().iter().product();
+        let f_order = parse_order_cf(order_o)?;
         let new_shape = if args.len() == 2 {
             resolve_new_shape(args[1], total)?
         } else {
@@ -422,6 +489,12 @@ pub unsafe fn ravel(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
         if a_o.is_null() {
             return None;
         }
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            let order = parse_order_dyn(order_o)?;
+            let res = shape_dyn::ravel(&a, order).ok()?;
+            return Some(to_py_keep(py, res, num, a));
+        }
         let a = array(t, a_o)?;
         let total: usize = a.shape().iter().product();
         let f_order = parse_order_cf(order_o)?;
@@ -438,6 +511,12 @@ pub unsafe fn flatten(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
         let [a_o, order_o] = arguments([c"a", c"order"], 2, args, named)?;
         if a_o.is_null() {
             return None;
+        }
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            let order = parse_order_dyn(order_o)?;
+            let res = shape_dyn::flatten(&a, order).ok()?;
+            return Some(to_py_keep(py, res, num, a));
         }
         let a = array(t, a_o)?;
         let total: usize = a.shape().iter().product();
@@ -515,6 +594,16 @@ pub unsafe fn transpose(
         if a_o.is_null() {
             return None;
         }
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            let axes = if none_is_null(axes_o).is_null() {
+                None
+            } else {
+                Some(parse_axes_seq(axes_o, a.ndim())?)
+            };
+            let res = shape_dyn::transpose(&a, axes.as_deref()).ok()?;
+            return Some(to_py_keep(py, res, num, a));
+        }
         let a = array(t, a_o)?;
         let axes = if none_is_null(axes_o).is_null() {
             None
@@ -536,6 +625,23 @@ pub unsafe fn transpose_method(
             return None;
         }
         let a_o = args[0];
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            let ndim = a.ndim();
+            let axes = if args.len() == 1 || (args.len() == 2 && args[1] == ffi::Py_None()) {
+                None
+            } else if args.len() == 2 && ffi::PyLong_CheckExact(args[1]) == 0 {
+                Some(parse_axes_seq(args[1], ndim)?)
+            } else {
+                let mut out = Vec::with_capacity(args.len() - 1);
+                for &item in &args[1..] {
+                    out.push(position(integer(item)?, ndim)?);
+                }
+                Some(out)
+            };
+            let res = shape_dyn::transpose(&a, axes.as_deref()).ok()?;
+            return Some(to_py_keep(py, res, num, a));
+        }
         let a = array(t, a_o)?;
         let axes = if args.len() == 1 || (args.len() == 2 && args[1] == ffi::Py_None()) {
             None
@@ -572,6 +678,11 @@ pub unsafe fn matrix_transpose(
         if x_o.is_null() {
             return None;
         }
+        if t.native {
+            let (a, num) = dyn_operand(py, x_o)?;
+            let res = shape_dyn::matrix_transpose(&a).ok()?;
+            return Some(to_py_keep(py, res, num, a));
+        }
         let a = array(t, x_o)?;
         if a.ndim < 2 {
             return None;
@@ -588,6 +699,12 @@ pub unsafe fn swapaxes(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
         if a_o.is_null() || ax1_o.is_null() || ax2_o.is_null() {
             return None;
         }
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            let res =
+                shape_dyn::swapaxes(&a, integer(ax1_o)? as isize, integer(ax2_o)? as isize).ok()?;
+            return Some(to_py_keep(py, res, num, a));
+        }
         let a = array(t, a_o)?;
         let ax1 = position(integer(ax1_o)?, a.ndim)?;
         let ax2 = position(integer(ax2_o)?, a.ndim)?;
@@ -602,6 +719,13 @@ pub unsafe fn moveaxis(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
         let [a_o, src_o, dst_o] = arguments([c"a", c"source", c"destination"], 3, args, named)?;
         if a_o.is_null() || src_o.is_null() || dst_o.is_null() {
             return None;
+        }
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            let src = parse_isize_seq(src_o)?;
+            let dst = parse_isize_seq(dst_o)?;
+            let res = shape_dyn::moveaxis(&a, &src, &dst).ok()?;
+            return Some(to_py_keep(py, res, num, a));
         }
         let a = array(t, a_o)?;
         let parse_one_or_many = |o: *mut PyObject| -> Option<Vec<usize>> {
@@ -644,13 +768,18 @@ pub unsafe fn rollaxis(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
         if a_o.is_null() || ax_o.is_null() {
             return None;
         }
-        let a = array(t, a_o)?;
-        let axis = position(integer(ax_o)?, a.ndim)?;
         let start = if start_o.is_null() {
             0isize
         } else {
             integer(start_o)? as isize
         };
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            let res = shape_dyn::rollaxis(&a, integer(ax_o)? as isize, start).ok()?;
+            return Some(to_py_keep(py, res, num, a));
+        }
+        let a = array(t, a_o)?;
+        let axis = position(integer(ax_o)?, a.ndim)?;
         let start = if start < 0 {
             (start + a.ndim as isize) as usize
         } else {
@@ -675,6 +804,16 @@ pub unsafe fn squeeze(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
         let [a_o, axis_o] = arguments([c"a", c"axis"], 2, args, named)?;
         if a_o.is_null() {
             return None;
+        }
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            let axes = if none_is_null(axis_o).is_null() {
+                None
+            } else {
+                Some(parse_isize_seq(axis_o)?)
+            };
+            let res = shape_dyn::squeeze(&a, axes.as_deref()).ok()?;
+            return Some(to_py_keep(py, res, num, a));
         }
         let (base, data, type_num, _, writeable, old_shape, old_strides) = raw_info(t, a_o)?;
         let ndim = old_shape.len();
@@ -718,6 +857,12 @@ pub unsafe fn expand_dims(
         let [a_o, axis_o] = arguments([c"a", c"axis"], 2, args, named)?;
         if a_o.is_null() || axis_o.is_null() {
             return None;
+        }
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            let axes = parse_isize_seq(axis_o)?;
+            let res = shape_dyn::expand_dims(&a, &axes).ok()?;
+            return Some(to_py_keep(py, res, num, a));
         }
         let (base, data, type_num, _, writeable, old_shape, old_strides) = raw_info(t, a_o)?;
         let axes = if ffi::PyLong_CheckExact(axis_o) != 0 {
@@ -781,6 +926,36 @@ unsafe fn atleast_nd(
     unsafe {
         if args.is_empty() {
             return None;
+        }
+        if t.native {
+            let mut out = Vec::with_capacity(args.len());
+            for &obj in args {
+                let Some((a, num)) = dyn_operand(py, obj) else {
+                    for p in out {
+                        ffi::Py_DECREF(p);
+                    }
+                    return None;
+                };
+                if a.ndim() >= target_nd && ffi::Py_TYPE(obj) == t.native_type {
+                    out.push(ffi::Py_NewRef(obj));
+                    continue;
+                }
+                let Ok(res) = shape_dyn::atleast_nd(&a, target_nd) else {
+                    for p in out {
+                        ffi::Py_DECREF(p);
+                    }
+                    return None;
+                };
+                let p = to_py_keep(py, res, num, a);
+                if p.is_null() {
+                    for q in out {
+                        ffi::Py_DECREF(q);
+                    }
+                    return Some(null_mut());
+                }
+                out.push(p);
+            }
+            return Some(if out.len() == 1 { out[0] } else { tuple(out) });
         }
         let mut out = Vec::with_capacity(args.len());
         for &obj in args {
@@ -907,6 +1082,15 @@ pub unsafe fn broadcast_to(
         if arr_o.is_null() || shape_o.is_null() {
             return None;
         }
+        if t.native {
+            if !subok_o.is_null() {
+                flag(subok_o)?;
+            }
+            let (a, num) = dyn_operand(py, arr_o)?;
+            let shape = parse_plain_shape(shape_o)?;
+            let res = shape_dyn::broadcast_to(&a, &shape).ok()?;
+            return Some(to_py_keep(py, res, num, a));
+        }
         if !subok_o.is_null() && !flag(subok_o)? {
             return None; // subok=False expects plain ndarray
         }
@@ -944,7 +1128,33 @@ pub unsafe fn broadcast_arrays(
                 return None;
             }
         }
-        if !subok || args.is_empty() {
+        if args.is_empty() {
+            return None;
+        }
+        if t.native {
+            let mut inputs = Vec::with_capacity(args.len());
+            for &o in args {
+                inputs.push(dyn_operand(py, o)?);
+            }
+            let refs: Vec<&DynArray> = inputs.iter().map(|(a, _)| a).collect();
+            let views = shape_dyn::broadcast_arrays(&refs).ok()?;
+            let mut out = Vec::with_capacity(views.len());
+            for (v, &(_, num)) in views.into_iter().zip(&inputs) {
+                match to_python(py, v, Some(num), false) {
+                    Ok(obj) => out.push(obj.into_ptr()),
+                    Err(e) => {
+                        for p in out {
+                            ffi::Py_DECREF(p);
+                        }
+                        e.restore(py);
+                        return Some(null_mut());
+                    }
+                }
+            }
+            drop(inputs);
+            return Some(tuple(out));
+        }
+        if !subok {
             return None;
         }
         let mut infos = Vec::with_capacity(args.len());
@@ -1050,6 +1260,7 @@ unsafe fn extract_seq(seq_o: *mut PyObject) -> Option<Vec<*mut PyObject>> {
     }
 }
 
+#[derive(Clone, Copy)]
 enum JoinMode {
     Concat(Option<i64>),
     Stack(i64),
@@ -1057,6 +1268,60 @@ enum JoinMode {
     Hstack,
     Dstack,
     ColumnStack,
+}
+
+impl From<JoinMode> for shape_dyn::JoinMode {
+    fn from(m: JoinMode) -> Self {
+        match m {
+            JoinMode::Concat(ax) => shape_dyn::JoinMode::Concatenate(ax.map(|a| a as isize)),
+            JoinMode::Stack(ax) => shape_dyn::JoinMode::Stack(ax as isize),
+            JoinMode::Vstack => shape_dyn::JoinMode::Vstack,
+            JoinMode::Hstack => shape_dyn::JoinMode::Hstack,
+            JoinMode::Dstack => shape_dyn::JoinMode::Dstack,
+            JoinMode::ColumnStack => shape_dyn::JoinMode::ColumnStack,
+        }
+    }
+}
+
+unsafe fn join_dyn_raw(
+    py: Python<'_>,
+    seq_o: *mut PyObject,
+    mode: JoinMode,
+) -> Option<(DynArray, Option<c_int>)> {
+    unsafe {
+        let objs = extract_seq(seq_o)?;
+        if objs.is_empty() {
+            return None;
+        }
+        let mut inputs = Vec::with_capacity(objs.len());
+        for &o in &objs {
+            inputs.push(dyn_operand(py, o)?);
+        }
+        let all_same_num = inputs.iter().all(|(_, n)| *n == inputs[0].1);
+        let all_same_dtype = inputs.iter().all(|(a, _)| a.dtype() == inputs[0].0.dtype());
+        let all_usual = inputs.iter().all(|(a, n)| type_num(a.dtype()) == Some(*n));
+        if !all_usual && !(all_same_num && all_same_dtype) {
+            return None;
+        }
+        let out_num = if all_same_num && all_same_dtype {
+            Some(inputs[0].1)
+        } else {
+            None
+        };
+        let total: usize = inputs.iter().map(|(a, _)| a.len()).sum();
+        let dyn_mode: shape_dyn::JoinMode = mode.into();
+        let res = if total >= DETACH_FROM {
+            py.detach(|| {
+                let refs: Vec<&DynArray> = inputs.iter().map(|(a, _)| a).collect();
+                shape_dyn::join(&refs, dyn_mode)
+            })
+        } else {
+            let refs: Vec<&DynArray> = inputs.iter().map(|(a, _)| a).collect();
+            shape_dyn::join(&refs, dyn_mode)
+        }
+        .ok()?;
+        Some((res, out_num))
+    }
 }
 
 unsafe fn join_impl(
@@ -1074,6 +1339,16 @@ unsafe fn join_impl(
             || !casting_o.is_null()
         {
             return None;
+        }
+        if t.native {
+            let (res, out_num) = join_dyn_raw(py, seq_o, mode)?;
+            return Some(to_python(py, res, out_num, false).map_or_else(
+                |e| {
+                    e.restore(py);
+                    null_mut()
+                },
+                Bound::into_ptr,
+            ));
         }
         let objs = extract_seq(seq_o)?;
         if objs.is_empty() {
@@ -1413,6 +1688,52 @@ pub unsafe fn block(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
         if arrays_o.is_null() {
             return None;
         }
+        if t.native {
+            let outer = extract_seq(arrays_o)?;
+            if outer.is_empty() {
+                return None;
+            }
+            if outer
+                .iter()
+                .all(|&o| operand(Borrowed::from_ptr(py, o).as_any()).is_some())
+            {
+                return join_impl(
+                    py,
+                    t,
+                    arrays_o,
+                    JoinMode::Hstack,
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                );
+            }
+            let mut rows = Vec::with_capacity(outer.len());
+            for &row_o in &outer {
+                rows.push(join_dyn_raw(py, row_o, JoinMode::Hstack)?);
+            }
+            let all_same_num = rows.iter().all(|(_, n)| *n == rows[0].1 && n.is_some());
+            let all_same_dtype = rows.iter().all(|(a, _)| a.dtype() == rows[0].0.dtype());
+            let all_usual = rows
+                .iter()
+                .all(|(a, n)| n.is_none() || type_num(a.dtype()) == *n);
+            if !all_usual && !(all_same_num && all_same_dtype) {
+                return None;
+            }
+            let out_num = if all_same_num && all_same_dtype {
+                rows[0].1
+            } else {
+                None
+            };
+            let refs: Vec<&DynArray> = rows.iter().map(|(a, _)| a).collect();
+            let res = shape_dyn::join(&refs, shape_dyn::JoinMode::Vstack).ok()?;
+            return Some(to_python(py, res, out_num, false).map_or_else(
+                |e| {
+                    e.restore(py);
+                    null_mut()
+                },
+                Bound::into_ptr,
+            ));
+        }
         // Fast path for 1-level list/tuple (hstack) or 2-level nested list/tuple (vstack of hstacks).
         let outer = extract_seq(arrays_o)?;
         if outer.is_empty() {
@@ -1478,6 +1799,34 @@ unsafe fn split_core(
     as_tuple: bool,
 ) -> Output {
     unsafe {
+        if t.native {
+            let (a, num) = dyn_operand(py, ary_o)?;
+            let views = if ffi::PyLong_CheckExact(spec_o) != 0 {
+                let n = usize::try_from(integer(spec_o)?).ok()?;
+                shape_dyn::split_sections(&a, n, axis_raw as isize, equal_only).ok()?
+            } else {
+                let indices = parse_isize_seq(spec_o)?;
+                if ffi::PyLong_CheckExact(spec_o) != 0 {
+                    return None;
+                }
+                shape_dyn::split_indices(&a, &indices, axis_raw as isize).ok()?
+            };
+            let mut out = Vec::with_capacity(views.len());
+            for v in views {
+                match to_python(py, v, Some(num), false) {
+                    Ok(obj) => out.push(obj.into_ptr()),
+                    Err(e) => {
+                        for p in out {
+                            ffi::Py_DECREF(p);
+                        }
+                        e.restore(py);
+                        return Some(null_mut());
+                    }
+                }
+            }
+            drop(a);
+            return Some(if as_tuple { tuple(out) } else { list(out) });
+        }
         let (base, data, type_num, _, writeable, shape, strides) = raw_info(t, ary_o)?;
         let ndim = shape.len();
         let axis = position(axis_raw, ndim)?;
@@ -1607,11 +1956,15 @@ pub unsafe fn hsplit(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         if ary.is_null() || spec.is_null() {
             return None;
         }
-        let a = array(t, ary)?;
-        if a.ndim == 0 {
+        let ndim = if t.native {
+            dyn_operand(py, ary)?.0.ndim()
+        } else {
+            array(t, ary)?.ndim
+        };
+        if ndim == 0 {
             return None;
         }
-        let axis = i64::from(a.ndim > 1);
+        let axis = i64::from(ndim > 1);
         split_core(py, t, ary, spec, axis, true, false)
     }
 }
@@ -1622,8 +1975,12 @@ pub unsafe fn vsplit(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         if ary.is_null() || spec.is_null() {
             return None;
         }
-        let a = array(t, ary)?;
-        if a.ndim < 2 {
+        let ndim = if t.native {
+            dyn_operand(py, ary)?.0.ndim()
+        } else {
+            array(t, ary)?.ndim
+        };
+        if ndim < 2 {
             return None;
         }
         split_core(py, t, ary, spec, 0, true, false)
@@ -1636,8 +1993,12 @@ pub unsafe fn dsplit(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         if ary.is_null() || spec.is_null() {
             return None;
         }
-        let a = array(t, ary)?;
-        if a.ndim < 3 {
+        let ndim = if t.native {
+            dyn_operand(py, ary)?.0.ndim()
+        } else {
+            array(t, ary)?.ndim
+        };
+        if ndim < 3 {
             return None;
         }
         split_core(py, t, ary, spec, 2, true, false)
@@ -1649,6 +2010,30 @@ pub unsafe fn unstack(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
         let [x_o, ax_o] = arguments([c"x", c"axis"], 1, args, named)?;
         if x_o.is_null() {
             return None;
+        }
+        if t.native {
+            let (a, num) = dyn_operand(py, x_o)?;
+            let ax = if ax_o.is_null() {
+                0
+            } else {
+                integer(ax_o)? as isize
+            };
+            let views = shape_dyn::unstack(&a, ax).ok()?;
+            let mut out = Vec::with_capacity(views.len());
+            for v in views {
+                match to_python(py, v, Some(num), false) {
+                    Ok(obj) => out.push(obj.into_ptr()),
+                    Err(e) => {
+                        for p in out {
+                            ffi::Py_DECREF(p);
+                        }
+                        e.restore(py);
+                        return Some(null_mut());
+                    }
+                }
+            }
+            drop(a);
+            return Some(tuple(out));
         }
         let (base, data, type_num, _, writeable, shape, strides) = raw_info(t, x_o)?;
         let ndim = shape.len();
@@ -1702,6 +2087,16 @@ pub unsafe fn flip(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
         if m_o.is_null() {
             return None;
         }
+        if t.native {
+            let (a, num) = dyn_operand(py, m_o)?;
+            let axes = if none_is_null(ax_o).is_null() {
+                None
+            } else {
+                Some(parse_isize_seq(ax_o)?)
+            };
+            let res = shape_dyn::flip(&a, axes.as_deref()).ok()?;
+            return Some(to_py_keep(py, res, num, a));
+        }
         let a = array(t, m_o)?;
         let axes: Vec<usize> = if none_is_null(ax_o).is_null() {
             (0..a.ndim).collect()
@@ -1727,6 +2122,14 @@ pub unsafe fn fliplr(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         if m_o.is_null() {
             return None;
         }
+        if t.native {
+            let (a, num) = dyn_operand(py, m_o)?;
+            if a.ndim() < 2 {
+                return None;
+            }
+            let res = shape_dyn::flip(&a, Some(&[1])).ok()?;
+            return Some(to_py_keep(py, res, num, a));
+        }
         let a = array(t, m_o)?;
         if a.ndim < 2 {
             return None;
@@ -1740,6 +2143,14 @@ pub unsafe fn flipud(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         let [m_o] = arguments([c"m"], 1, args, named)?;
         if m_o.is_null() {
             return None;
+        }
+        if t.native {
+            let (a, num) = dyn_operand(py, m_o)?;
+            if a.ndim() < 1 {
+                return None;
+            }
+            let res = shape_dyn::flip(&a, Some(&[0])).ok()?;
+            return Some(to_py_keep(py, res, num, a));
         }
         let a = array(t, m_o)?;
         if a.ndim < 1 {
@@ -1755,6 +2166,25 @@ pub unsafe fn rot90(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
         if m_o.is_null() {
             return None;
         }
+        let k = if k_o.is_null() {
+            1
+        } else {
+            integer(k_o)? as isize
+        };
+        if t.native {
+            let (a, num) = dyn_operand(py, m_o)?;
+            let axes = if axes_o.is_null() {
+                (0isize, 1isize)
+            } else {
+                let seq = parse_isize_seq(axes_o)?;
+                if ffi::PyLong_CheckExact(axes_o) != 0 || seq.len() != 2 {
+                    return None;
+                }
+                (seq[0], seq[1])
+            };
+            let res = shape_dyn::rot90(&a, k, axes).ok()?;
+            return Some(to_py_keep(py, res, num, a));
+        }
         let (base, mut data, type_num, _, writeable, mut shape, mut strides) = raw_info(t, m_o)?;
         let ndim = shape.len();
         if ndim < 2 {
@@ -1768,11 +2198,6 @@ pub unsafe fn rot90(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
                 return None;
             }
             (seq[0], seq[1])
-        };
-        let k = if k_o.is_null() {
-            1
-        } else {
-            integer(k_o)? as isize
         };
         let flip_one = |ax: usize, ptr: &mut *mut u8, st: &mut [isize]| {
             if shape[ax] > 1 {
@@ -1806,6 +2231,27 @@ pub unsafe fn roll(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
         let [a_o, shift_o, axis_o] = arguments([c"a", c"shift", c"axis"], 3, args, named)?;
         if a_o.is_null() || shift_o.is_null() {
             return None;
+        }
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let ax = if none_is_null(axis_o).is_null() {
+                None
+            } else if ffi::PyLong_CheckExact(axis_o) != 0 && ffi::PyLong_CheckExact(shift_o) != 0 {
+                Some(integer(axis_o)? as isize)
+            } else {
+                return None;
+            };
+            let shift = integer(shift_o)? as isize;
+            let res = if a.len() >= DETACH_FROM {
+                py.detach(|| shape_dyn::roll(&a, shift, ax))
+            } else {
+                shape_dyn::roll(&a, shift, ax)
+            }
+            .ok()?;
+            return Some(to_py_keep(py, res, num, a));
         }
         let mut a = array(t, a_o)?;
         let elem_size = a.kind.size();
@@ -1859,6 +2305,34 @@ pub unsafe fn repeat(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         let [a_o, rep_o, axis_o] = arguments([c"a", c"repeats", c"axis"], 3, args, named)?;
         if a_o.is_null() || rep_o.is_null() {
             return None;
+        }
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let ax = if none_is_null(axis_o).is_null() {
+                None
+            } else {
+                Some(integer(axis_o)? as isize)
+            };
+            let reps = if ffi::PyLong_CheckExact(rep_o) != 0 {
+                vec![usize::try_from(integer(rep_o)?).ok()?]
+            } else {
+                let items = extract_seq(rep_o)?;
+                let mut v = Vec::with_capacity(items.len());
+                for item in items {
+                    v.push(usize::try_from(integer(item)?).ok()?);
+                }
+                v
+            };
+            let res = if a.len() >= DETACH_FROM {
+                py.detach(|| shape_dyn::repeat(&a, &reps, ax))
+            } else {
+                shape_dyn::repeat(&a, &reps, ax)
+            }
+            .ok()?;
+            return Some(to_py_keep(py, res, num, a));
         }
         let mut a = array(t, a_o)?;
         let elem_size = a.kind.size();
@@ -1935,6 +2409,20 @@ pub unsafe fn tile(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
         if a_o.is_null() || reps_o.is_null() {
             return None;
         }
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let reps = parse_plain_shape(reps_o)?;
+            let res = if a.len() >= DETACH_FROM {
+                py.detach(|| shape_dyn::tile(&a, &reps))
+            } else {
+                shape_dyn::tile(&a, &reps)
+            }
+            .ok()?;
+            return Some(to_py_keep(py, res, num, a));
+        }
         let a = array(t, a_o)?;
         let reps = parse_plain_shape(reps_o)?;
         let ndim = a.ndim.max(reps.len());
@@ -1971,27 +2459,43 @@ pub unsafe fn tile(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
     }
 }
 
-pub unsafe fn ndim(_py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
+pub unsafe fn ndim(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
         let [a_o] = arguments([c"a"], 1, args, named)?;
         if a_o.is_null() {
             return None;
+        }
+        if t.native {
+            let a = dyn_array(Borrowed::from_ptr(py, a_o).as_any())?;
+            return Some(ffi::PyLong_FromLong(a.ndim() as c_long));
         }
         let f = fields(t, a_o)?;
         Some(ffi::PyLong_FromLong(f.nd as c_long))
     }
 }
 
-pub unsafe fn shape_py(
-    _py: Python<'_>,
-    t: &Types,
-    args: &[*mut PyObject],
-    named: &Named,
-) -> Output {
+pub unsafe fn shape_py(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
         let [a_o] = arguments([c"a"], 1, args, named)?;
         if a_o.is_null() {
             return None;
+        }
+        if t.native {
+            let a = dyn_array(Borrowed::from_ptr(py, a_o).as_any())?;
+            let shape = a.shape();
+            let tup = ffi::PyTuple_New(shape.len() as isize);
+            if tup.is_null() {
+                return Some(null_mut());
+            }
+            for (i, &d) in shape.iter().enumerate() {
+                let item = ffi::PyLong_FromSize_t(d);
+                if item.is_null() {
+                    ffi::Py_DECREF(tup);
+                    return Some(null_mut());
+                }
+                ffi::PyTuple_SetItem(tup, i as isize, item);
+            }
+            return Some(tup);
         }
         let f = fields(t, a_o)?;
         let nd = f.nd as usize;
@@ -2011,11 +2515,21 @@ pub unsafe fn shape_py(
     }
 }
 
-pub unsafe fn size(_py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
+pub unsafe fn size(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
         let [a_o, axis_o] = arguments([c"a", c"axis"], 2, args, named)?;
         if a_o.is_null() {
             return None;
+        }
+        if t.native {
+            let a = dyn_array(Borrowed::from_ptr(py, a_o).as_any())?;
+            let val = if none_is_null(axis_o).is_null() {
+                a.len()
+            } else {
+                let ax = position(integer(axis_o)?, a.ndim())?;
+                a.shape()[ax]
+            };
+            return Some(ffi::PyLong_FromSize_t(val));
         }
         let f = fields(t, a_o)?;
         let nd = f.nd as usize;
@@ -2030,5 +2544,100 @@ pub unsafe fn size(_py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
             *f.dimensions.add(ax)
         };
         Some(ffi::PyLong_FromSsize_t(val))
+    }
+}
+
+/// For the tests: runs a shape/index/sort function by name in the core and returns whether the
+/// core handled it (returning `false` if it would fall back to NumPy).
+#[pyfunction]
+#[pyo3(signature = (name, *args, **kwargs))]
+pub fn _shape_by_core(
+    py: Python<'_>,
+    name: &str,
+    args: &Bound<'_, pyo3::types::PyTuple>,
+    kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
+) -> PyResult<bool> {
+    let t = crate::array::types(py);
+    let ptrs: Vec<_> = args.iter_borrowed().map(|x| x.as_ptr()).collect();
+    let kws: Vec<_> = kwargs
+        .into_iter()
+        .flatten()
+        .map(|(k, v)| (k.as_ptr(), v.as_ptr()))
+        .collect();
+    // SAFETY: `ptrs` and `kws` point to valid Python objects kept alive by `args`/`kwargs`.
+    unsafe {
+        let res = match name {
+            "reshape" => reshape(py, t, &ptrs, &kws),
+            "ravel" => ravel(py, t, &ptrs, &kws),
+            "flatten" => flatten(py, t, &ptrs, &kws),
+            "transpose" => transpose(py, t, &ptrs, &kws),
+            "permute_dims" => permute_dims(py, t, &ptrs, &kws),
+            "matrix_transpose" => matrix_transpose(py, t, &ptrs, &kws),
+            "swapaxes" => swapaxes(py, t, &ptrs, &kws),
+            "moveaxis" => moveaxis(py, t, &ptrs, &kws),
+            "rollaxis" => rollaxis(py, t, &ptrs, &kws),
+            "squeeze" => squeeze(py, t, &ptrs, &kws),
+            "expand_dims" => expand_dims(py, t, &ptrs, &kws),
+            "atleast_1d" => atleast_1d(py, t, &ptrs, &kws),
+            "atleast_2d" => atleast_2d(py, t, &ptrs, &kws),
+            "atleast_3d" => atleast_3d(py, t, &ptrs, &kws),
+            "broadcast_to" => broadcast_to(py, t, &ptrs, &kws),
+            "broadcast_arrays" => broadcast_arrays(py, t, &ptrs, &kws),
+            "broadcast_shapes" => broadcast_shapes_py(py, t, &ptrs, &kws),
+            "concatenate" => concatenate(py, t, &ptrs, &kws),
+            "concat" => concat(py, t, &ptrs, &kws),
+            "stack" => stack_py(py, t, &ptrs, &kws),
+            "vstack" => vstack(py, t, &ptrs, &kws),
+            "hstack" => hstack(py, t, &ptrs, &kws),
+            "dstack" => dstack(py, t, &ptrs, &kws),
+            "column_stack" => column_stack(py, t, &ptrs, &kws),
+            "block" => block(py, t, &ptrs, &kws),
+            "split" => split(py, t, &ptrs, &kws),
+            "array_split" => array_split(py, t, &ptrs, &kws),
+            "hsplit" => hsplit(py, t, &ptrs, &kws),
+            "vsplit" => vsplit(py, t, &ptrs, &kws),
+            "dsplit" => dsplit(py, t, &ptrs, &kws),
+            "unstack" => unstack(py, t, &ptrs, &kws),
+            "flip" => flip(py, t, &ptrs, &kws),
+            "fliplr" => fliplr(py, t, &ptrs, &kws),
+            "flipud" => flipud(py, t, &ptrs, &kws),
+            "rot90" => rot90(py, t, &ptrs, &kws),
+            "roll" => roll(py, t, &ptrs, &kws),
+            "repeat" => repeat(py, t, &ptrs, &kws),
+            "tile" => tile(py, t, &ptrs, &kws),
+            "ndim" => ndim(py, t, &ptrs, &kws),
+            "shape" => shape_py(py, t, &ptrs, &kws),
+            "size" => size(py, t, &ptrs, &kws),
+            "take" => crate::index::take(py, t, &ptrs, &kws),
+            "nonzero" => crate::index::nonzero(py, t, &ptrs, &kws),
+            "flatnonzero" => crate::index::flatnonzero(py, t, &ptrs, &kws),
+            "count_nonzero" => crate::index::count_nonzero(py, t, &ptrs, &kws),
+            "bincount" => crate::index::bincount(py, t, &ptrs, &kws),
+            "histogram" => crate::index::histogram(py, t, &ptrs, &kws),
+            "sort" => crate::sort::sorted(py, t, &ptrs, &kws),
+            "argsort" => crate::sort::argsort(py, t, &ptrs, &kws),
+            "partition" => crate::sort::partitioned(py, t, &ptrs, &kws),
+            "argpartition" => crate::sort::argpartition(py, t, &ptrs, &kws),
+            "cumsum" => crate::sort::cumsum(py, t, &ptrs, &kws),
+            "cumprod" => crate::sort::cumprod(py, t, &ptrs, &kws),
+            "searchsorted" => crate::sort::searchsorted(py, t, &ptrs, &kws),
+            "median" => crate::sort::median(py, t, &ptrs, &kws),
+            "percentile" => crate::sort::percentile(py, t, &ptrs, &kws),
+            "quantile" => crate::sort::quantile(py, t, &ptrs, &kws),
+            "unique" => crate::sort::unique(py, t, &ptrs, &kws),
+            _ => {
+                return Err(pyo3::exceptions::PyTypeError::new_err(
+                    "not a shape/index/sort function",
+                ));
+            }
+        };
+        match res {
+            Some(p) if p.is_null() => Err(PyErr::fetch(py)),
+            Some(p) => {
+                ffi::Py_DECREF(p);
+                Ok(true)
+            }
+            None => Ok(false),
+        }
     }
 }

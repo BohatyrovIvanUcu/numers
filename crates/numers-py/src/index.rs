@@ -3,21 +3,43 @@
 use std::ffi::c_int;
 use std::ptr::null_mut;
 
+use numers::index_dyn::{self, FillValue};
 use numers::raw::{self, RawBool};
-use numers::{Cast, Element, MAX_NDIM, Reduce};
+use numers::shape_dyn::memory_order;
+use numers::{Cast, DType, DynArray, Element, MAX_NDIM, Order, Reduce};
 use numpy::npyffi::{NPY_ARRAY_WRITEABLE, NPY_TYPES};
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
 use crate::array::{Types, adopt, fields, plain};
+use crate::bridge::{dyn_array, operand, to_python, type_num};
 use crate::function::{Named, arguments};
 use crate::linalg::watched;
 use crate::operand::{Kind, Operand, with_type};
 use crate::reduce::{flag, integer};
 use crate::sort::{array, integers, items, none_is_null, pick_axis, position, row, target, tuple};
-use crate::ufunc::{WARN_ON_WRITE, new_array, new_scalar};
+use crate::ufunc::{DETACH_FROM, WARN_ON_WRITE, new_array, new_scalar};
 
 type Output = Option<*mut PyObject>;
+
+unsafe fn dyn_operand(py: Python<'_>, obj: *mut PyObject) -> Option<(DynArray, c_int)> {
+    if obj.is_null() {
+        return None;
+    }
+    let (a, num) = unsafe { operand(Borrowed::from_ptr(py, obj).as_any())? };
+    type_num(a.dtype())?;
+    Some((a, num))
+}
+
+unsafe fn to_py(py: Python<'_>, a: DynArray, num: Option<c_int>, scalar: bool) -> *mut PyObject {
+    to_python(py, a, num, scalar).map_or_else(
+        |e| {
+            e.restore(py);
+            null_mut()
+        },
+        Bound::into_ptr,
+    )
+}
 
 /// Positions on an axis of length `len`, and the shape they come in. `None` if one is too large,
 /// NumPy explains that best.
@@ -74,12 +96,55 @@ pub(crate) unsafe fn places(
 pub unsafe fn take(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
         let names = [c"a", c"indices", c"axis", c"out", c"mode"];
-        let [a, indices, axis, out, mode] = arguments(names, 5, args, named)?;
+        let [a_o, indices, axis_o, out, mode] = arguments(names, 5, args, named)?;
         if indices.is_null() || !none_is_null(out).is_null() || !mode.is_null() {
             return None;
         }
-        let mut a = array(t, a)?;
-        let axis = pick_axis(&mut a, axis, None)?;
+        if t.native {
+            let (a, num) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let axis = if none_is_null(axis_o).is_null() {
+                None
+            } else {
+                Some(integer(axis_o)? as isize)
+            };
+            let ax_len = match axis {
+                None => a.len(),
+                Some(ax) => {
+                    let i = if ax < 0 { ax + a.ndim() as isize } else { ax };
+                    *a.shape().get(usize::try_from(i).ok()?)?
+                }
+            };
+            let (at, at_shape) = if let Some((idx_arr, _)) = dyn_operand(py, indices) {
+                (
+                    index_dyn::places_from_array(&idx_arr, ax_len).ok()?,
+                    idx_arr.shape().to_vec(),
+                )
+            } else {
+                let many =
+                    ffi::PyList_CheckExact(indices) != 0 || ffi::PyTuple_CheckExact(indices) != 0;
+                let raw = integers(indices)?;
+                if many && raw.is_empty() {
+                    return None;
+                }
+                let shape = if many { vec![raw.len()] } else { vec![] };
+                let resolved: Option<Vec<_>> =
+                    raw.into_iter().map(|i| position(i, ax_len)).collect();
+                (resolved?, shape)
+            };
+            let work = a.len().max(at.len());
+            let res = if work >= DETACH_FROM {
+                py.detach(|| index_dyn::take(&a, &at, &at_shape, axis))
+            } else {
+                index_dyn::take(&a, &at, &at_shape, axis)
+            }
+            .ok()?;
+            return Some(to_py(py, res, Some(num), true));
+        }
+        let mut a = array(t, a_o)?;
+        let axis = pick_axis(&mut a, axis_o, None)?;
         let (at, shape) = places(t, indices, a.shape[axis])?;
         take_from(py, t, &a, axis, &at, &shape)
     }
@@ -122,6 +187,75 @@ unsafe fn take_from(
 /// `a[key]` where the key is an array of positions or conditions. `None` for other keys.
 pub unsafe fn get(py: Python<'_>, t: &Types, obj: *mut PyObject, key: *mut PyObject) -> Output {
     unsafe {
+        if t.native {
+            let fancy = |x| {
+                ffi::PyList_Check(x) != 0
+                    || numpy::npyffi::PyArray_Check(py, x) != 0
+                    || ffi::Py_TYPE(x) == t.native_type
+            };
+            let parts = || items(key).into_iter().flatten();
+            if !fancy(key) && !(ffi::PyTuple_CheckExact(key) != 0 && parts().any(fancy)) {
+                return None;
+            }
+            if let Some((a, num)) = dyn_operand(py, obj) {
+                if let Some((k_arr, _)) = dyn_operand(py, key)
+                    && let Ok(res) = index_dyn::get_fancy(&a, &k_arr)
+                {
+                    return Some(to_py(py, res, Some(num), true));
+                }
+                if ffi::PyList_CheckExact(key) != 0
+                    && a.ndim() > 0
+                    && (a.ndim() == 1 || memory_order(&a) == Some(Order::C))
+                    && let Some(raw) = integers(key)
+                    && !raw.is_empty()
+                    && let Some(at) = raw
+                        .into_iter()
+                        .map(|i| position(i, a.shape()[0]))
+                        .collect::<Option<Vec<_>>>()
+                    && let Ok(res) = index_dyn::take(&a, &at, &[at.len()], Some(0))
+                {
+                    return Some(to_py(py, res, Some(num), false));
+                }
+                if ffi::PyTuple_CheckExact(key) != 0
+                    && ffi::PyTuple_Size(key) == 2
+                    && ffi::PyTuple_GetItem(key, 1) == ffi::Py_Ellipsis()
+                    && let Some((k_arr, _)) = dyn_operand(py, ffi::PyTuple_GetItem(key, 0))
+                    && k_arr.dtype() == DType::Bool
+                    && let Ok(res) = index_dyn::select(&a, &k_arr)
+                {
+                    return Some(to_py(py, res, Some(num), false));
+                }
+            }
+            let a_dyn = dyn_array(Borrowed::from_ptr(py, obj).as_any())?;
+            let is_void = matches!(a_dyn.dtype(), DType::Opaque { .. })
+                && Borrowed::from_ptr(py, obj)
+                    .getattr("dtype")
+                    .and_then(|d| d.getattr("kind")?.extract::<String>())
+                    .is_ok_and(|k| k == "V");
+            if is_void {
+                return None;
+            }
+            drop(a_dyn);
+            let plain = plain(py, t, obj);
+            if plain.is_null() {
+                return Some(plain);
+            }
+            let key = match crate::native::to_numpy(
+                py,
+                &Bound::from_borrowed_ptr(py, key),
+                &mut Vec::new(),
+            ) {
+                Ok(key) => key,
+                Err(e) => {
+                    ffi::Py_DECREF(plain);
+                    e.restore(py);
+                    return Some(null_mut());
+                }
+            };
+            let result = ffi::PyObject_GetItem(plain, key.as_ptr());
+            ffi::Py_DECREF(plain);
+            return Some(adopt(t, result));
+        }
         let is_array = fields(t, key).is_some();
         let fancy = |x| {
             ffi::PyList_Check(x) != 0
@@ -248,6 +382,31 @@ pub unsafe fn fill(
     value: *mut PyObject,
 ) -> Option<()> {
     unsafe {
+        if t.native {
+            let (a, _) = dyn_operand(py, obj)?;
+            let (mask, _) = dyn_operand(py, key)?;
+            let owned_v;
+            let val = if ffi::PyFloat_CheckExact(value) != 0 {
+                FillValue::Float(ffi::PyFloat_AsDouble(value))
+            } else if ffi::PyLong_CheckExact(value) != 0 {
+                let mut overflow = 0;
+                let v = ffi::PyLong_AsLongLongAndOverflow(value, &mut overflow);
+                if overflow != 0 {
+                    return None;
+                }
+                FillValue::Int(v)
+            } else {
+                owned_v = dyn_operand(py, value)?.0;
+                FillValue::Array(&owned_v)
+            };
+            let run = || index_dyn::fill_mask(&a, &mask, val);
+            let res = if a.len() >= DETACH_FROM {
+                py.detach(run)
+            } else {
+                run()
+            };
+            return res.ok();
+        }
         fields(t, key)?;
         let (a, mask) = (array(t, obj)?, array(t, key)?);
         let mut value = Operand::new(py, t, value)?;
@@ -291,8 +450,22 @@ pub unsafe fn fill(
 /// `numpy.nonzero(a)`
 pub unsafe fn nonzero(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
-        let [a] = arguments([c"a"], 1, args, named)?;
-        Some(tuple(columns(py, t, &array(t, a)?)))
+        let [a_o] = arguments([c"a"], 1, args, named)?;
+        if t.native {
+            let (a, _) = dyn_operand(py, a_o)?;
+            let cols = if a.len() >= DETACH_FROM {
+                py.detach(|| index_dyn::nonzero(&a))
+            } else {
+                index_dyn::nonzero(&a)
+            }
+            .ok()?;
+            return Some(tuple(
+                cols.into_iter()
+                    .map(|c| to_py(py, c, None, false))
+                    .collect(),
+            ));
+        }
+        Some(tuple(columns(py, t, &array(t, a_o)?)))
     }
 }
 
@@ -304,8 +477,21 @@ pub unsafe fn flatnonzero(
     named: &Named,
 ) -> Output {
     unsafe {
-        let [a] = arguments([c"a"], 1, args, named)?;
-        let mut a = array(t, a)?;
+        let [a_o] = arguments([c"a"], 1, args, named)?;
+        if t.native {
+            let (a, _) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let col = if a.len() >= DETACH_FROM {
+                py.detach(|| index_dyn::flatnonzero(&a))
+            } else {
+                index_dyn::flatnonzero(&a)
+            }
+            .ok()?;
+            return Some(to_py(py, col, None, false));
+        }
+        let mut a = array(t, a_o)?;
         a.flatten();
         columns(py, t, &a).pop()
     }
@@ -337,11 +523,25 @@ pub unsafe fn count_nonzero(
     named: &Named,
 ) -> Output {
     unsafe {
-        let [a, axis, keepdims] = arguments([c"a", c"axis", c"keepdims"], 2, args, named)?;
+        let [a_o, axis, keepdims] = arguments([c"a", c"axis", c"keepdims"], 2, args, named)?;
         if !none_is_null(axis).is_null() || flag(keepdims)? {
             return None;
         }
-        let mut count = count(py, &array(t, a)?);
+        if t.native {
+            let (a, _) = dyn_operand(py, a_o)?;
+            if a.ndim() == 0 {
+                return None;
+            }
+            let count = if a.len() >= DETACH_FROM {
+                py.detach(|| index_dyn::count_nonzero(&a))
+            } else {
+                index_dyn::count_nonzero(&a)
+            }
+            .ok()?;
+            let scalar = index_dyn::pos_vec_to_dyn(vec![count], &[]).ok()?;
+            return Some(to_py(py, scalar, None, true));
+        }
+        let mut count = count(py, &array(t, a_o)?);
         let data = (&raw mut count).cast();
         Some(new_scalar(py, Kind::POSITION.type_num(), data))
     }
@@ -351,12 +551,28 @@ pub unsafe fn count_nonzero(
 pub unsafe fn bincount(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
         let names = [c"x", c"weights", c"minlength"];
-        let [x, weights, min_length] = arguments(names, 3, args, named)?;
-        let mut x = array(t, x)?;
+        let [x_o, weights, min_length] = arguments(names, 3, args, named)?;
         let min_length = match min_length.is_null() {
             true => 0,
             false => usize::try_from(integer(min_length)?).ok()?,
         };
+        if t.native {
+            let (x, _) = dyn_operand(py, x_o)?;
+            let weights = none_is_null(weights);
+            let w = if weights.is_null() {
+                None
+            } else {
+                Some(dyn_operand(py, weights)?.0)
+            };
+            let res = if x.len() >= DETACH_FROM {
+                py.detach(|| index_dyn::bincount(&x, w.as_ref(), min_length))
+            } else {
+                index_dyn::bincount(&x, w.as_ref(), min_length)
+            }
+            .ok()?;
+            return Some(to_py(py, res, None, false));
+        }
+        let mut x = array(t, x_o)?;
         // NumPy does not convert uint64.
         if x.ndim != 1 || x.shape[0] == 0 || x.kind.is_float() || x.kind == Kind::U64 {
             return None;
@@ -410,20 +626,14 @@ pub unsafe fn histogram(
     unsafe {
         let names = [c"a", c"bins", c"range", c"density", c"weights"];
         let [obj, bins, range, density, weights] = arguments(names, 5, args, named)?;
-        let a = array(t, obj)?;
-        if flag(none_is_null(density))?
-            || !none_is_null(weights).is_null()
-            || a.kind == Kind::Bool
-            || a.shape().contains(&0)
-            || LONG_IS_32 && a.type_num == NPY_TYPES::NPY_LONG as c_int
-        {
+        if flag(none_is_null(density))? || !none_is_null(weights).is_null() {
             return None;
         }
         if !bins.is_null() {
             integer(bins)?;
         }
         // NumPy computes the edges, and knows all the mistakes.
-        let edges = || {
+        let compute_edges = || {
             let optional =
                 |x| (!none_is_null(x).is_null()).then(|| Bound::from_borrowed_ptr(py, x));
             let bins = match bins.is_null() {
@@ -440,7 +650,51 @@ pub unsafe fn histogram(
                 .getattr("histogram_bin_edges")?
                 .call1((a, bins, optional(range)))
         };
-        let edges = match edges() {
+        if t.native {
+            let (a, num) = dyn_operand(py, obj)?;
+            if a.ndim() == 0
+                || a.dtype() == DType::Bool
+                || a.is_empty()
+                || LONG_IS_32 && num == NPY_TYPES::NPY_LONG as c_int
+            {
+                return None;
+            }
+            let edges_py = match compute_edges() {
+                Ok(e) => e,
+                Err(e) => {
+                    e.restore(py);
+                    return Some(null_mut());
+                }
+            };
+            let edges_dyn = dyn_array(&edges_py)?;
+            let counts = if a.len() >= DETACH_FROM {
+                py.detach(|| index_dyn::histogram_counts(&a, &edges_dyn))
+            } else {
+                index_dyn::histogram_counts(&a, &edges_dyn)
+            }
+            .ok()?;
+            let counts_py = to_py(py, counts, None, false);
+            if counts_py.is_null() {
+                return Some(null_mut());
+            }
+            let edges_wrapped = match crate::native::wrap(py, &edges_py, &Vec::new()) {
+                Ok(w) => w.into_ptr(),
+                Err(e) => {
+                    ffi::Py_DECREF(counts_py);
+                    e.restore(py);
+                    return Some(null_mut());
+                }
+            };
+            return Some(tuple(vec![counts_py, edges_wrapped]));
+        }
+        let a = array(t, obj)?;
+        if a.kind == Kind::Bool
+            || a.shape().contains(&0)
+            || LONG_IS_32 && a.type_num == NPY_TYPES::NPY_LONG as c_int
+        {
+            return None;
+        }
+        let edges = match compute_edges() {
             Ok(edges) => adopt(t, edges.into_ptr()),
             Err(e) => {
                 e.restore(py);
