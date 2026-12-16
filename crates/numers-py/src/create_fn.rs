@@ -55,7 +55,17 @@ pub(crate) unsafe fn parse_dtype(
             return None;
         }
         let type_num = (*descr).fields.type_num;
+        // Non-native byte order is NumPy's to handle: we would drop it.
+        let swapped = (*descr).fields.byteorder as u8
+            == if cfg!(target_endian = "little") {
+                b'>'
+            } else {
+                b'<'
+            };
         ffi::Py_DECREF(descr.cast());
+        if swapped {
+            return None;
+        }
         let kind = Kind::from_type_num(type_num)?;
         Some((kind, type_num))
     }
@@ -923,31 +933,11 @@ pub unsafe fn diag(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
                 }
                 Some(new)
             }
-            [rows, cols] => {
-                let (r0, c0, len) = if k >= 0 {
-                    let c = k.unsigned_abs();
-                    (0, c, rows.min(cols.saturating_sub(c)))
-                } else {
-                    let r = k.unsigned_abs();
-                    (r, 0, rows.saturating_sub(r).min(cols))
-                };
-                let new = new_array(py, t, a.type_num, &[len], 0);
-                if new.is_null() {
-                    return Some(new);
-                }
-                if len > 0 {
-                    let start = r0 as isize * sa[0] + c0 as isize * sa[1];
-                    let step = sa[0] + sa[1];
-                    with_type!(a.kind, T => {
-                        let src = a.data().cast::<T>().offset(start);
-                        let (dst, _) = target::<T>(new);
-                        for i in 0..len {
-                            dst.add(i).write(*src.offset(i as isize * step));
-                        }
-                    });
-                }
-                Some(new)
+            // NumPy returns `diagonal(v, k)`: a read-only view.
+            [_, _] => {
+                crate::manip_fn::diagonal_impl(py, t, v_o, k_o, null_mut(), null_mut(), [0, 1])
             }
+
             _ => None,
         }
     }

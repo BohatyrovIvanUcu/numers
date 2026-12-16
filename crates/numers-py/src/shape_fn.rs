@@ -426,7 +426,11 @@ pub unsafe fn ravel(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
         let a = array(t, a_o)?;
         let total: usize = a.shape().iter().product();
         let f_order = parse_order_cf(order_o)?;
-        reshape_core(py, t, a_o, vec![total], f_order, None)
+        // A view only if it is contiguous: `a[::2].ravel()` copies.
+        let (_, _, _, size, _, shape, strides) = raw_info(t, a_o)?;
+        let view = view_reshape_strides(&shape, &strides, size, &[total], f_order)
+            .is_some_and(|s| total < 2 || s[0] == size as isize);
+        reshape_core(py, t, a_o, vec![total], f_order, (!view).then_some(true))
     }
 }
 
