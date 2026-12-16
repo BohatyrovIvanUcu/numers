@@ -19,7 +19,7 @@ from test_oracle import ours, outcome
 ACCELERATE = pytest.mark.xfail(sys.platform == "darwin" and platform.machine() == "arm64", reason="Accelerate's warnings")
 
 PRODUCTS = ["matmul", "dot", "inner", "vdot", "outer", "cross"]
-VALUES = [0.0, 1.0, -2.0, 0.5, 3.25, 1e-3, -7.125]
+VALUES = [0.0, 1.0, -2.0, 0.5, 3.25, 2**-10, -7.125]  # exact in float32, as hypothesis requires
 SPECIAL = [*VALUES, float("nan"), float("inf"), -float("inf")]
 
 
