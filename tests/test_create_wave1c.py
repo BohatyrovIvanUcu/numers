@@ -243,7 +243,8 @@ def test_creation_keeps_dtype_and_raises_like_numpy():
     a = numers.arange(4, dtype="i2")
     assert numers.array(a, dtype=numpy.dtype("i2").newbyteorder(), copy=None) is not a
     b = numers.arange(4, dtype="l")
-    assert numers.array(b, dtype="q", copy=None).base is b
+    same = "q" if numpy.dtype("l").itemsize == 8 else "i"  # another name for C long's type
+    assert numers.array(b, dtype=same, copy=None).base is b
 
     # Lists are read into the dtype asked for, without a detour through float64 or wrapping.
     big = [9923372036854775807, 104783749223640]
