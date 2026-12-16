@@ -88,6 +88,7 @@ def test_copies():
     assert a.copy("F").f_contiguous
 
 
+@pytest.mark.skipif(numers._NATIVE, reason="numers.Array is numers.native.Array in native mode")
 def test_old_type_untouched():
     a = numers.arange(3.0)
     assert type(a) is numers.Array and isinstance(a, numpy.ndarray)

@@ -49,6 +49,19 @@ def machine_dependent(f, args):
     return f in (numpy.power, operator.pow) and any(getattr(a, "dtype", None) in ("f", "d") and numpy.isinf(a).any() for a in args)
 
 
+def numpy_answers_itself(f, args):
+    """`numpy.float64(1.5) == a` with no loop for the pair: NumPy compares through its own 0-d array and
+    makes the answer itself. Python asks an ndarray subclass first, numers.native.Array it does not."""
+    if not (numers._NATIVE and f in (operator.eq, operator.ne) and isinstance(args[0], (numpy.generic, numpy.ndarray))
+            and numpy.ndim(args[0]) == 0):
+        return False
+    try:
+        numpy.equal(*args)
+    except TypeError:  # no loop
+        return True
+    return False
+
+
 def check(f, args, ulp=0, zero_signs=True):
     want, want_log = outcome(f, args)
     got, got_log = outcome(f, [ours(a) for a in args])
@@ -63,7 +76,8 @@ def check(f, args, ulp=0, zero_signs=True):
         assert type(got) is type(want), where
         numpy.testing.assert_equal(got, want)
         return
-    assert type(got) is (numers.Array if want.ndim else numpy.ndarray), where
+    ours_type = numers.Array if want.ndim and not numpy_answers_itself(f, args) else numpy.ndarray
+    assert type(got) is ours_type, where
     assert (got.dtype, got.dtype.char, got.shape) == (want.dtype, want.dtype.char, want.shape), where
     assert str(got.flags) == str(want.flags), where
     assert [s for s, n in zip(got.strides, got.shape) if n > 1] == [s for s, n in zip(want.strides, want.shape) if n > 1]
@@ -170,6 +184,8 @@ def test_odd_arrays(name):
     for pair in [(d, d.astype("f")), (d, numpy.arange(4.0)), (d, numpy.array(1.0)), (numpy.array(1.0), numpy.array(2.0)),
                  (record["y"], d), (numpy.zeros((1,) * 9), d), (numpy.zeros((0, 3)), d),
                  (numpy.array([2, 0, 1], "u1").view("?"), numpy.zeros(3, "?"))]:
+        if numers._NATIVE and any(x.ndim > 8 for x in pair):
+            continue  # numers.native.Array keeps up to 8 dimensions; more stay numpy.ndarray
         check_named(name, pair)
         check_named(name, pair[::-1])
 

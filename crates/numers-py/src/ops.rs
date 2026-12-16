@@ -230,7 +230,25 @@ pub(crate) unsafe extern "C" fn Py_mp_ass_subscript(
         if view.is_null() {
             return -1;
         }
-        let done = slot(view, key, value);
+        // NumPy's views of numers arrays in the key and the value too, such as a mask.
+        let mut seen = Vec::new();
+        let theirs = |x: *mut PyObject, seen: &mut _| {
+            crate::native::to_numpy(py, &Bound::from_borrowed_ptr(py, x), seen)
+        };
+        let done = match (theirs(key, &mut seen), value) {
+            (Ok(key), value) if value.is_null() => slot(view, key.as_ptr(), value),
+            (Ok(key), value) => match theirs(value, &mut seen) {
+                Ok(value) => slot(view, key.as_ptr(), value.as_ptr()),
+                Err(e) => {
+                    e.restore(py);
+                    -1
+                }
+            },
+            (Err(e), _) => {
+                e.restore(py);
+                -1
+            }
+        };
         ffi::Py_DECREF(view);
         done
     }

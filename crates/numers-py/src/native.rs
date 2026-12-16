@@ -21,7 +21,7 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyTuple};
 
 use crate::array::{Fields, fields, types};
-use crate::operand::{Kind, SWAPPED};
+use crate::operand::Kind;
 
 /// The element type of a [`NativeArray`]: `numers.native.dtype`.
 #[pyclass(name = "dtype", module = "numers.native", frozen, from_py_object)]
@@ -206,6 +206,8 @@ pub struct NativeArray {
     /// Whether the array has its memory to itself, rather than being a view of another: NumPy's
     /// `OWNDATA`.
     owns: bool,
+    /// The numers array whose memory this one views, if known: NumPy's `base`.
+    base: Option<Py<PyAny>>,
 }
 
 impl NativeArray {
@@ -213,10 +215,10 @@ impl NativeArray {
     /// a NumPy scalar for a single element. `None` for other keys, and for indexes out of range,
     /// which NumPy reports.
     fn basic<'py>(
-        &self,
-        py: Python<'py>,
+        slf: &Bound<'py, Self>,
         key: &Bound<'py, PyAny>,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let (py, me) = (slf.py(), slf.borrow());
         let items: Vec<Bound<'py, PyAny>> = match key.cast_exact::<PyTuple>() {
             Ok(tuple) => tuple.iter().collect(),
             Err(_) => vec![key.clone()],
@@ -230,7 +232,7 @@ impl NativeArray {
         {
             return Ok(None);
         }
-        let a = &self.inner;
+        let a = &me.inner;
         let used = items.iter().filter(|x| int(x) || slice(x)).count();
         if used > a.ndim() || items.iter().filter(|x| ellipsis(x)).count() > 1 {
             return Ok(None);
@@ -279,14 +281,15 @@ impl NativeArray {
             }
             // SAFETY: `descr` is a NumPy dtype; the element lives in the storage that `inner` holds.
             return unsafe {
-                let num = (*self.descr.as_ptr().cast::<numpy::npyffi::PyArray_Descr>())
+                let num = (*me.descr.as_ptr().cast::<numpy::npyffi::PyArray_Descr>())
                     .fields
                     .type_num;
                 Bound::from_owned_ptr_or_err(py, crate::ufunc::new_scalar(py, num, inner.as_ptr()))
             }
             .map(Some);
         }
-        Ok(Some(Bound::new(py, self.with(py, inner))?.into_any()))
+        drop(me);
+        Ok(Some(Bound::new(py, Self::view_of(slf, inner))?.into_any()))
     }
 
     /// NumPy's view of the same memory, without a copy.
@@ -305,7 +308,17 @@ impl NativeArray {
             descr: self.descr.clone_ref(py),
             view: PyOnceLock::new(),
             owns: false,
+            base: None,
         }
+    }
+
+    /// A view of `slf`'s memory: its base is `slf`, or what `slf` itself views, like NumPy's.
+    fn view_of(slf: &Bound<'_, Self>, inner: DynArray) -> NativeArray {
+        let py = slf.py();
+        let me = slf.borrow();
+        let mut view = me.with(py, inner);
+        view.base = Some(base_of(slf.as_any()));
+        view
     }
 }
 
@@ -365,8 +378,15 @@ impl NativeArray {
     }
 
     #[getter(T)]
-    fn transposed(&self, py: Python<'_>) -> Self {
-        self.with(py, self.inner.t())
+    fn transposed(slf: &Bound<'_, Self>) -> Self {
+        let inner = slf.borrow().inner.t();
+        Self::view_of(slf, inner)
+    }
+
+    /// The numers array whose memory this one views, or `None`.
+    #[getter]
+    fn base(&self, py: Python<'_>) -> Option<Py<PyAny>> {
+        self.base.as_ref().map(|b| b.clone_ref(py))
     }
 
     fn __len__(&self) -> PyResult<usize> {
@@ -1066,7 +1086,7 @@ impl NativeArray {
         slf: &Bound<'py, Self>,
         key: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        if let Some(result) = slf.borrow().basic(slf.py(), key)? {
+        if let Some(result) = Self::basic(slf, key)? {
             return Ok(result);
         }
         // SAFETY: as above.
@@ -1117,6 +1137,11 @@ impl NativeArray {
         let py = slf.py();
         // Rust reads numers arrays as they are; what it leaves to NumPy gets NumPy's views.
         let this = slf.as_any().clone();
+        // What was given as `out=` comes back as itself.
+        let mut seen = Vec::new();
+        if let Some(out) = kwargs.map(|k| k.get_item("out")).transpose()?.flatten() {
+            keep_out(&out, &mut seen);
+        }
         let kwargs = kwargs.map(|k| k.as_any().clone());
         let inputs = inputs.as_any().clone();
         let mut args = vec![ufunc.as_ptr(), method.as_ptr()];
@@ -1150,7 +1175,7 @@ impl NativeArray {
             )?
         };
         drop(held);
-        from_numpy(py, &result, &Vec::new())
+        from_numpy(py, &result, &seen)
     }
 
     /// A copy in C (or `'F'`) order.
@@ -1170,11 +1195,45 @@ impl NativeArray {
             let copy = self
                 .view(py)?
                 .call_method1("copy", (if order == Order::F { "F" } else { "C" },))?;
-            return wrap(py, &copy);
+            return wrap(py, &copy, &Vec::new());
         }
         let mut copy = self.with(py, self.inner.copy(order));
         copy.owns = true;
         Ok(Bound::new(py, copy)?.into_any())
+    }
+
+    /// NumPy's `resize`, in place. Only an array that owns its memory may change its size.
+    #[pyo3(signature = (*shape, refcheck = true))]
+    fn resize(slf: &Bound<'_, Self>, shape: &Bound<'_, PyTuple>, refcheck: bool) -> PyResult<()> {
+        let py = slf.py();
+        // NumPy reads the shape, and grows a copy of the elements the way it grows its own.
+        // ponytail: the grown array lives in NumPy's memory; numers' own when it can grow it.
+        let kwargs = PyDict::new(py);
+        kwargs.set_item("refcheck", false)?;
+        let grown = slf.borrow().view(py)?.call_method1("copy", ("K",))?;
+        grown.call_method("resize", shape, Some(&kwargs))?;
+        let grown = wrap(py, &grown, &Vec::new())?.cast_into::<NativeArray>()?;
+        let mut me = slf.borrow_mut();
+        let mut grown = grown.borrow_mut();
+        if grown.inner.len() == me.inner.len()
+            && let Some(inner) = me.inner.reshape(grown.inner.shape())
+        {
+            me.inner = inner; // the same memory in another shape, like NumPy
+            me.view = PyOnceLock::new();
+            return Ok(());
+        }
+        if !me.owns {
+            return Err(PyValueError::new_err(
+                "cannot resize this array: it does not own its data",
+            ));
+        }
+        // ponytail: `refcheck` is not checked. Views keep the old memory alive, so growing is
+        // safe; NumPy's count of references would refuse where others still hold the array.
+        let _ = refcheck;
+        std::mem::swap(&mut me.inner, &mut grown.inner);
+        std::mem::swap(&mut me.descr, &mut grown.descr);
+        std::mem::swap(&mut me.view, &mut grown.view);
+        Ok(())
     }
 }
 
@@ -1245,6 +1304,7 @@ pub unsafe fn new_memory_array(
             descr: descr.unbind(),
             view: PyOnceLock::new(),
             owns: true,
+            base: None,
         };
         Bound::new(py, a)
     });
@@ -1353,9 +1413,37 @@ unsafe extern "C" fn method<const I: usize>(
 ) -> *mut ffi::PyObject {
     // SAFETY: Python calls methods while attached, with what the method takes.
     unsafe {
+        let py = Python::assume_attached();
+        let mut seen = Vec::new();
+        let count = if names.is_null() {
+            0
+        } else {
+            ffi::PyTuple_Size(names)
+        };
+        for i in 0..count {
+            if ffi::PyUnicode_CompareWithASCIIString(
+                ffi::PyTuple_GetItem(names, i),
+                c"out".as_ptr(),
+            ) == 0
+            {
+                keep_out(
+                    &Bound::from_borrowed_ptr(py, *args.offset(nargs + i)),
+                    &mut seen,
+                );
+            }
+        }
         let result =
             METHODS.get().expect("set before the methods exist")[I](this, args, nargs, names);
-        ours(Python::assume_attached(), result)
+        let Some(result) = Bound::from_owned_ptr_or_opt(py, result) else {
+            return std::ptr::null_mut();
+        };
+        from_numpy(py, &result, &seen).map_or_else(
+            |e| {
+                e.restore(py);
+                std::ptr::null_mut()
+            },
+            Bound::into_ptr,
+        )
     }
 }
 
@@ -1516,7 +1604,11 @@ pub unsafe fn numpy_of(py: Python<'_>, obj: *mut ffi::PyObject) -> *mut ffi::PyO
 
 /// `a`, a `numpy.ndarray`, as a numers array on the same memory. A view of numers' memory shares
 /// its storage again; any other array is kept alive for as long as the memory is used.
-pub fn wrap<'py>(py: Python<'py>, a: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+pub fn wrap<'py>(
+    py: Python<'py>,
+    a: &Bound<'py, PyAny>,
+    seen: &Seen,
+) -> PyResult<Bound<'py, PyAny>> {
     if a.is_instance_of::<NativeArray>() {
         return Ok(a.clone());
     }
@@ -1534,18 +1626,31 @@ pub fn wrap<'py>(py: Python<'py>, a: &Bound<'py, PyAny>) -> PyResult<Bound<'py, 
         let writeable = f.flags & NPY_ARRAY_WRITEABLE != 0;
         let size = PyDataType_ELSIZE(py, descr) as usize;
         let opaque = DType::opaque(size, PyDataType_ALIGNMENT(py, descr).max(1) as usize);
-        let known = from_type_num((*descr).fields.type_num)
-            .filter(|_| (*descr).fields.byteorder as u8 != SWAPPED);
-        // An array of NumPy's on numers' memory: the `Memory` at the end of its bases.
+        // Only NumPy's own dtype of a type number is that type: others have fields, another byte
+        // order or metadata, which numers leaves to NumPy as opaque bytes.
+        let known = from_type_num((*descr).fields.type_num).filter(|_| {
+            let builtin = PY_ARRAY_API.PyArray_DescrFromType(py, (*descr).fields.type_num);
+            ffi::Py_XDECREF(builtin.cast()); // NumPy keeps its builtin dtypes forever
+            builtin == descr
+        });
+        // An array of NumPy's on numers' memory: the `Memory` at the end of its bases. On the
+        // way, the numers array whose memory it views: a view that stood for one, or one itself.
         let mut base = f.base;
-        let mut ours = None;
+        let (mut ours, mut owner) = (None, None);
         while !base.is_null() {
+            if owner.is_none() {
+                owner = seen
+                    .iter()
+                    .find(|(view, _)| *view == base)
+                    .map(|(_, n)| n.bind(py).clone());
+            }
             if let Ok(m) = Borrowed::from_ptr(py, base).cast::<Memory>() {
                 ours = Some(m.get().0.clone());
                 break;
             }
             if let Ok(n) = Borrowed::from_ptr(py, base).cast::<NativeArray>() {
                 ours = Some(n.borrow().inner.storage().clone());
+                owner.get_or_insert(n.to_owned().into_any());
                 break;
             }
             base = match fields(t, base) {
@@ -1612,6 +1717,7 @@ pub fn wrap<'py>(py: Python<'py>, a: &Bound<'py, PyAny>) -> PyResult<Bound<'py, 
             None => f.flags & NPY_ARRAY_OWNDATA != 0,
         };
         let descr = Bound::from_borrowed_ptr(py, descr.cast()).unbind();
+        let base = owner.filter(|_| !owns).map(|o| base_of(&o));
         Ok(Bound::new(
             py,
             NativeArray {
@@ -1619,6 +1725,7 @@ pub fn wrap<'py>(py: Python<'py>, a: &Bound<'py, PyAny>) -> PyResult<Bound<'py, 
                 descr,
                 view,
                 owns,
+                base,
             },
         )?
         .into_any())
@@ -1628,7 +1735,16 @@ pub fn wrap<'py>(py: Python<'py>, a: &Bound<'py, PyAny>) -> PyResult<Bound<'py, 
 /// `a` as a numers array on the same memory, or `a` itself if it is not a NumPy array.
 #[pyfunction]
 pub fn _wrap<'py>(py: Python<'py>, a: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    wrap(py, a)
+    wrap(py, a, &Vec::new())
+}
+
+/// What a view of numers array `a` has for base: `a`, or the array that `a` views.
+fn base_of(a: &Bound<'_, PyAny>) -> Py<PyAny> {
+    let base = a.cast::<NativeArray>().ok().and_then(|n| {
+        let n = n.borrow();
+        n.base.as_ref().map(|b| b.clone_ref(a.py()))
+    });
+    base.unwrap_or_else(|| a.clone().unbind())
 }
 
 /// `x` with numers arrays as NumPy's views of them, in tuples, lists and dicts too.
@@ -1645,6 +1761,25 @@ pub fn _from_numpy<'py>(py: Python<'py>, x: &Bound<'py, PyAny>) -> PyResult<Boun
 
 /// The arrays that stood in for numers arrays in a call to NumPy, and which they stood for.
 pub type Seen = Vec<(*mut ffi::PyObject, Py<PyAny>)>;
+
+/// `seen` with NumPy's view of `x`, if `x` is a numers array that has made one: Rust code that
+/// goes through NumPy works on that view, and what NumPy makes of it views `x`.
+pub fn keep_view(x: &Bound<'_, PyAny>, seen: &mut Seen) {
+    if let Ok(a) = x.cast::<NativeArray>()
+        && let Some(view) = a.borrow().view.get(x.py())
+    {
+        seen.push((view.as_ptr(), x.clone().unbind()));
+    }
+}
+
+/// `seen` with what was given as `out=`, one array or a tuple of them, standing for itself: the
+/// caller gets that very object back, even a `numpy.ndarray`.
+pub fn keep_out(out: &Bound<'_, PyAny>, seen: &mut Seen) {
+    match out.cast::<PyTuple>() {
+        Ok(items) => seen.extend(items.iter().map(|x| (x.as_ptr(), x.unbind()))),
+        Err(_) => seen.push((out.as_ptr(), out.clone().unbind())),
+    }
+}
 
 /// `x` with numers arrays and dtypes as NumPy's, in tuples, lists and dicts too. Each view is
 /// remembered in `seen`, so that [`from_numpy`] gives the very array it stood for.
@@ -1700,10 +1835,18 @@ pub fn from_numpy<'py>(
     let t = types(py);
     // SAFETY: a type check of a valid object.
     if unsafe { fields(t, x.as_ptr()) }.is_some() {
-        if let Some((_, ours)) = seen.iter().find(|(view, _)| *view == x.as_ptr()) {
+        // A numers array made around one of the arrays in `seen` stands for it too.
+        let around = x
+            .cast::<NativeArray>()
+            .ok()
+            .and_then(|a| a.borrow().view.get(py).map(|v| v.as_ptr()));
+        if let Some((_, ours)) = seen
+            .iter()
+            .find(|(view, _)| *view == x.as_ptr() || around == Some(*view))
+        {
             return Ok(ours.bind(py).clone());
         }
-        return wrap(py, x);
+        return wrap(py, x, seen);
     }
     if let Ok(tuple) = x.cast::<PyTuple>() {
         let items = tuple
