@@ -52,7 +52,7 @@ def test_manipulations_run_in_the_core():
         ("compress", (mask, v), {}, numpy.compress(numpy.arange(4.0) > 1, numpy.arange(4.0))),
         ("choose", (i, [a[:2, :3], -a[:2, :3], a[:2, :3] * 10]), {}, None),
         ("select", ([v > 2, v < 1], [v, -v]), {"default": 9}, None),
-        ("take_along_axis", (a, i[:, :1]), {"axis": 1}, numpy.take_along_axis(na, numpy.asarray(i)[:, :1], axis=1)),
+        ("take_along_axis", (a[:2], i[:, :1]), {"axis": 1}, numpy.take_along_axis(na[:2], numpy.asarray(i)[:, :1], axis=1)),
         ("ravel_multi_index", ((i[0], i[1]), (3, 4)), {}, numpy.ravel_multi_index(numpy.asarray(i), (3, 4))),
         ("unravel_index", (i, (3, 4)), {}, None),
         ("ix_", (i[0], mask), {}, None),
@@ -77,9 +77,9 @@ def test_manipulations_run_in_the_core():
         ("copyto", lambda: nn.zeros((3, 4)), (a,), {}),
         ("fill_diagonal", lambda: nn.zeros((3, 3)), (5.0,), {}),
         ("place", lambda: v.copy(), (mask, [7.0]), {}),
-        ("put", lambda: v.copy(), ([0, 2], 9.0), {}),
+        ("put", lambda: v.copy(), (nn.asarray(numpy.array([0, 2])), 9.0), {}),
         ("putmask", lambda: v.copy(), (mask, -1.0), {}),
-        ("put_along_axis", lambda: a.copy(), (i[:, :1], 0.0), {"axis": 1}),
+        ("put_along_axis", lambda: a[:2].copy(), (i[:, :1], 0.0), {"axis": 1}),
     ]:
         if name == "place":
             args = (mask, nn.asarray(numpy.array([7.0])))
@@ -102,9 +102,9 @@ def test_views_and_copies():
     a = nn.arange(12.0).reshape(3, 4)
     d = numers.diagonal(a)
     assert type(d) is nn.Array and d._same_storage(a) and not d.writeable
-    t = numers.trim_zeros(nn.arange(5.0))
-    assert t._same_storage(nn.arange(5.0)) is False or True  # a fresh arange, only the type matters
-    assert type(t) is nn.Array and t.tolist() == [1.0, 2.0, 3.0, 4.0]
+    r = nn.arange(5.0)
+    t = numers.trim_zeros(r)
+    assert type(t) is nn.Array and t._same_storage(r) and t.tolist() == [1.0, 2.0, 3.0, 4.0]
     assert numers.asarray(a) is a
     c = numers.copy(a.T, order="K")
     assert c._owns and not c._same_storage(a)

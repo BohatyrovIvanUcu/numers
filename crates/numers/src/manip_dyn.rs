@@ -174,6 +174,34 @@ fn floats_fit(a: &DynArray, to: DType) -> bool {
     ok
 }
 
+/// Whether no finite double of `a` (`float64` or `complex128`) overflows a single: NumPy warns
+/// for those.
+fn doubles_fit_singles(a: &DynArray) -> bool {
+    let es = a.element_strides();
+    let n = a.ndim();
+    let mut ok = true;
+    let fits = |x: f64| !x.is_finite() || (x as f32).is_finite();
+    match a.dtype() {
+        DType::F64 => {
+            let p = a.as_ptr().cast::<f64>();
+            // SAFETY: `a` was checked when made; the offsets are its elements.
+            each(a.shape(), [&es[..n]], |[o]| {
+                ok &= fits(unsafe { *p.offset(o) })
+            });
+        }
+        DType::C128 => {
+            let p = a.as_ptr().cast::<Complex<f64>>();
+            // SAFETY: as above.
+            each(a.shape(), [&es[..n]], |[o]| {
+                let c = unsafe { *p.offset(o) };
+                ok &= fits(c.re) && fits(c.im);
+            });
+        }
+        _ => {}
+    }
+    ok
+}
+
 /// `a` as `dtype`, as `astype` with `casting="unsafe"`, but an error where NumPy would warn: for
 /// NaN, infinities or values out of range cast from floats to integers, and for complex numbers
 /// cast to real ones. `a` itself if it has that type already.
@@ -189,6 +217,13 @@ pub fn cast_checked(a: &DynArray, dtype: DType) -> Result<DynArray> {
         return Err(Error::InvalidValue);
     }
     if is_float(from) && is_integer(dtype) && !floats_fit(a, dtype) {
+        return Err(Error::InvalidValue);
+    }
+    let narrows = matches!(
+        (from, dtype),
+        (DType::F64, DType::F32) | (DType::F64, DType::C64) | (DType::C128, DType::C64)
+    );
+    if narrows && !doubles_fit_singles(a) {
         return Err(Error::InvalidValue);
     }
     cast_to(a, dtype)
@@ -208,11 +243,14 @@ pub fn scalar(value: Arg, dtype: DType) -> Result<DynArray> {
             cast_to(&DynArray::from_vec(vec![x], &[])?, dtype)
         }
         Arg::Int(_) | Arg::Float(_) => {
-            if let Arg::Float(x) = value
-                && is_integer(dtype)
-            {
+            if let Arg::Float(x) = value {
                 let (lo, hi) = int_bounds(dtype);
-                if !(x.is_finite() && x >= lo && x <= hi) {
+                let fits = match dtype {
+                    _ if is_integer(dtype) => x.is_finite() && x >= lo && x <= hi,
+                    DType::F32 => !x.is_finite() || (x as f32).is_finite(),
+                    _ => true,
+                };
+                if !fits {
                     return Err(Error::InvalidValue);
                 }
             }
@@ -1364,6 +1402,9 @@ mod tests {
         assert!(cast_checked(&big, DType::I16).is_ok());
         assert!(scalar(Arg::Int(300), DType::U8).is_err());
         assert!(scalar(Arg::Float(f64::INFINITY), DType::I32).is_err());
+        assert!(scalar(Arg::Float(1e300), DType::F32).is_err());
+        let huge = DynArray::from_vec(vec![1e300f64], &[1]).unwrap();
+        assert!(cast_checked(&huge, DType::F32).is_err());
         let s = scalar(Arg::Float(2.5), DType::C128).unwrap();
         assert_eq!(s.dtype(), DType::C128);
     }

@@ -13,8 +13,8 @@ use numers::raw::{
 };
 use numers::ufunc::Arg;
 use numers::{
-    BitOrder, DType, DynArray, Element, IndexMode, MAX_NDIM, Operand as CoreOperand, PadMode,
-    broadcast_shapes, linalg_dyn, shape_dyn,
+    BitOrder, DType, DynArray, Element, IndexMode, MAX_NDIM, PadMode, broadcast_shapes, linalg_dyn,
+    shape_dyn,
 };
 use numpy::npyffi::{
     NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_OWNDATA, NPY_ARRAY_WRITEABLE,
@@ -4089,23 +4089,6 @@ fn dtype_of(k: Kind) -> DType {
     }
 }
 
-fn kind_of(d: DType) -> Option<Kind> {
-    Some(match d {
-        DType::Bool => Kind::Bool,
-        DType::I8 => Kind::I8,
-        DType::U8 => Kind::U8,
-        DType::I16 => Kind::I16,
-        DType::U16 => Kind::U16,
-        DType::I32 => Kind::I32,
-        DType::U32 => Kind::U32,
-        DType::I64 => Kind::I64,
-        DType::U64 => Kind::U64,
-        DType::F32 => Kind::F32,
-        DType::F64 => Kind::F64,
-        _ => return None,
-    })
-}
-
 /// The dtype asked for, with NumPy's type number, or the array's own if none is.
 unsafe fn dtype_arg(
     py: Python<'_>,
@@ -4214,10 +4197,10 @@ unsafe fn append_native(
         let axis = axis_of(axis_o)?;
         let v = match value_of(py, vals_o)? {
             Value::Array(v) => v,
+            // NumPy flattens the values into an array first: a Python number gets its own type.
+            _ if ffi::PyBool_Check(vals_o) != 0 => return None,
             Value::Number(n) => {
-                let dtype =
-                    numers::result_type(&[CoreOperand::Array(a.dtype()), manip_dyn::operand_of(n)])
-                        .ok()?;
+                let dtype = numers::result_type(&[manip_dyn::operand_of(n)]).ok()?;
                 manip_dyn::scalar(n, dtype).ok()?
             }
         };
@@ -4340,7 +4323,7 @@ unsafe fn copyto_native(
     unsafe {
         let (dst, _) = dyn_of(py, dst_o)?;
         let src = value_of(py, src_o)?;
-        let mask = match where_o.is_null() {
+        let mask = match where_o.is_null() || where_o == ffi::Py_True() {
             true => None,
             false => Some(dyn_of(py, where_o)?.0),
         };
@@ -4687,8 +4670,9 @@ unsafe fn astype_native(
 ) -> Output {
     unsafe {
         let (a, num) = dyn_of(py, x_o)?;
-        kind_of(a.dtype())?;
-        let (dtype, dnum) = dtype_arg(py, dtype_o, &a, num)?;
+        // `astype(None)` is `float64`, as NumPy's `dtype(None)`.
+        let (k, dnum) = parse_dtype(py, dtype_o, (Kind::F64, Kind::F64.type_num()))?;
+        let dtype = dtype_of(k);
         let layout = layout_of(order);
         if !copy_flag && dtype == a.dtype() && dnum == num && manip_dyn::in_layout(&a, layout) {
             return existing(py, t, x_o, a, num);
@@ -4698,7 +4682,7 @@ unsafe fn astype_native(
     }
 }
 
-/// `numpy.array` and its relatives for an array the core keeps.
+/// NumPy's `array` and its relatives, for an array the core keeps.
 unsafe fn to_array_native(
     py: Python<'_>,
     t: &Types,
@@ -4720,7 +4704,9 @@ unsafe fn to_array_native(
             if dnum == num && b.ndim() == a.ndim() {
                 return existing(py, t, a_o, a, num);
             }
-            return Some(give(py, b, Some(dnum), false));
+            // A view under another type number or with more dimensions has `a` for its base in
+            // NumPy, which `to_python` cannot give yet: the old path makes it.
+            return None;
         }
         if copy_opt == Some(false) {
             return None;
