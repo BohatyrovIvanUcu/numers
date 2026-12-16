@@ -43,6 +43,20 @@ The pilot (f4df06b) passed `pytest` in both modes, `cargo test -p numers`, clipp
 3. **Speed of `by_core`.** Run `bench/ufunc.py` (and `bench/run.py` for ufuncs) in native vs default mode, on small arrays and on mixed dtypes. `by_core` costs something on every call: a linear name search over `Ufunc::ALL`, two `Vec`s, and `astype` copies of the inputs for mixed dtypes. If small arrays are slower, fix that in the template (a lookup table `Op` → `Ufunc`, arrays on the stack, converting inside the loop instead of copying) before the groups copy it.
 4. **CI** for the head of `native/3-bridge`, including the native-mode job. That job is allowed to fail, so a red run there doesn't show as a failed check: read its log. Look closely at Windows, where `long` is 32-bit and `bridge::type_num` and `usual()` decide which arrays go through the core.
 
+### Baselines recorded (Phase 0, `5042a9d` → `814e40a`)
+- **`pytest` (`tests/`)**: default mode `1145 passed`; native mode `1144 passed, 1 skipped`.
+- **`numpy_suite.py` (default mode)**: `26699 passed, 32 known, 0 new, 0 did not run`.
+- **`numpy_suite.py` (native mode, per-module baseline)**:
+  - 15/17 modules completed cleanly: `test_nep50_promotions` (0 fail), `test_errstate` (0 fail), `test_numeric` (126 new / 2 known), `test_umath` (618 new / 5 known), `test_ufunc` (284 new / 1 known), `test_indexing` (29 new), `test_shape_base` (26 new / 2 known), `test_function_base` (313 new / 7 known), `test_einsum` (34 new / 1 known), `test_item_selection` (1 new), `test_half` (26 new), `test_scalarmath` (32 new), `test_linalg` (205 new / 8 known), `test_twodim_base` (18 new), `test_index_tricks` (7 new). Total across 15 modules: 1745 failures (1727 new, 18 known).
+  - `test_array_coercion`: fixed cyclic-list stack overflow in `native.rs::to_numpy` (`depth >= 64`); remaining `test_too_large_array_error_paths` (`broadcast_to(arr, 2**62)`) aborts (`-6`) until `native.rs` replaces `to_numpy` array coercion.
+  - `test_multiarray`: aborts (`-11` SIGSEGV) in `TestTemporaryElide::test_extension_incref_elide` inside NumPy's unchecked C test helper `numpy._core._multiarray_tests.incref_elide` (expects `PyArrayObject*`).
+- **`test_decompose.py::test_nothing_leaks` (native mode)**: failed 2/5 isolated runs (`14916`, `14267`) and 1/5 with `by_core` disabled (`10629`); per-function probe showed 13/14 functions have 0 growth and `slogdet` is one-time warmup (`9816` in calls 200–400, `1770` warmed, `0` in calls 400–2000; full loop calls 400–1400 grew only `961` bytes). Not a leak; threshold untouched.
+- **Speed of `by_core` (native mode, before → after template optimization in `814e40a`)**:
+  - Added O(1) `op_to_ufunc` match + stack arrays in `by_core`, and stack scalars + L1-chunked `cast_1d` (`CHUNK = 1024`) in `numers::ufunc::call`.
+  - `n=3`: `a+a` `0.76us`→`1.10us` (thin-LTO vs no-LTO build), `add(f64, f32)` `1.03us`→`1.61us`.
+  - `n=100_000` mixed `add(f64, f32)`: `600.30us` → `170.26us` (`3.5x` faster).
+- **Windows LLP64 audit**: `gh` CLI unauthenticated locally (CI log unavailable); audited `bridge::type_num` and `native::{from_type_num, formats}` vs `operand::Kind`: `size_of::<c_long>() == 8` vs `4` (`NPY_LONG` vs `NPY_LONGLONG`, `NPY_INT` vs `NPY_LONG`) is consistent across all paths.
+
 Already verified: subclasses of `ndarray` (`numpy.ma`, `numpy.matrix`) never reach the core, because `fields()` rejects them.
 
 ## The pattern: copy commit f4df06b
