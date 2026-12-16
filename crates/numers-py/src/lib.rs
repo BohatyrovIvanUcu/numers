@@ -44,5 +44,6 @@ fn _numers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(reduce::_reduces_in_rust, m)?)?;
     m.add_function(wrap_pyfunction!(shape_fn::_shape_by_core, m)?)?;
     m.add_function(wrap_pyfunction!(ufunc::_by_core, m)?)?;
+    m.add_function(wrap_pyfunction!(linalg::_linalg_by_core, m)?)?;
     m.add_function(wrap_pyfunction!(ufunc::_ran_in_rust, m)?)
 }

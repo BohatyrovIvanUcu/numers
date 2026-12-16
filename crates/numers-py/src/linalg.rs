@@ -6,10 +6,13 @@ use std::ptr::null_mut;
 use numers::MAX_NDIM;
 use numers::raw::{RawBool, binary, broadcast_shape, broadcast_strides, cross_raw, matmul_raw};
 use numpy::npyffi::{NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_WRITEABLE, PY_UFUNC_API};
+use pyo3::exceptions::PyTypeError;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyTuple};
 
 use crate::array::{Types, adopt, fields, plain, types};
+use crate::function::arguments;
 use crate::operand::{Kind, Operand, with_type};
 use crate::ufunc::{DETACH_FROM, Op, WARN_ON_WRITE, common, memory_order, new_array, new_scalar};
 
@@ -23,6 +26,252 @@ pub enum Product {
 
 /// `UFUNC_FPE_UNDERFLOW`
 const UNDERFLOW: c_int = 4;
+
+/// `f` on `DynArray`s with floating-point error watching and GIL release for large `work`.
+pub(crate) unsafe fn watched_core<R: Send>(
+    py: Python<'_>,
+    float: bool,
+    work: usize,
+    f: impl FnOnce() -> R + Send,
+) -> (R, c_int) {
+    unsafe {
+        if float {
+            PY_UFUNC_API.PyUFunc_clearfperr(py);
+        }
+        let r = if work >= DETACH_FROM {
+            py.detach(f)
+        } else {
+            f()
+        };
+        let errors = if float {
+            PY_UFUNC_API.PyUFunc_getfperr(py)
+        } else {
+            0
+        };
+        (r, errors)
+    }
+}
+
+/// Extracts `(DynArray, type_num)` for each object and decides the NumPy type number to preserve
+/// when all inputs share a non-usual type number (`long long` next to `long`). `None` for the
+/// usual type number, or `None` for the outer option if mixed unusual type numbers differ.
+pub(crate) unsafe fn common_num(
+    py: Python<'_>,
+    objs: &[*mut PyObject],
+) -> Option<(Vec<numers::DynArray>, Option<c_int>)> {
+    if objs.is_empty() {
+        return None;
+    }
+    let mut arrays = Vec::with_capacity(objs.len());
+    let mut nums = Vec::with_capacity(objs.len());
+    for &obj in objs {
+        if obj.is_null() {
+            return None;
+        }
+        let borrowed = unsafe { Borrowed::from_ptr(py, obj) };
+        let (arr, num) = crate::bridge::operand(borrowed.as_any())?;
+        arrays.push(arr);
+        nums.push(num);
+    }
+    if arrays
+        .iter()
+        .zip(&nums)
+        .all(|(a, &n)| crate::bridge::type_num(a.dtype()) == Some(n))
+    {
+        return Some((arrays, None));
+    }
+    let first = (arrays[0].dtype(), nums[0]);
+    if arrays
+        .iter()
+        .zip(&nums)
+        .all(|(a, &n)| (a.dtype(), n) == first)
+    {
+        return Some((arrays, Some(first.1)));
+    }
+    None
+}
+
+/// Preserves `in_num` only when the output dtype matches all inputs' dtype.
+#[inline]
+pub(crate) fn output_num(
+    out_dtype: numers::DType,
+    in_dtypes: &[numers::DType],
+    in_num: Option<c_int>,
+) -> Option<c_int> {
+    in_num.filter(|_| in_dtypes.iter().all(|&d| d == out_dtype))
+}
+
+/// Converts a core [`numers::DynArray`] result into a Python object (or null with error set).
+#[inline]
+pub(crate) fn dyn_to_py(
+    py: Python<'_>,
+    arr: numers::DynArray,
+    num: Option<c_int>,
+    scalar: bool,
+) -> Option<*mut PyObject> {
+    Some(crate::bridge::to_python(py, arr, num, scalar).map_or_else(
+        |e| {
+            e.restore(py);
+            null_mut()
+        },
+        Bound::into_ptr,
+    ))
+}
+
+/// Checks an `out=` argument in native mode and returns `(DynArray, type_num)` if writable and
+/// C-contiguous.
+pub(crate) unsafe fn check_out_core(
+    py: Python<'_>,
+    out_obj: *mut PyObject,
+) -> Option<(numers::DynArray, c_int)> {
+    if out_obj.is_null() {
+        return None;
+    }
+    let borrowed = unsafe { Borrowed::from_ptr(py, out_obj) };
+    let (arr, num) = crate::bridge::operand(borrowed.as_any())?;
+    (arr.is_writeable() && arr.is_c_contiguous()).then_some((arr, num))
+}
+
+/// Writes `res` into `out_obj` after checking type number compatibility, returning a new ref to `out_obj`.
+pub(crate) unsafe fn finish_out_core(
+    out_obj: *mut PyObject,
+    (out_arr, out_num): &(numers::DynArray, c_int),
+    res: &numers::DynArray,
+    expected_num: Option<c_int>,
+) -> Option<*mut PyObject> {
+    let expected = expected_num.or_else(|| crate::bridge::type_num(res.dtype()))?;
+    if *out_num != expected {
+        return None;
+    }
+    numers::linalg_dyn::copy_into(out_arr, res).ok()?;
+    Some(unsafe { ffi::Py_NewRef(out_obj) })
+}
+
+/// Stack-allocated 2-arg version of [`common_num`] for hot paths (`matmul`, `dot`, `inner`, `vdot`).
+#[inline]
+unsafe fn common_pair(
+    py: Python<'_>,
+    a_obj: *mut PyObject,
+    b_obj: *mut PyObject,
+) -> Option<([numers::DynArray; 2], Option<c_int>)> {
+    if a_obj.is_null() || b_obj.is_null() {
+        return None;
+    }
+    let (a, na) = crate::bridge::operand(unsafe { Borrowed::from_ptr(py, a_obj) }.as_any())?;
+    let (b, nb) = crate::bridge::operand(unsafe { Borrowed::from_ptr(py, b_obj) }.as_any())?;
+    let in_num = if crate::bridge::type_num(a.dtype()) == Some(na)
+        && crate::bridge::type_num(b.dtype()) == Some(nb)
+    {
+        None
+    } else if a.dtype() == b.dtype() && na == nb {
+        Some(na)
+    } else {
+        return None;
+    };
+    Some(([a, b], in_num))
+}
+
+pub(crate) unsafe fn product_by_core(
+    py: Python<'_>,
+    t: &Types,
+    what: Product,
+    args: &[*mut PyObject],
+    out_obj: Option<*mut PyObject>,
+) -> Option<*mut PyObject> {
+    let [a_obj, b_obj] = *args else {
+        return None;
+    };
+    let ([a, b], in_num) = unsafe { common_pair(py, a_obj, b_obj) }?;
+    let out_target = match out_obj {
+        Some(o) => {
+            let target = unsafe { check_out_core(py, o) }?;
+            if target.0.ndim() == 0 {
+                return None;
+            }
+            Some(target)
+        }
+        None => None,
+    };
+    let core_what = match what {
+        Product::Matmul => numers::linalg_dyn::Product::Matmul,
+        Product::Dot => numers::linalg_dyn::Product::Dot,
+        Product::Inner => numers::linalg_dyn::Product::Inner,
+        Product::Vdot => numers::linalg_dyn::Product::Vdot,
+    };
+    let run_dtype = numers::linalg_dyn::common_multiply_dtype(&[a.dtype(), b.dtype()])?;
+    let float = matches!(run_dtype, numers::DType::F32 | numers::DType::F64);
+    let work = a
+        .len()
+        .max(b.len())
+        .saturating_mul(a.shape().last().copied().unwrap_or(1));
+    let (res, errors) = unsafe {
+        watched_core(py, float, work, || {
+            numers::linalg_dyn::product(core_what, &a, &b)
+        })
+    };
+    let res = res.ok()?;
+    let name = match what {
+        Product::Matmul => c"matmul",
+        _ => c"dot",
+    };
+    match errors {
+        _ if what == Product::Vdot => {}
+        0 => {}
+        UNDERFLOW if unsafe { (t.report)(name.as_ptr(), errors) } == 0 => {}
+        UNDERFLOW => return Some(null_mut()),
+        _ => return None,
+    }
+    let out_num = output_num(res.dtype(), &[a.dtype(), b.dtype()], in_num);
+    if let Some(ref target) = out_target {
+        return unsafe { finish_out_core(out_obj.unwrap(), target, &res, out_num) };
+    }
+    dyn_to_py(py, res, out_num, true)
+}
+
+pub(crate) unsafe fn outer_by_core(
+    py: Python<'_>,
+    args: &[*mut PyObject],
+) -> Option<*mut PyObject> {
+    let [a_obj, b_obj] = *args else {
+        return None;
+    };
+    let (arrays, in_num) = unsafe { common_num(py, &[a_obj, b_obj]) }?;
+    let [a, b] = arrays.as_slice() else {
+        return None;
+    };
+    let run_dtype = numers::linalg_dyn::common_multiply_dtype(&[a.dtype(), b.dtype()])?;
+    let float = matches!(run_dtype, numers::DType::F32 | numers::DType::F64);
+    let work = a.len().saturating_mul(b.len());
+    let (res, errors) =
+        unsafe { watched_core(py, float, work, || numers::linalg_dyn::outer(a, b)) };
+    if errors != 0 {
+        return None;
+    }
+    let res = res.ok()?;
+    let out_num = output_num(res.dtype(), &[a.dtype(), b.dtype()], in_num);
+    dyn_to_py(py, res, out_num, false)
+}
+
+unsafe fn cross_by_core(py: Python<'_>, args: &[*mut PyObject]) -> Option<*mut PyObject> {
+    let [a_obj, b_obj] = *args else {
+        return None;
+    };
+    let (arrays, in_num) = unsafe { common_num(py, &[a_obj, b_obj]) }?;
+    let [a, b] = arrays.as_slice() else {
+        return None;
+    };
+    let run_dtype = numers::linalg_dyn::common_multiply_dtype(&[a.dtype(), b.dtype()])?;
+    let float = matches!(run_dtype, numers::DType::F32 | numers::DType::F64);
+    let work = a.len().max(b.len());
+    let (res, errors) =
+        unsafe { watched_core(py, float, work, || numers::linalg_dyn::cross(a, b, -1)) };
+    if errors != 0 {
+        return None;
+    }
+    let res = res.ok()?;
+    let out_num = output_num(res.dtype(), &[a.dtype(), b.dtype()], in_num);
+    dyn_to_py(py, res, out_num, false)
+}
 
 /// Runs `f` and returns the floating point errors that it caused. Other Python threads may run
 /// meanwhile if there is a lot of `work`.
@@ -71,6 +320,9 @@ pub unsafe fn product_into(
 ) -> Option<*mut PyObject> {
     const READY: c_int = NPY_ARRAY_WRITEABLE | NPY_ARRAY_C_CONTIGUOUS;
     unsafe {
+        if t.native {
+            return product_by_core(py, t, what, args, Some(out));
+        }
         let f = fields(t, out)?;
         let target = Operand::from_array(f)?;
         if f.flags & (READY | WARN_ON_WRITE) != READY || target.ndim == 0 {
@@ -107,6 +359,9 @@ pub unsafe fn product(
     args: &[*mut PyObject],
 ) -> Option<*mut PyObject> {
     unsafe {
+        if t.native {
+            return product_by_core(py, t, what, args, None);
+        }
         let (mut x, kind, type_num) = operands(py, t, args)?;
         let [a, b] = &x;
         let most = match what {
@@ -219,6 +474,9 @@ pub unsafe fn product(
 /// `numpy.outer` for two vectors.
 pub unsafe fn outer(py: Python<'_>, t: &Types, args: &[*mut PyObject]) -> Option<*mut PyObject> {
     unsafe {
+        if t.native {
+            return outer_by_core(py, args);
+        }
         let (mut x, kind, type_num) = operands(py, t, args)?;
         x.iter_mut().for_each(|x| x.convert(kind));
         let [a, b] = &x;
@@ -248,6 +506,9 @@ pub unsafe fn outer(py: Python<'_>, t: &Types, args: &[*mut PyObject]) -> Option
 /// `numpy.cross` along the last axis.
 pub unsafe fn cross(py: Python<'_>, t: &Types, args: &[*mut PyObject]) -> Option<*mut PyObject> {
     unsafe {
+        if t.native {
+            return cross_by_core(py, args);
+        }
         let (mut x, kind, type_num) = operands(py, t, args)?;
         x.iter_mut().for_each(|x| x.convert(kind));
         let [a, b] = &x;
@@ -387,5 +648,115 @@ pub unsafe fn via_method(
         let result = ffi::PyObject_Vectorcall(method, all.as_ptr(), nargs as usize + 1, names);
         ffi::Py_DECREF(this);
         adopt(t, result)
+    }
+}
+
+/// For the tests: whether `name(*args, **kwargs)` runs in numers' core (`linalg_dyn` /
+/// `decompose_dyn`) on [`numers::DynArray`]s.
+#[pyfunction]
+#[pyo3(signature = (name, *args, **kwargs))]
+pub fn _linalg_by_core(
+    py: Python<'_>,
+    name: &str,
+    args: &Bound<'_, PyTuple>,
+    kwargs: Option<&Bound<'_, PyDict>>,
+) -> PyResult<bool> {
+    let t = types(py);
+    let ptrs: Vec<_> = args.iter_borrowed().map(|x| x.as_ptr()).collect();
+    let kv: Vec<_> = kwargs.into_iter().flatten().collect();
+    let named: Vec<_> = kv.iter().map(|(k, v)| (k.as_ptr(), v.as_ptr())).collect();
+    // SAFETY: all pointers are valid Python objects owned by `args`/`kwargs` for the duration of the call.
+    let res = unsafe {
+        match name {
+            "matmul" => {
+                if named.is_empty() {
+                    product_by_core(py, t, Product::Matmul, &ptrs, None)
+                } else if let Some([a, b, out]) =
+                    arguments([c"x1", c"x2", c"out"], 3, &ptrs, &named)
+                {
+                    if a.is_null() || b.is_null() {
+                        None
+                    } else {
+                        product_by_core(
+                            py,
+                            t,
+                            Product::Matmul,
+                            &[a, b],
+                            (!out.is_null() && out != ffi::Py_None()).then_some(out),
+                        )
+                    }
+                } else {
+                    None
+                }
+            }
+            "dot" => {
+                if let Some([a, b, out]) = arguments([c"a", c"b", c"out"], 3, &ptrs, &named) {
+                    if a.is_null() || b.is_null() {
+                        None
+                    } else {
+                        product_by_core(
+                            py,
+                            t,
+                            Product::Dot,
+                            &[a, b],
+                            (!out.is_null() && out != ffi::Py_None()).then_some(out),
+                        )
+                    }
+                } else {
+                    None
+                }
+            }
+            "inner" => named
+                .is_empty()
+                .then(|| product_by_core(py, t, Product::Inner, &ptrs, None))
+                .flatten(),
+            "vdot" => named
+                .is_empty()
+                .then(|| product_by_core(py, t, Product::Vdot, &ptrs, None))
+                .flatten(),
+            "outer" => named.is_empty().then(|| outer_by_core(py, &ptrs)).flatten(),
+            "cross" => named.is_empty().then(|| cross_by_core(py, &ptrs)).flatten(),
+            "solve" | "inv" | "det" | "slogdet" | "cholesky" | "eigh" | "eigvalsh" | "svd"
+            | "svdvals" | "qr" | "lstsq" | "pinv" | "matrix_rank" => {
+                crate::decompose::by_core(py, name, &ptrs, &named)
+            }
+            "kron"
+            | "tensordot"
+            | "vecdot"
+            | "matvec"
+            | "vecmat"
+            | "einsum"
+            | "einsum_path"
+            | "cond"
+            | "linalg.cross"
+            | "linalg.diagonal"
+            | "eig"
+            | "eigvals"
+            | "linalg.matmul"
+            | "matrix_norm"
+            | "matrix_power"
+            | "linalg.matrix_transpose"
+            | "multi_dot"
+            | "linalg.outer"
+            | "linalg.tensordot"
+            | "tensorinv"
+            | "tensorsolve"
+            | "linalg.trace"
+            | "linalg.vecdot"
+            | "vector_norm" => crate::linalg_fn::by_core(py, t, name, &ptrs, &named),
+            _ => {
+                return Err(PyTypeError::new_err(format!(
+                    "unknown linalg function: {name}"
+                )));
+            }
+        }
+    };
+    match res {
+        Some(obj) if obj.is_null() => Err(PyErr::fetch(py)),
+        Some(obj) => {
+            unsafe { ffi::Py_DECREF(obj) };
+            Ok(true)
+        }
+        None => Ok(false),
     }
 }

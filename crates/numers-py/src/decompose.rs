@@ -14,13 +14,258 @@ use pyo3::types::PyTuple;
 
 use crate::array::Types;
 use crate::function::{Named, arguments};
-use crate::linalg::watched;
+use crate::linalg::{dyn_to_py, watched, watched_core};
 use crate::operand::{Kind, Operand};
 use crate::reduce::flag;
 use crate::sort::{array, is_text, target};
 use crate::ufunc::{new_array, new_scalar};
 
 type Output = Option<*mut PyObject>;
+
+unsafe fn dyn_arg(py: Python<'_>, obj: *mut PyObject) -> Option<numers::DynArray> {
+    if obj.is_null() {
+        return None;
+    }
+    let borrowed = unsafe { Borrowed::from_ptr(py, obj) };
+    crate::bridge::dyn_array(borrowed.as_any())
+}
+
+fn dyn_side(a: &numers::DynArray) -> usize {
+    a.shape().iter().copied().max().unwrap_or(0)
+}
+
+unsafe fn run_dyn<R: Send>(
+    py: Python<'_>,
+    n: usize,
+    f: impl FnOnce() -> numers::Result<R> + Send,
+    give: impl FnOnce(R) -> Output,
+) -> Output {
+    let (r, _) = unsafe { watched_core(py, false, n.saturating_pow(3), f) };
+    give(r.ok()?)
+}
+
+fn give_dyn<const N: usize>(
+    py: Python<'_>,
+    arrs: [numers::DynArray; N],
+    scalar: bool,
+) -> Option<[*mut PyObject; N]> {
+    let mut out = [null_mut(); N];
+    for (i, a) in arrs.into_iter().enumerate() {
+        match crate::bridge::to_python(py, a, None, scalar) {
+            Ok(obj) => out[i] = obj.into_ptr(),
+            Err(e) => {
+                for p in &out[..i] {
+                    unsafe { ffi::Py_DECREF(*p) };
+                }
+                e.restore(py);
+                return None;
+            }
+        }
+    }
+    Some(out)
+}
+
+pub(crate) unsafe fn by_core(
+    py: Python<'_>,
+    name: &str,
+    args: &[*mut PyObject],
+    named: &Named,
+) -> Output {
+    use numers::decompose_dyn;
+    unsafe {
+        match name {
+            "solve" => {
+                let [a_o, b_o] = arguments([c"a", c"b"], 2, args, named)?;
+                let (a, b) = (dyn_arg(py, a_o)?, dyn_arg(py, b_o)?);
+                run_dyn(
+                    py,
+                    dyn_side(&a),
+                    move || decompose_dyn::solve(&a, &b),
+                    |x| dyn_to_py(py, x, None, false),
+                )
+            }
+            "inv" => {
+                let [a_o] = arguments([c"a"], 1, args, named)?;
+                let a = dyn_arg(py, a_o)?;
+                run_dyn(
+                    py,
+                    dyn_side(&a),
+                    move || decompose_dyn::inv(&a),
+                    |x| dyn_to_py(py, x, None, false),
+                )
+            }
+            "det" => {
+                let [a_o] = arguments([c"a"], 1, args, named)?;
+                let a = dyn_arg(py, a_o)?;
+                run_dyn(
+                    py,
+                    dyn_side(&a),
+                    move || decompose_dyn::det(&a),
+                    |x| dyn_to_py(py, x, None, true),
+                )
+            }
+            "slogdet" => {
+                let [a_o] = arguments([c"a"], 1, args, named)?;
+                let a = dyn_arg(py, a_o)?;
+                run_dyn(
+                    py,
+                    dyn_side(&a),
+                    move || decompose_dyn::slogdet(&a),
+                    |(sign, log)| {
+                        let items = give_dyn(py, [sign, log], true)?;
+                        Some(tuple(py, Some("SlogdetResult"), &items))
+                    },
+                )
+            }
+            "cholesky" => {
+                let [a_o, upper_o] = arguments([c"a", c"upper"], 1, args, named)?;
+                let up = flag(upper_o)?;
+                let a = dyn_arg(py, a_o)?;
+                run_dyn(
+                    py,
+                    dyn_side(&a),
+                    move || decompose_dyn::cholesky(&a, up),
+                    |x| dyn_to_py(py, x, None, false),
+                )
+            }
+            "eigh" => {
+                let [a_o, side_o] = arguments([c"a", c"UPLO"], 2, args, named)?;
+                let up = upper(side_o)?;
+                let a = dyn_arg(py, a_o)?;
+                run_dyn(
+                    py,
+                    dyn_side(&a),
+                    move || decompose_dyn::eigh(&a, up),
+                    |(w, v)| Some(tuple(py, Some("EighResult"), &give_dyn(py, [w, v], false)?)),
+                )
+            }
+            "eigvalsh" => {
+                let [a_o, side_o] = arguments([c"a", c"UPLO"], 2, args, named)?;
+                let up = upper(side_o)?;
+                let a = dyn_arg(py, a_o)?;
+                run_dyn(
+                    py,
+                    dyn_side(&a),
+                    move || decompose_dyn::eigvalsh(&a, up),
+                    |w| dyn_to_py(py, w, None, false),
+                )
+            }
+            "svd" => {
+                let names = [c"a", c"full_matrices", c"compute_uv", c"hermitian"];
+                let [a_o, full_o, uv_o, hermitian_o] = arguments(names, 4, args, named)?;
+                let given = |x: *mut PyObject| if x.is_null() { Some(true) } else { flag(x) };
+                let (full, uv) = (given(full_o)?, given(uv_o)?);
+                if flag(hermitian_o)? {
+                    return None;
+                }
+                let a = dyn_arg(py, a_o)?;
+                if !uv {
+                    return run_dyn(
+                        py,
+                        dyn_side(&a),
+                        move || decompose_dyn::svdvals(&a),
+                        |s| dyn_to_py(py, s, None, false),
+                    );
+                }
+                run_dyn(
+                    py,
+                    dyn_side(&a),
+                    move || decompose_dyn::svd(&a, full),
+                    |(u, s, vh)| {
+                        Some(tuple(
+                            py,
+                            Some("SVDResult"),
+                            &give_dyn(py, [u, s, vh], false)?,
+                        ))
+                    },
+                )
+            }
+            "svdvals" => {
+                let [a_o] = arguments([c"x"], 1, args, named)?;
+                let a = dyn_arg(py, a_o)?;
+                run_dyn(
+                    py,
+                    dyn_side(&a),
+                    move || decompose_dyn::svdvals(&a),
+                    |s| dyn_to_py(py, s, None, false),
+                )
+            }
+            "qr" => {
+                let [a_o, mode_o] = arguments([c"a", c"mode"], 2, args, named)?;
+                let (complete, only_r) = match () {
+                    _ if mode_o.is_null() || is_text(mode_o, &[c"reduced"]) => (false, false),
+                    _ if is_text(mode_o, &[c"complete"]) => (true, false),
+                    _ => (false, is_text(mode_o, &[c"r"]).then_some(true)?),
+                };
+                let a = dyn_arg(py, a_o)?;
+                run_dyn(
+                    py,
+                    dyn_side(&a),
+                    move || decompose_dyn::qr(&a, complete),
+                    |(q, r)| match only_r {
+                        true => dyn_to_py(py, r, None, false),
+                        false => Some(tuple(py, Some("QRResult"), &give_dyn(py, [q, r], false)?)),
+                    },
+                )
+            }
+            "lstsq" => {
+                let [a_o, b_o, rcond_o] = arguments([c"a", c"b", c"rcond"], 3, args, named)?;
+                let (a, b) = (dyn_arg(py, a_o)?, dyn_arg(py, b_o)?);
+                let rcond = if rcond_o.is_null() || rcond_o == ffi::Py_None() {
+                    None
+                } else {
+                    Some(real(rcond_o, 0.0).filter(|&r| r >= 0.0)?)
+                };
+                run_dyn(
+                    py,
+                    dyn_side(&a),
+                    move || decompose_dyn::lstsq(&a, &b, rcond),
+                    |(x, residuals, rank, s)| {
+                        let [x_p, res_p, s_p] = give_dyn(py, [x, residuals, s], false)?;
+                        let Some(rank_p) = dyn_to_py(py, rank, None, true) else {
+                            ffi::Py_DECREF(x_p);
+                            ffi::Py_DECREF(res_p);
+                            ffi::Py_DECREF(s_p);
+                            return None;
+                        };
+                        Some(tuple(py, None, &[x_p, res_p, rank_p, s_p]))
+                    },
+                )
+            }
+            "pinv" => {
+                let names = [c"a", c"rcond", c"hermitian", c"rtol"];
+                let [a_o, rcond_o, hermitian_o, rtol_o] = arguments(names, 3, args, named)?;
+                if flag(hermitian_o)? || !rtol_o.is_null() {
+                    return None;
+                }
+                let rcond = real(rcond_o, 1e-15)?;
+                let a = dyn_arg(py, a_o)?;
+                run_dyn(
+                    py,
+                    dyn_side(&a),
+                    move || decompose_dyn::pinv(&a, rcond),
+                    |x| dyn_to_py(py, x, None, false),
+                )
+            }
+            "matrix_rank" => {
+                let names = [c"A", c"tol", c"hermitian", c"rtol"];
+                let [a_o, tol_o, hermitian_o, rtol_o] = arguments(names, 3, args, named)?;
+                let none = |x: *mut PyObject| x.is_null() || x == ffi::Py_None();
+                if flag(hermitian_o)? || !none(tol_o) || !none(rtol_o) {
+                    return None;
+                }
+                let a = dyn_arg(py, a_o)?;
+                run_dyn(
+                    py,
+                    dyn_side(&a),
+                    move || decompose_dyn::matrix_rank(&a),
+                    |rk| dyn_to_py(py, rk, None, true),
+                )
+            }
+            _ => None,
+        }
+    }
+}
 
 /// The elements as float64, if there are some and all are finite. NumPy deals with the rest.
 unsafe fn load(a: &mut Operand, ndim: &[usize]) -> Option<Array<f64>> {
@@ -155,6 +400,9 @@ fn side(a: &Array<f64>) -> usize {
 /// `numpy.linalg.solve(a, b)`
 pub unsafe fn solve(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
+        if t.native {
+            return by_core(py, "solve", args, named);
+        }
         let [a, b] = arguments([c"a", c"b"], 2, args, named)?;
         let (mut a, mut b) = (array(t, a)?, array(t, b)?);
         let kind = result(&[&a, &b]);
@@ -171,6 +419,9 @@ pub unsafe fn solve(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
 /// `numpy.linalg.inv(a)`
 pub unsafe fn inv(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
+        if t.native {
+            return by_core(py, "inv", args, named);
+        }
         let [a] = arguments([c"a"], 1, args, named)?;
         let (a, kind) = matrix(t, a)?;
         run(py, side(&a), || numers::inv(&a), |x| one(py, t, kind, x))
@@ -180,6 +431,9 @@ pub unsafe fn inv(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Nam
 /// `numpy.linalg.det(a)`
 pub unsafe fn det(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
+        if t.native {
+            return by_core(py, "det", args, named);
+        }
         let [a] = arguments([c"a"], 1, args, named)?;
         let (a, kind) = matrix(t, a)?;
         run(
@@ -199,6 +453,9 @@ pub unsafe fn det(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Nam
 /// `numpy.linalg.slogdet(a)`
 pub unsafe fn slogdet(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
+        if t.native {
+            return by_core(py, "slogdet", args, named);
+        }
         let [a] = arguments([c"a"], 1, args, named)?;
         let (a, kind) = matrix(t, a)?;
         run(
@@ -217,6 +474,9 @@ pub unsafe fn slogdet(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
 /// `numpy.linalg.cholesky(a, /, *, upper=False)`
 pub unsafe fn cholesky(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
+        if t.native {
+            return by_core(py, "cholesky", args, named);
+        }
         let [a, upper] = arguments([c"a", c"upper"], 1, args, named)?;
         let upper = flag(upper)?;
         let (a, kind) = matrix(t, a)?;
@@ -250,6 +510,9 @@ unsafe fn upper(x: *mut PyObject) -> Option<bool> {
 /// `numpy.linalg.eigh(a, UPLO='L')`
 pub unsafe fn eigh(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
+        if t.native {
+            return by_core(py, "eigh", args, named);
+        }
         let [a, side_] = arguments([c"a", c"UPLO"], 2, args, named)?;
         let side_ = upper(side_)?;
         let (a, kind) = matrix(t, a)?;
@@ -265,6 +528,9 @@ pub unsafe fn eigh(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
 /// `numpy.linalg.eigvalsh(a, UPLO='L')`
 pub unsafe fn eigvalsh(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
+        if t.native {
+            return by_core(py, "eigvalsh", args, named);
+        }
         let [a, side_] = arguments([c"a", c"UPLO"], 2, args, named)?;
         let side_ = upper(side_)?;
         let (a, kind) = matrix(t, a)?;
@@ -280,6 +546,9 @@ pub unsafe fn eigvalsh(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
 /// `numpy.linalg.svd(a, full_matrices=True, compute_uv=True, hermitian=False)`
 pub unsafe fn svd(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
+        if t.native {
+            return by_core(py, "svd", args, named);
+        }
         let names = [c"a", c"full_matrices", c"compute_uv", c"hermitian"];
         let [a, full, uv, hermitian] = arguments(names, 4, args, named)?;
         let given = |x: *mut PyObject| if x.is_null() { Some(true) } else { flag(x) };
@@ -314,6 +583,9 @@ pub unsafe fn svd(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Nam
 /// `numpy.linalg.svdvals(x, /)`
 pub unsafe fn svdvals(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
+        if t.native {
+            return by_core(py, "svdvals", args, named);
+        }
         let [a] = arguments([c"x"], 1, args, named)?;
         let (a, kind) = matrix(t, a)?;
         run(
@@ -328,6 +600,9 @@ pub unsafe fn svdvals(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
 /// `numpy.linalg.qr(a, mode='reduced')`
 pub unsafe fn qr(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
+        if t.native {
+            return by_core(py, "qr", args, named);
+        }
         let [a, mode] = arguments([c"a", c"mode"], 2, args, named)?;
         let (complete, only_r) = match () {
             _ if mode.is_null() || is_text(mode, &[c"reduced"]) => (false, false),
@@ -361,6 +636,9 @@ unsafe fn real(x: *mut PyObject, default: f64) -> Option<f64> {
 /// `numpy.linalg.lstsq(a, b, rcond=None)`
 pub unsafe fn lstsq(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
+        if t.native {
+            return by_core(py, "lstsq", args, named);
+        }
         let [a, b, rcond] = arguments([c"a", c"b", c"rcond"], 3, args, named)?;
         let (mut a, mut b) = (array(t, a)?, array(t, b)?);
         let kind = result(&[&a, &b]);
@@ -383,6 +661,9 @@ pub unsafe fn lstsq(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
 /// `numpy.linalg.pinv(a, rcond=None, hermitian=False, *, rtol=<no value>)`
 pub unsafe fn pinv(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
+        if t.native {
+            return by_core(py, "pinv", args, named);
+        }
         let names = [c"a", c"rcond", c"hermitian", c"rtol"];
         let [a, rcond, hermitian, rtol] = arguments(names, 3, args, named)?;
         if flag(hermitian)? || !rtol.is_null() {
@@ -411,6 +692,9 @@ pub unsafe fn matrix_rank(
     named: &Named,
 ) -> Output {
     unsafe {
+        if t.native {
+            return by_core(py, "matrix_rank", args, named);
+        }
         let names = [c"A", c"tol", c"hermitian", c"rtol"];
         let [a, tol, hermitian, rtol] = arguments(names, 3, args, named)?;
         let none = |x: *mut PyObject| x.is_null() || x == ffi::Py_None();
