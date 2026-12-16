@@ -42,6 +42,7 @@ mod dtype_rules;
 mod dyn_array;
 mod element;
 mod extra;
+pub mod extra_dyn;
 mod fft;
 mod index;
 pub mod index_dyn;
