@@ -8,6 +8,8 @@ import pytest
 import numers
 from numers._numers import _ran_in_rust
 
+NATIVE = not issubclass(numers.Array, numpy.ndarray)  # numers' own array holds 0-d arrays too
+
 
 def ours(a):
     return numers.asarray(a) if type(a) is numpy.ndarray and a.ndim else a
@@ -34,7 +36,7 @@ def check_array_or_scalar(got, want, atol=0.0, rtol=0.0, check_flags=True):
         assert type(got) is type(want)
         numpy.testing.assert_equal(got, want)
         return
-    assert type(got) is (numers.Array if want.ndim else numpy.ndarray)
+    assert type(got) is (numers.Array if want.ndim or NATIVE else numpy.ndarray)
     assert (got.dtype, got.dtype.char, got.shape) == (want.dtype, want.dtype.char, want.shape)
     if check_flags:
         assert str(got.flags) == str(want.flags)

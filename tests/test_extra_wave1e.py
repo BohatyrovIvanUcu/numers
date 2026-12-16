@@ -7,6 +7,8 @@ import pytest
 
 import numers
 
+NATIVE = not issubclass(numers.Array, numpy.ndarray)  # numers' own array holds 0-d arrays too
+
 
 def ours(a):
     if isinstance(a, (list, tuple)):
@@ -45,7 +47,7 @@ def check_one(got, want, ulp=0, check_flags=False):
         else:
             numpy.testing.assert_equal(got, want)
         return
-    assert type(got) is (numers.Array if want.ndim else numpy.ndarray), f"{type(got)} for ndim={want.ndim}"
+    assert type(got) is (numers.Array if want.ndim or NATIVE else numpy.ndarray), f"{type(got)} for ndim={want.ndim}"
     assert (got.dtype, got.dtype.char, got.shape) == (want.dtype, want.dtype.char, want.shape)
     if check_flags:
         assert str(got.flags) == str(want.flags)

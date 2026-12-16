@@ -45,7 +45,7 @@ def _arrays(cls):
             rust = getattr(self, "_rust", None)
             if rust is not None and hasattr(rust, name):
                 try:
-                    result = getattr(rust, name)(*_theirs(args), **_theirs(kwargs))
+                    result = getattr(rust, name)(*args, **kwargs)  # Rust reads numers arrays as they are
                     if name == "spawn":
                         return [type(self)._from_rust(c) for c in result]
                     return _ours(result)
