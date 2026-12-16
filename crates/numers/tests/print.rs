@@ -1,8 +1,6 @@
 //! Printing against NumPy's own output, from tests/data/print_cases.txt.
 
-use numers::{
-    Complex, DType, DynArray, FloatMode, Order, PrintOptions, Sign, array_repr, array_str,
-};
+use numers::{Array, Complex, DType, FloatMode, Order, PrintOptions, Sign, array_repr, array_str};
 
 fn dtype(name: &str) -> DType {
     match name {
@@ -88,7 +86,7 @@ fn options(s: &str) -> PrintOptions {
     o
 }
 
-fn build(d: DType, shape: &[usize], transposed: bool, data: &str) -> DynArray {
+fn build(d: DType, shape: &[usize], transposed: bool, data: &str) -> Array {
     let bytes = match data.strip_prefix("arange:") {
         Some(n) => arange(d, n.parse().unwrap()),
         None => (0..data.len())
@@ -100,7 +98,7 @@ fn build(d: DType, shape: &[usize], transposed: bool, data: &str) -> DynArray {
     if transposed {
         stored.reverse();
     }
-    let a = DynArray::zeros(d, &stored, Order::C).unwrap();
+    let a = Array::zeros(d, &stored, Order::C).unwrap();
     assert_eq!(bytes.len(), a.len() * d.size());
     // SAFETY: `a` is new, contiguous and holds exactly `bytes.len()` bytes.
     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), a.as_ptr(), bytes.len()) };
@@ -146,12 +144,11 @@ fn matches_numpy() {
 
 #[test]
 fn views_print_like_copies() {
-    let a =
-        DynArray::from_vec((0..24).map(|i| i as f64 / 7.0).collect::<Vec<_>>(), &[4, 6]).unwrap();
+    let a = Array::from_vec((0..24).map(|i| i as f64 / 7.0).collect::<Vec<_>>(), &[4, 6]).unwrap();
     let v = a.slice(1, 5, -2, 3).unwrap().t();
     let o = PrintOptions::default();
     assert_eq!(array_repr(&v, &o), array_repr(&v.copy(Order::C), &o));
-    let z = DynArray::from_vec(
+    let z = Array::from_vec(
         vec![Complex {
             re: 1.0f32,
             im: -2.0,
@@ -166,7 +163,7 @@ fn views_print_like_copies() {
 #[test]
 #[should_panic(expected = "legacy")]
 fn legacy_is_not_ported() {
-    let a = DynArray::from_vec(vec![1i64], &[1]).unwrap();
+    let a = Array::from_vec(vec![1i64], &[1]).unwrap();
     array_repr(
         &a,
         &PrintOptions {

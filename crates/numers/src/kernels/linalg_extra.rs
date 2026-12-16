@@ -2,12 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use crate::array::count;
-use crate::decompose::{balanced, big, load, times_pow2};
-use crate::linalg::matmul_raw;
-use crate::reduce::fold;
-use crate::walk::{broadcast_shape, broadcast_strides, unary};
-use crate::{Array, AsView, Error, MAX_NDIM, Reduce, Result, View, inv, matmul, solve, svdvals};
+use crate::kernels::decompose::{balanced, big, inv, load, solve, svdvals, times_pow2};
+use crate::kernels::linalg::{matmul, matmul_raw};
+use crate::kernels::reduce::fold;
+use crate::kernels::typed::{Array, AsView, View};
+use crate::kernels::walk::{broadcast_shape, broadcast_strides, unary};
+use crate::layout::checked_count as count;
+use crate::{Error, MAX_NDIM, Reduce, Result};
 
 /// Matrix norm order for [`matrix_norm`] and [`cond`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -838,7 +839,7 @@ pub fn cond(a: &impl AsView<f64>, p: Option<MatrixNormOrd>) -> Result<Array<f64>
 pub fn eig(a: &impl AsView<f64>) -> Result<Eig> {
     // SAFETY: inputs are only read inside `par::faer`.
     unsafe {
-        crate::par::faer(big(a), || {
+        crate::kernels::par::faer(big(a), || {
             let va = a.as_view();
             let shape = va.shape();
             let nd = shape.len();
@@ -922,7 +923,7 @@ pub fn eig(a: &impl AsView<f64>) -> Result<Eig> {
 pub fn eigvals(a: &impl AsView<f64>) -> Result<EigVals> {
     // SAFETY: inputs are only read inside `par::faer`.
     unsafe {
-        crate::par::faer(big(a), || {
+        crate::kernels::par::faer(big(a), || {
             let va = a.as_view();
             let shape = va.shape();
             let nd = shape.len();

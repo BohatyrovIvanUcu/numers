@@ -3,10 +3,11 @@
 use std::cmp::Ordering;
 use std::ops::{Add, AddAssign, Div, Mul, MulAssign, Neg, Sub, SubAssign};
 
-use crate::element::{Float, RawBool};
-use crate::sort::rows;
-use crate::walk;
-use crate::{Array, AsView, Error, MAX_NDIM, Result};
+use crate::kernels::element::{Float, RawBool};
+use crate::kernels::sort::rows;
+use crate::kernels::typed::{Array, AsView};
+use crate::kernels::walk;
+use crate::{Error, MAX_NDIM, Result};
 
 /// A complex number with `#[repr(C)]` memory layout matching NumPy's `complex64` / `complex128`.
 #[repr(C)]
@@ -281,7 +282,7 @@ pub fn cmp_complex<T: ComplexFloat>(a: &Complex<T>, b: &Complex<T>) -> Ordering 
 /// Computes `angle` for strided complex elements.
 ///
 /// # Safety
-/// Same requirements as [`crate::raw::unary`].
+/// Same requirements as [`crate::kernels::unary`].
 pub unsafe fn angle_complex_raw<T: ComplexFloat>(
     shape: &[usize],
     a: (*const Complex<T>, &[isize]),
@@ -299,7 +300,7 @@ pub unsafe fn angle_complex_raw<T: ComplexFloat>(
 /// Computes `angle` for strided real floating-point elements (`atan2(+0.0, re)`).
 ///
 /// # Safety
-/// Same requirements as [`crate::raw::unary`].
+/// Same requirements as [`crate::kernels::unary`].
 pub unsafe fn angle_real_raw<T: ComplexFloat>(
     shape: &[usize],
     a: (*const T, &[isize]),
@@ -317,7 +318,7 @@ pub unsafe fn angle_real_raw<T: ComplexFloat>(
 /// Computes complex conjugate for strided complex elements.
 ///
 /// # Safety
-/// Same requirements as [`crate::raw::unary`].
+/// Same requirements as [`crate::kernels::unary`].
 pub unsafe fn conj_raw<T: ComplexFloat>(
     shape: &[usize],
     a: (*const Complex<T>, &[isize]),
@@ -331,7 +332,7 @@ pub unsafe fn conj_raw<T: ComplexFloat>(
 /// Computes `iscomplex` (`im != 0`) for strided complex elements.
 ///
 /// # Safety
-/// Same requirements as [`crate::raw::unary`].
+/// Same requirements as [`crate::kernels::unary`].
 pub unsafe fn iscomplex_raw<T: ComplexFloat>(
     shape: &[usize],
     a: (*const Complex<T>, &[isize]),
@@ -345,7 +346,7 @@ pub unsafe fn iscomplex_raw<T: ComplexFloat>(
 /// Computes `isreal` (`im == 0`) for strided complex elements.
 ///
 /// # Safety
-/// Same requirements as [`crate::raw::unary`].
+/// Same requirements as [`crate::kernels::unary`].
 pub unsafe fn isreal_raw<T: ComplexFloat>(
     shape: &[usize],
     a: (*const Complex<T>, &[isize]),
@@ -390,7 +391,7 @@ pub unsafe fn all_imag_close_raw<T: ComplexFloat>(
 /// Sorts complex rows along `axis` using NumPy's `(re, im)` order with NaNs last.
 ///
 /// # Safety
-/// Same requirements as [`crate::raw::unary`].
+/// Same requirements as [`crate::kernels::unary`].
 pub unsafe fn sort_complex_rows<T: ComplexFloat>(
     shape: &[usize],
     axis: usize,

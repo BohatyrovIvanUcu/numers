@@ -1,8 +1,9 @@
 //! Picking elements by their position or by a condition, and counting them.
 
-use crate::element::{Cast, RawBool};
-use crate::walk::{axis_order, lines, unary};
-use crate::{Array, AsView, Element, Error, Float, MAX_NDIM, Number, Reduce, Result, View};
+use crate::kernels::element::{Cast, RawBool};
+use crate::kernels::typed::{Array, AsView, View};
+use crate::kernels::walk::{axis_order, lines, unary};
+use crate::{Element, Error, Float, MAX_NDIM, Number, Reduce, Result};
 
 /// The elements of one block: what remains of an array at a fixed position on some axes.
 struct Block<'a> {

@@ -1,12 +1,15 @@
 //! Dynamic-dtype operations on [`DynArray`]s: `where_dyn`, `clip_dyn`, and `matmul_dyn`.
 
-use crate::array::{Error, MAX_NDIM, Result};
-use crate::dtype_rules::{Casting, can_cast};
-use crate::dyn_array::{DType, DynArray, Order};
-use crate::element::{Element, RawBool};
-use crate::linalg::matmul_raw;
+use crate::DynArray;
+use crate::dtype::DType;
+use crate::dtype::{Casting, can_cast};
+use crate::error::{Error, Result};
+use crate::kernels::element::{Element, RawBool};
+use crate::kernels::linalg::matmul_raw;
+use crate::kernels::walk::{axis_order, broadcast_shape, broadcast_strides, ternary};
+use crate::layout::MAX_NDIM;
+use crate::layout::Order;
 use crate::ufunc::{Arg, Ufunc, alloc_k_order, assign, common, same, shares, write_scalar};
-use crate::walk::{axis_order, broadcast_shape, broadcast_strides, ternary};
 
 /// Evaluates `$body` with `$t` as the Rust type of `$dtype` (any real type).
 macro_rules! with_real {
@@ -418,7 +421,7 @@ pub fn matmul_dyn(a: &DynArray, b: &DynArray, out: Option<&DynArray>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dyn_array::Item;
+    use crate::dtype::Item;
 
     fn arr<T: Item>(v: Vec<T>, shape: &[usize]) -> DynArray {
         DynArray::from_vec(v, shape).unwrap()

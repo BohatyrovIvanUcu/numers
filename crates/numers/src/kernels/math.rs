@@ -336,7 +336,7 @@ mod tests {
             let mut o = a;
             unsafe {
                 feclearexcept(0x3d);
-                crate::walk::unary(&[1000], (a.as_ptr(), &[1]), (o.as_mut_ptr(), &[1]), f);
+                crate::kernels::walk::unary(&[1000], (a.as_ptr(), &[1]), (o.as_mut_ptr(), &[1]), f);
                 fetestexcept(0x1d)
             }
         }
@@ -358,7 +358,7 @@ mod tests {
                 f64::NAN,
                 -f64::NAN,
             ] {
-                assert_eq!(errors(crate::math::log, x), 0, "{x:e}");
+                assert_eq!(errors(crate::kernels::math::log, x), 0, "{x:e}");
             }
             for x in [
                 3e38,
@@ -370,14 +370,17 @@ mod tests {
                 f32::INFINITY,
                 f32::NAN,
             ] {
-                assert_eq!(errors(crate::math::log_f32, x), 0, "{x:e}");
+                assert_eq!(errors(crate::kernels::math::log_f32, x), 0, "{x:e}");
             }
-            assert_eq!(errors(crate::math::log, 0.0), DIVIDE);
-            assert_eq!(errors(crate::math::log, -0.0), DIVIDE);
-            assert_eq!(errors(crate::math::log, -1.0), INVALID);
-            assert_eq!(errors(crate::math::log, f64::NEG_INFINITY), INVALID);
-            assert_eq!(errors(crate::math::log_f32, 0.0), DIVIDE);
-            assert_eq!(errors(crate::math::log_f32, -1e-45), INVALID);
+            assert_eq!(errors(crate::kernels::math::log, 0.0), DIVIDE);
+            assert_eq!(errors(crate::kernels::math::log, -0.0), DIVIDE);
+            assert_eq!(errors(crate::kernels::math::log, -1.0), INVALID);
+            assert_eq!(
+                errors(crate::kernels::math::log, f64::NEG_INFINITY),
+                INVALID
+            );
+            assert_eq!(errors(crate::kernels::math::log_f32, 0.0), DIVIDE);
+            assert_eq!(errors(crate::kernels::math::log_f32, -1e-45), INVALID);
         }
 
         /// No errors at all, as in NumPy.
@@ -396,15 +399,15 @@ mod tests {
                 1e308,
             ] {
                 for x in [x, -x] {
-                    assert_eq!(errors(crate::math::tanh, x), 0, "{x:e}");
-                    assert_eq!(errors(crate::math::tanh_f32, x as f32), 0, "{x:e}");
+                    assert_eq!(errors(crate::kernels::math::tanh, x), 0, "{x:e}");
+                    assert_eq!(errors(crate::kernels::math::tanh_f32, x as f32), 0, "{x:e}");
                 }
             }
             for x in [f64::MAX, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
-                assert_eq!(errors(crate::math::tanh, x), 0, "{x:e}");
-                assert_eq!(errors(crate::math::tanh_f32, x as f32), 0, "{x:e}");
+                assert_eq!(errors(crate::kernels::math::tanh, x), 0, "{x:e}");
+                assert_eq!(errors(crate::kernels::math::tanh_f32, x as f32), 0, "{x:e}");
             }
-            assert_eq!(errors(crate::math::tanh_f32, 1e-45), 0);
+            assert_eq!(errors(crate::kernels::math::tanh_f32, 1e-45), 0);
         }
 
         /// No errors for tiny f64 inputs, where e^x is 1.
@@ -419,7 +422,7 @@ mod tests {
                 0.0,
                 f64::NAN,
             ] {
-                assert_eq!(errors(crate::math::exp, x), 0, "{x:e}");
+                assert_eq!(errors(crate::kernels::math::exp, x), 0, "{x:e}");
             }
         }
     }

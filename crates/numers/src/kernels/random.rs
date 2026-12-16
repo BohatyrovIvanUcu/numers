@@ -4,7 +4,8 @@
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 
-use crate::{Array, Error, Result};
+use crate::kernels::typed::Array;
+use crate::{Error, Result};
 
 const INIT_A: u32 = 0x43b0_d7e5;
 const MULT_A: u32 = 0x931e_8875;
@@ -408,13 +409,13 @@ impl Generator {
         buf
     }
 
-    pub fn random_f64(&mut self, shape: &[usize]) -> Result<Array<f64>> {
+    pub(crate) fn random_f64(&mut self, shape: &[usize]) -> Result<Array<f64>> {
         let n: usize = shape.iter().product();
         let data: Vec<f64> = (0..n).map(|_| self.rng.next_f64()).collect();
         Array::from_vec(data, shape)
     }
 
-    pub fn random_f32(&mut self, shape: &[usize]) -> Result<Array<f32>> {
+    pub(crate) fn random_f32(&mut self, shape: &[usize]) -> Result<Array<f32>> {
         let n: usize = shape.iter().product();
         let data: Vec<f32> = (0..n).map(|_| self.rng.next_f32()).collect();
         Array::from_vec(data, shape)

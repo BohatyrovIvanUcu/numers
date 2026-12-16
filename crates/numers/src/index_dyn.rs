@@ -2,14 +2,17 @@
 
 use std::sync::Arc;
 
-use crate::array::{Error, MAX_NDIM, Result};
-use crate::complex::Complex;
-use crate::dyn_array::{DType, DynArray, Order};
-use crate::element::{Cast, Element, RawBool, Reduce};
-use crate::index::{compress, histogram, nonzero as nonzero_raw, take as take_raw};
-use crate::reduce::fold;
+use crate::DynArray;
+use crate::dtype::DType;
+use crate::error::{Error, Result};
+use crate::kernels::complex::Complex;
+use crate::kernels::element::{Cast, Element, RawBool, Reduce};
+use crate::kernels::index::{compress, histogram, nonzero as nonzero_raw, take as take_raw};
+use crate::kernels::reduce::fold;
+use crate::kernels::walk::binary;
+use crate::layout::MAX_NDIM;
+use crate::layout::Order;
 use crate::shape_dyn::{memory_order, ravel, resolve_axis};
-use crate::walk::binary;
 
 /// `numpy.intp` as a [`DType`].
 pub const POSITION: DType = if size_of::<usize>() == 8 {
@@ -575,7 +578,7 @@ pub fn histogram_counts(a: &DynArray, edges: &DynArray) -> Result<DynArray> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dyn_array::Item;
+    use crate::dtype::Item;
 
     fn arr<T: Item>(v: Vec<T>, shape: &[usize]) -> DynArray {
         DynArray::from_vec(v, shape).unwrap()

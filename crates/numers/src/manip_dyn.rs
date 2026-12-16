@@ -5,21 +5,24 @@
 //! then. Casts from floats to integers refuse NaN, infinities and values out of range, where NumPy
 //! warns, and casts from complex to real numbers refuse, where NumPy warns as well.
 
-use crate::array::{Error, MAX_NDIM, Result};
-use crate::complex::Complex;
-use crate::dtype_rules::{Casting, Operand, can_cast, result_type};
-use crate::dyn_array::{DType, DynArray, Order};
-use crate::element::RawBool;
+use crate::DynArray;
+use crate::dtype::DType;
+use crate::dtype::{Casting, Operand, can_cast, result_type};
+use crate::error::{Error, Result};
 use crate::index_dyn::{POSITION, count_nonzero, nonzero, take};
-use crate::manip::{
+use crate::kernels::complex::Complex;
+use crate::kernels::element::RawBool;
+use crate::kernels::manip::{
     BitOrder, IndexMode, PadMode, fill_diagonal_raw, packbits_raw, pad_raw, put_along_axis_raw,
     ravel_multi_index_raw, resize_raw, resolve_index, take_along_axis_raw, trim_bounds,
     unpackbits_raw, unravel_index_raw,
 };
-use crate::shape::{broadcast_shapes, copy_strided_to};
+use crate::kernels::shape::{broadcast_shapes, copy_strided_to};
+use crate::kernels::walk::{axis_order, lines};
+use crate::layout::MAX_NDIM;
+use crate::layout::Order;
 use crate::shape_dyn::{JoinMode, broadcast_to, cast_to, join, ravel, resolve_axis};
 use crate::ufunc::{Arg, shares, write_scalar};
-use crate::walk::{axis_order, lines};
 
 /// Evaluates `$body` with `$t` as the Rust type of `$dtype` (any real type).
 macro_rules! with_real {
@@ -814,7 +817,7 @@ fn broadcast_all(arrays: &[&DynArray]) -> Result<(Vec<usize>, Vec<[isize; MAX_ND
     let shape = broadcast_shapes(&shapes)?;
     let strides = arrays
         .iter()
-        .map(|a| Ok(broadcast_to(a, &shape)?.element_strides()))
+        .map(|a| Ok(broadcast_to(a, &shape)?.element_strides_buf()))
         .collect::<Result<_>>()?;
     Ok((shape, strides))
 }

@@ -15,13 +15,16 @@
 use std::ffi::CStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::array::{Error, MAX_NDIM, Result};
-use crate::dtype_rules::{Casting, can_cast, promote_types};
-use crate::dyn_array::{DType, DynArray, Order};
-use crate::element::{Bits, Cast, Element, Float, Integer, Number, RawBool};
-use crate::walk::{
+use crate::DynArray;
+use crate::dtype::DType;
+use crate::dtype::{Casting, can_cast, promote_types};
+use crate::error::{Error, Result};
+use crate::kernels::element::{Bits, Cast, Element, Float, Integer, Number, RawBool};
+use crate::kernels::walk::{
     axis_order, binary, binary2, broadcast_shape, broadcast_strides, simd, unary, unary2, walk_par,
 };
+use crate::layout::MAX_NDIM;
+use crate::layout::Order;
 
 /// An input: an array, or a Python number, which takes the type of the arrays next to it (NEP 50).
 #[derive(Clone, Copy, Debug)]
@@ -595,7 +598,7 @@ pub fn call(op: Ufunc, args: &[Arg], out: Option<&DynArray>) -> Result<Done> {
                 ptrs[i] = a.as_ptr().cast_const();
                 src_dtypes[i] = a.dtype();
                 arg_shapes[i] = a.shape();
-                raw_strides[i] = a.element_strides();
+                raw_strides[i] = a.element_strides_buf();
                 needs_cast[i] = a.dtype() != run;
             }
             other => {
@@ -783,7 +786,12 @@ fn arg_shape_strides(
         Arg::Array(a) => {
             let mut s = [1; MAX_NDIM];
             s[..a.ndim()].copy_from_slice(a.shape());
-            Ok((a.as_ptr().cast_const(), s, a.ndim(), a.element_strides()))
+            Ok((
+                a.as_ptr().cast_const(),
+                s,
+                a.ndim(),
+                a.element_strides_buf(),
+            ))
         }
         other => {
             write_scalar(other, dtype, scalar_slot)?;
@@ -850,14 +858,14 @@ pub fn ldexp(args: &[Arg], out: Option<&DynArray>) -> Result<DynArray> {
     let mut sb_raw = [0isize; MAX_NDIM];
     let (a_shape, a_ndim) = match args[0] {
         Arg::Array(a) => {
-            sa_raw = a.element_strides();
+            sa_raw = a.element_strides_buf();
             (a.shape(), a.ndim())
         }
         _ => (&[][..], 0),
     };
     let (b_shape, b_ndim) = match args[1] {
         Arg::Array(b) => {
-            sb_raw = b.element_strides();
+            sb_raw = b.element_strides_buf();
             (b.shape(), b.ndim())
         }
         _ => (&[][..], 0),
@@ -998,11 +1006,11 @@ pub fn divmod(
     let (pb, sb_buf, nb, sb_raw) = arg_shape_strides(b, &mut slot_b, run)?;
     // Use original input strides for output "K" order.
     let orig_sa = match args[0] {
-        Arg::Array(x) => x.element_strides(),
+        Arg::Array(x) => x.element_strides_buf(),
         _ => [0; MAX_NDIM],
     };
     let orig_sb = match args[1] {
-        Arg::Array(x) => x.element_strides(),
+        Arg::Array(x) => x.element_strides_buf(),
         _ => [0; MAX_NDIM],
     };
     let (shape_buf, ndim) = broadcast_shape(&sa_buf[..na], &sb_buf[..nb])?;
@@ -1165,7 +1173,7 @@ fn two_out_unary(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dyn_array::Item;
+    use crate::dtype::Item;
 
     fn arr<T: Item>(v: Vec<T>, shape: &[usize]) -> DynArray {
         DynArray::from_vec(v, shape).unwrap()

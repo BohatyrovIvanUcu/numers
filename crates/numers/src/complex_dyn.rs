@@ -5,18 +5,18 @@
 //! Results are laid out in NumPy's "K" order of the input. Errors mean "not here": the bindings
 //! leave those calls to NumPy.
 
-use crate::array::{Error, Result};
-use crate::complex::{
+use crate::error::{Error, Result};
+use crate::kernels::complex::{
     Complex, all_imag_close_raw, angle_complex_raw, angle_real_raw, conj_raw, iscomplex_raw,
     isreal_raw, sort_complex_rows,
 };
-use crate::fft::{
+use crate::kernels::fft::{
     Norm, fft_1d_c2c_raw, fft_1d_r2c_raw, fftfreq_raw, fftn_c2c_raw, fftn_r2c_raw, fftshift_raw,
     irfft_1d_c2r_raw, irfft_1d_r2r_raw, irfftn_c2r_raw, irfftn_r2r_raw, rfft_1d_raw, rfftfreq_raw,
     rfftn_raw,
 };
+use crate::kernels::walk::unary;
 use crate::ufunc::{alloc_k_order, same, shares};
-use crate::walk::unary;
 use crate::{DType, DynArray, Order};
 
 /// Runs `$body` with `$t` the float of the precision of `$d` (single for complex64 and float32).

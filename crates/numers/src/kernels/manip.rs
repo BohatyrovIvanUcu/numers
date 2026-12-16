@@ -2,9 +2,9 @@
 //! index raveling/unraveling, and bit packing.
 
 use crate::MAX_NDIM;
-use crate::element::Element;
-use crate::shape::copy_strided_c;
-use crate::walk::lines;
+use crate::kernels::element::Element;
+use crate::kernels::shape::copy_strided_c;
+use crate::kernels::walk::lines;
 
 /// Boundary mode for [`pad_raw`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,7 +119,7 @@ pub unsafe fn pad_raw(
             }
         } else {
             unsafe {
-                crate::shape::copy_strided_to(
+                crate::kernels::shape::copy_strided_to(
                     src_shape,
                     (src, src_elem_strides),
                     (dst_center, &dst_elem_strides),

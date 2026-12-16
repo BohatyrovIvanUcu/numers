@@ -15,23 +15,27 @@
 //! # Ok::<(), numers::Error>(())
 //! ```
 
-use crate::array::{Array, Error, MAX_NDIM, Result, View};
+use crate::DynArray;
 use crate::create_dyn::scalar;
-use crate::dtype_rules::{Casting, can_cast, promote_types};
-use crate::dyn_array::{DType, DynArray, Item, Order, contiguous_strides};
-use crate::element::{Float, Number, RawBool, Reduce};
-use crate::extra::{
+use crate::dtype::{Casting, can_cast, promote_types};
+use crate::dtype::{DType, Item};
+use crate::error::{Error, Result};
+use crate::index_dyn::{POSITION, pos_vec_to_dyn};
+use crate::kernels::element::{Float, Number, RawBool, Reduce};
+use crate::kernels::extra::{
     ConvolveMode, GradientSpacing, HistBins, convolve_raw, correlate_len, correlate_raw, diff_rows,
     digitize_raw, ediff1d_raw, gradient_rows, histogram_bin_edges_checked,
     histogramdd as histogramdd_raw, interp_raw, intersect1d_raw, isin_raw, lexsort_rows,
     prepare_periodic_interp, setdiff1d_raw, setxor1d_raw, trapezoid_rows, union1d_raw,
 };
-use crate::index_dyn::{POSITION, pos_vec_to_dyn};
+use crate::kernels::sort::distinct_all;
+use crate::kernels::typed::{Array, View};
+use crate::kernels::walk::{broadcast_shape, broadcast_strides};
+use crate::layout::MAX_NDIM;
+use crate::layout::{Order, contiguous_strides};
 use crate::shape_dyn::ravel;
-use crate::sort::distinct_all;
 use crate::sort_dyn::{UniqueDyn, unique as unique_raw};
 use crate::ufunc::{Arg, Ufunc, alloc_k_order, assign};
-use crate::walk::{broadcast_shape, broadcast_strides};
 
 macro_rules! with_real {
     ($dtype:expr, $t:ident => $body:expr) => {
@@ -112,7 +116,7 @@ fn float_for(d: DType) -> DType {
 
 /// `a`'s first element and its element strides, as `T`.
 fn raw<T>(a: &DynArray) -> (*const T, [isize; MAX_NDIM]) {
-    (a.as_ptr().cast_const().cast(), a.element_strides())
+    (a.as_ptr().cast_const().cast(), a.element_strides_buf())
 }
 
 /// `arg` as an array of `dtype`: an array cast, a Python number given the type as NumPy does.
@@ -486,7 +490,7 @@ pub fn cov(
         let w = |w: Option<&[f64]>| w.map(|w| w.iter().map(|&v| T::from_f64(v)).collect::<Vec<_>>());
         let (fw, aw) = (w(fweights), w(aweights));
         let (mat, squeeze) =
-            crate::extra::cov_matrix(&to_array::<T>(m)?, y.as_ref(), rowvar, ddof, fw.as_deref(), aw.as_deref())?;
+            crate::kernels::extra::cov_matrix(&to_array::<T>(m)?, y.as_ref(), rowvar, ddof, fw.as_deref(), aw.as_deref())?;
         DynArray::from_vec(mat.as_slice().to_vec(), if squeeze { &[] } else { mat.shape() })
     })
 }
@@ -503,7 +507,7 @@ pub fn corrcoef(
     }
     with_float!(dtype, T => {
         let y = y.map(to_array::<T>).transpose()?;
-        from_array(&crate::extra::corrcoef(&to_array::<T>(x)?, y.as_ref(), rowvar)?)
+        from_array(&crate::kernels::extra::corrcoef(&to_array::<T>(x)?, y.as_ref(), rowvar)?)
     })
 }
 
@@ -644,7 +648,7 @@ pub fn lexsort(keys: &[DynArray], axis: usize) -> Result<DynArray> {
             with_real!(k.dtype(), T => Ok(elements::<T>(k, k.dtype())?.iter().map(|x| x.rank().into()).collect::<Vec<u64>>()))
         })
         .collect::<Result<Vec<_>>>()?;
-    let s = contiguous_strides(shape, 1, Order::C);
+    let s = contiguous_strides(shape, 1, Order::C)?;
     let ptrs: Vec<_> = ranks
         .iter()
         .map(|r| (r.as_ptr(), &s[..shape.len()]))

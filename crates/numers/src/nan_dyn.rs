@@ -17,16 +17,21 @@
 
 use std::cell::Cell;
 
-use crate::array::{Error, MAX_NDIM, Result};
-use crate::dtype_rules::promote_types;
-use crate::dyn_array::{DType, DynArray, Order};
-use crate::element::{Cast, Element, Float, Number, RawBool, Reduce};
+use crate::DynArray;
+use crate::dtype::DType;
+use crate::dtype::promote_types;
+use crate::error::{Error, Result};
 use crate::index_dyn::POSITION;
-use crate::reduce::{Extreme, NUMPY_BUFFER, extreme, fold, nan_arg as nan_arg_raw, nan_extreme};
-use crate::shape_dyn::{memory_order, ravel};
-use crate::sort::{
+use crate::kernels::element::{Cast, Element, Float, Number, RawBool, Reduce};
+use crate::kernels::reduce::{
+    Extreme, NUMPY_BUFFER, extreme, fold, nan_arg as nan_arg_raw, nan_extreme,
+};
+use crate::kernels::sort::{
     accumulate, accumulate_initial, lerp, nan_accumulate, nan_quantile_rows, quantile_at,
 };
+use crate::layout::MAX_NDIM;
+use crate::layout::Order;
+use crate::shape_dyn::{memory_order, ravel};
 use crate::sort_dyn::sum_dtype;
 use crate::ufunc::alloc_k_order;
 
@@ -150,7 +155,7 @@ pub enum NanOp {
 
 /// Strides in elements, zero along axes of length 1.
 fn strides_of(a: &DynArray) -> [isize; MAX_NDIM] {
-    let mut s = a.element_strides();
+    let mut s = a.element_strides_buf();
     for (i, &n) in a.shape().iter().enumerate() {
         if n == 1 {
             s[i] = 0;
@@ -715,7 +720,7 @@ fn nan_rows<T: Reduce, O: Element>(
         r
     };
     let sa = a.element_strides();
-    let step = so[0];
+    let step = so.first().copied().unwrap_or(0);
     // SAFETY: `a` holds `T`s; `out` is new and holds an `O` at each index `rows` reach, and
     // `front` more along its first axis.
     let clean = unsafe {

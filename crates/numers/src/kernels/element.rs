@@ -181,7 +181,7 @@ macro_rules! reduce {
                     let par = faer::get_global_parallelism();
                     faer::linalg::matmul::matmul(out, faer::Accum::Replace, a, b, 1.0, par)
                 };
-                crate::par::faer(m * k * n >= crate::par::GEMM_THREADS, product)
+                crate::kernels::par::faer(m * k * n >= crate::kernels::par::GEMM_THREADS, product)
             });)?
         }
     )*};
@@ -425,9 +425,9 @@ macro_rules! float_trait {
             fn arcsinh(self) -> Self { if float_trait!(@tiny $t self) { self } else { unsafe { asinh(self as f64) as $t } } }
             fn arccosh(self) -> Self { unsafe { acosh(self as f64) as $t } }
             fn arctanh(self) -> Self { if float_trait!(@tiny $t self) { self } else { unsafe { atanh(self as f64) as $t } } }
-            #[inline(always)] fn exp(self) -> Self { crate::math::Vector::exp_vector(self) }
-            #[inline(always)] fn log(self) -> Self { crate::math::Vector::log_vector(self) }
-            #[inline(always)] fn tanh(self) -> Self { crate::math::Vector::tanh_vector(self) }
+            #[inline(always)] fn exp(self) -> Self { crate::kernels::math::Vector::exp_vector(self) }
+            #[inline(always)] fn log(self) -> Self { crate::kernels::math::Vector::log_vector(self) }
+            #[inline(always)] fn tanh(self) -> Self { crate::kernels::math::Vector::tanh_vector(self) }
             $(#[inline(always)] fn $name(self) -> Self { float_trait!(@call $t self $name $($rust)?) })*
             $(#[inline(always)] fn $odd(self) -> Self {
                 if float_trait!(@tiny $t self) { self } else { float_trait!(@call $t self $odd $($odd_rust)?) }

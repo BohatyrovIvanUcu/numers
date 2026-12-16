@@ -4,8 +4,9 @@ use std::f64::consts::PI;
 
 use faer::Side;
 
-use crate::random::Generator;
-use crate::{Array, AsView, Error, Result};
+use crate::kernels::random::Generator;
+use crate::kernels::typed::{Array, AsView};
+use crate::{Error, Result};
 
 /// Strategy for decomposing covariance matrix in [`Generator::multivariate_normal`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,7 +223,7 @@ impl Generator {
     }
 
     /// Multivariate normal samples of shape `[n_samples, d]` from `mean` (`d`) and `cov` (`d x d`).
-    pub fn multivariate_normal(
+    pub(crate) fn multivariate_normal(
         &mut self,
         mean: &[f64],
         cov: &Array<f64>,
@@ -241,7 +242,7 @@ impl Generator {
         if mean.iter().any(|x| !x.is_finite()) || cov.as_slice().iter().any(|x| !x.is_finite()) {
             return Err(Error::InvalidValue);
         }
-        let mat = crate::decompose::load(cov.as_view())?;
+        let mat = crate::kernels::decompose::load(cov.as_view())?;
         // Factor `cov = L * L^T` where rows/cols map standard normal vector `z` -> `x = mean + z @ L^T` (or `T @ z`).
         // Store row-major transform `transform` of size `d x d` so sample row `y = mean + z * transform^T`.
         let mut transform = vec![0.0f64; d * d];

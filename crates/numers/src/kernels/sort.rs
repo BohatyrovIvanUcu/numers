@@ -1,15 +1,16 @@
 //! Sorting, searching and what builds on it: medians, quantiles, distinct elements.
 
-use crate::element::Cast;
-use crate::index::row;
-use crate::walk::{lines, walk};
-use crate::{Array, AsView, Element, Error, Float, MAX_NDIM, Reduce, Result, View};
+use crate::kernels::element::Cast;
+use crate::kernels::index::row;
+use crate::kernels::typed::{Array, AsView, View};
+use crate::kernels::walk::{lines, walk};
+use crate::{Element, Error, Float, MAX_NDIM, Reduce, Result};
 use std::hint::black_box;
 
 /// Calls `run` with pointers to the first elements of every row along `axis`.
 ///
 /// # Safety
-/// As for [`crate::raw::unary`], where only the first element along `axis` is visited.
+/// As for [`crate::kernels::unary`], where only the first element along `axis` is visited.
 pub unsafe fn rows<A, O>(
     shape: &[usize],
     axis: usize,
@@ -39,7 +40,7 @@ pub unsafe fn rows<A, O>(
 /// Sorts every row along `axis`, NaN last. `a` and `out` may be the same array.
 ///
 /// # Safety
-/// As for [`crate::raw::unary`].
+/// As for [`crate::kernels::unary`].
 pub unsafe fn sort_rows<T: Reduce>(
     shape: &[usize],
     axis: usize,
@@ -83,7 +84,7 @@ fn sort_keys<K: Ord + Copy + Into<u64>>(keys: &mut [K]) {
 /// Writes the positions that sort each row along `axis`. Equal elements keep their order.
 ///
 /// # Safety
-/// As for [`crate::raw::unary`].
+/// As for [`crate::kernels::unary`].
 pub unsafe fn argsort_rows<T: Reduce>(
     shape: &[usize],
     axis: usize,
@@ -127,7 +128,7 @@ pub fn select<K: Ord>(row: &mut [K], positions: &[usize]) {
 /// Like [`sort_rows`], but only as much as [`select`] promises.
 ///
 /// # Safety
-/// As for [`crate::raw::unary`]. The `positions` must be smaller than the length of the rows.
+/// As for [`crate::kernels::unary`]. The `positions` must be smaller than the length of the rows.
 pub unsafe fn partition_rows<T: Reduce>(
     shape: &[usize],
     axis: usize,
@@ -267,7 +268,7 @@ pub enum Side {
 /// Writes for every element of `v` where it belongs in the sorted row `get(0)` to `get(n - 1)`.
 ///
 /// # Safety
-/// As for [`crate::raw::unary`], `get` is called for positions below `n`.
+/// As for [`crate::kernels::unary`], `get` is called for positions below `n`.
 pub unsafe fn search<T: Reduce>(
     n: usize,
     get: impl Fn(usize) -> T,
@@ -351,11 +352,11 @@ unsafe fn accumulate_map<A: Copy, R: Copy>(
         slice[..shape.len()].copy_from_slice(shape);
         slice[axis] = 1;
         let slice = &slice[..shape.len()];
-        crate::walk::unary(slice, a, out, &map);
+        crate::kernels::walk::unary(slice, a, out, &map);
         for i in 1..n as isize {
             let before = (out.0.offset((i - 1) * so).cast_const(), out.1);
             let next = (a.0.offset(i * sa), a.1);
-            crate::walk::binary(
+            crate::kernels::walk::binary(
                 slice,
                 before,
                 next,
@@ -369,7 +370,7 @@ unsafe fn accumulate_map<A: Copy, R: Copy>(
 /// Running totals along `axis`: `out[i] = op(out[i - 1], a[i])`.
 ///
 /// # Safety
-/// As for [`crate::raw::unary`].
+/// As for [`crate::kernels::unary`].
 pub unsafe fn accumulate<A: Copy + Cast<R>, R: Copy>(
     shape: &[usize],
     axis: usize,

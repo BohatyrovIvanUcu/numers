@@ -1,8 +1,9 @@
 use std::ops;
 
-use crate::sort::rows;
-use crate::walk::{self, broadcast_shape, broadcast_strides, walk};
-use crate::{Array, AsView, Bits, Cast, Element, Error, Float, Integer, Number, Result, View};
+use crate::kernels::sort::rows;
+use crate::kernels::typed::{Array, AsView, View};
+use crate::kernels::walk::{self, broadcast_shape, broadcast_strides, walk};
+use crate::{Bits, Cast, Element, Error, Float, Integer, Number, Result};
 
 fn zip<T: Copy, U>(a: View<T>, b: View<T>, f: impl Fn(T, T) -> U + Sync) -> Result<Array<U>> {
     let (shape, ndim) = broadcast_shape(a.shape(), b.shape())?;
@@ -680,7 +681,7 @@ pub fn array_equiv<T: Element>(a: &impl AsView<T>, b: &impl AsView<T>) -> bool {
 /// Unwraps every row of `a` along `axis`. `a` and `out` may not overlap unless identical.
 ///
 /// # Safety
-/// As for [`crate::raw::unary`].
+/// As for [`crate::kernels::unary`].
 pub unsafe fn unwrap_rows<T: Float>(
     shape: &[usize],
     axis: usize,

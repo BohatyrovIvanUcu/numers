@@ -1,10 +1,14 @@
 //! Loops over strided memory.
 
-use crate::{Error, MAX_NDIM, Result};
+use crate::error::{Error, Result};
+use crate::layout::MAX_NDIM;
 
 /// The shape that both shapes broadcast to, padded with ones, and its number of dimensions.
 pub fn broadcast_shape(a: &[usize], b: &[usize]) -> Result<([usize; MAX_NDIM], usize)> {
     let ndim = a.len().max(b.len());
+    if ndim > MAX_NDIM {
+        return Err(Error::TooManyDims(ndim));
+    }
     let mut shape = [1; MAX_NDIM];
     for s in [a, b] {
         let lead = ndim - s.len();
@@ -25,6 +29,9 @@ pub fn broadcast_strides(
     strides: &[isize],
     to: &[usize],
 ) -> Result<[isize; MAX_NDIM]> {
+    if to.len() > MAX_NDIM {
+        return Err(Error::TooManyDims(to.len()));
+    }
     let lead = to
         .len()
         .checked_sub(from.len())
@@ -131,7 +138,7 @@ pub(crate) unsafe fn walk_par_outs<const N: usize>(
         return plan.range(0, n, run);
     }
     // SAFETY: as the caller promises.
-    unsafe { crate::par::pieces(n, GRAIN, |from, to| plan.range(from, to, &run)) };
+    unsafe { crate::kernels::par::pieces(n, GRAIN, |from, to| plan.range(from, to, &run)) };
 }
 
 /// The axes of a walk, outermost first: in the order that walks memory best, without those of

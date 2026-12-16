@@ -14,12 +14,15 @@
 //! # Ok::<(), numers::Error>(())
 //! ```
 
-use crate::array::{Error, MAX_NDIM, Result};
-use crate::dyn_array::{DType, DynArray, Order};
-use crate::element::{Bits, Cast, Element, Float, Number, RawBool, Reduce};
-use crate::reduce::{Extreme, NUMPY_BUFFER, any, arg, extreme, fold, nan_extreme};
+use crate::DynArray;
+use crate::dtype::DType;
+use crate::error::{Error, Result};
+use crate::kernels::element::{Bits, Cast, Element, Float, Number, RawBool, Reduce};
+use crate::kernels::reduce::{Extreme, NUMPY_BUFFER, any, arg, extreme, fold, nan_extreme};
+use crate::kernels::walk::axis_order;
+use crate::layout::MAX_NDIM;
+use crate::layout::Order;
 use crate::ufunc::{Arg, assign, shares, write_scalar};
-use crate::walk::axis_order;
 
 /// What [`reduce`] computes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -686,7 +689,7 @@ unsafe fn mean<T: Reduce>(c: &Call, out: *mut T::Mean) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dyn_array::Item;
+    use crate::dtype::Item;
 
     fn arr<T: Item>(v: Vec<T>, shape: &[usize]) -> DynArray {
         DynArray::from_vec(v, shape).unwrap()

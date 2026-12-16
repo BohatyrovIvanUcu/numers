@@ -2,16 +2,19 @@
 
 use std::cell::Cell;
 
-use crate::array::{Error, MAX_NDIM, Result};
-use crate::dtype_rules::promote_types;
-use crate::dyn_array::{DType, DynArray, Order};
-use crate::element::{Cast, Element, Float, Number, RawBool, Reduce};
+use crate::DynArray;
+use crate::dtype::DType;
+use crate::dtype::promote_types;
+use crate::error::{Error, Result};
 use crate::index_dyn::{POSITION, pos_vec_to_dyn};
-use crate::shape_dyn::{memory_order, ravel, resolve_axis};
-use crate::sort::{
+use crate::kernels::element::{Cast, Element, Float, Number, RawBool, Reduce};
+use crate::kernels::sort::{
     Side, accumulate as accumulate_raw, argpartition_rows, argsort_rows, distinct, distinct_all,
     distinct_counts, lerp, partition_rows, quantile_at, quantile_rows, search, sort_rows,
 };
+use crate::layout::MAX_NDIM;
+use crate::layout::Order;
+use crate::shape_dyn::{memory_order, ravel, resolve_axis};
 
 macro_rules! with_real {
     ($dtype:expr, $t:ident => $body:expr, $else:expr) => {
@@ -409,7 +412,7 @@ pub fn searchsorted(a: &DynArray, v: SearchValue<'_>, side: Side) -> Result<DynA
             (
                 owned_v.shape(),
                 owned_v.as_ptr().cast_const(),
-                owned_v.element_strides(),
+                owned_v.element_strides_buf(),
             )
         }
         scalar => {
@@ -467,6 +470,7 @@ fn from_rows<T: Reduce, O: crate::Element>(
     let so = out.element_strides();
     let mut rows = so[front.len()..left.len()].to_vec();
     rows.insert(axis, 0);
+    let step = so.first().copied().unwrap_or(0);
     // SAFETY: `a` has `T`, `out` has `O`, and `rows` maps each row output to its slot.
     let clean = unsafe {
         quantile_rows::<T, O>(
@@ -475,7 +479,7 @@ fn from_rows<T: Reduce, O: crate::Element>(
             at,
             (a.as_ptr().cast::<T>(), &strides[..a.ndim()]),
             (out.as_ptr().cast::<O>(), &rows),
-            |sorted, o| f(sorted, o, so[0]),
+            |sorted, o| f(sorted, o, step),
         )
     };
     if !clean {
@@ -654,7 +658,7 @@ pub fn unique(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dyn_array::Item;
+    use crate::dtype::Item;
 
     fn arr<T: Item>(v: Vec<T>, shape: &[usize]) -> DynArray {
         DynArray::from_vec(v, shape).unwrap()

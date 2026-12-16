@@ -1,12 +1,13 @@
 //! Extra array functions: differences, calculus, convolution, interpolation, statistics,
 //! histograms, lexicographical sorting, set operations, and Array API unique variants.
 
-use crate::element::{Cast, RawBool};
-use crate::index::row;
-use crate::linalg::matmul;
-use crate::sort::{Side, distinct, distinct_all, distinct_counts, rows, search};
-use crate::walk::unary;
-use crate::{Array, AsView, Element, Error, Float, Number, Reduce, Result, Unique, View};
+use crate::kernels::element::{Cast, RawBool};
+use crate::kernels::index::row;
+use crate::kernels::linalg::matmul;
+use crate::kernels::sort::{Side, Unique, distinct, distinct_all, distinct_counts, rows, search};
+use crate::kernels::typed::{Array, AsView, View};
+use crate::kernels::walk::unary;
+use crate::{Element, Error, Float, Number, Reduce, Result};
 
 /// Mode for [`convolve`] and [`correlate`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -461,23 +462,27 @@ pub unsafe fn trapezoid_rows<T: Float>(
             let mut outer = [1; crate::MAX_NDIM];
             outer[..shape.len()].copy_from_slice(shape);
             outer[axis] = 1;
-            crate::walk::walk(&outer[..shape.len()], [out.1, y.1, x.1], |at, len, step| {
-                for j in 0..len as isize {
-                    unsafe {
-                        let yp = y.0.offset(at[1] + j * step[1]);
-                        let xp = x.0.offset(at[2] + j * step[2]);
-                        let op = out.0.offset(at[0] + j * step[0]);
-                        let mut sum = T::default();
-                        for i in 0..(n - 1) as isize {
-                            let d = (*xp.offset((i + 1) * sx)).subtract(*xp.offset(i * sx));
-                            let y0 = *yp.offset(i * sy);
-                            let y1 = *yp.offset((i + 1) * sy);
-                            sum = sum.add(d.multiply(y1.add(y0)).multiply(half));
+            crate::kernels::walk::walk(
+                &outer[..shape.len()],
+                [out.1, y.1, x.1],
+                |at, len, step| {
+                    for j in 0..len as isize {
+                        unsafe {
+                            let yp = y.0.offset(at[1] + j * step[1]);
+                            let xp = x.0.offset(at[2] + j * step[2]);
+                            let op = out.0.offset(at[0] + j * step[0]);
+                            let mut sum = T::default();
+                            for i in 0..(n - 1) as isize {
+                                let d = (*xp.offset((i + 1) * sx)).subtract(*xp.offset(i * sx));
+                                let y0 = *yp.offset(i * sy);
+                                let y1 = *yp.offset((i + 1) * sy);
+                                sum = sum.add(d.multiply(y1.add(y0)).multiply(half));
+                            }
+                            op.write(sum);
                         }
-                        op.write(sum);
                     }
-                }
-            });
+                },
+            );
         }
     }
 }
@@ -500,8 +505,11 @@ pub fn trapezoid<T: Float>(
             }
             x_strides_buf[axis] = xv.layout.strides()[0];
         } else {
-            x_strides_buf =
-                crate::walk::broadcast_strides(xv.shape(), xv.layout.strides(), yv.shape())?;
+            x_strides_buf = crate::kernels::walk::broadcast_strides(
+                xv.shape(),
+                xv.layout.strides(),
+                yv.shape(),
+            )?;
         }
         Some((xv.ptr, &x_strides_buf[..yv.shape().len()]))
     } else {
@@ -1036,7 +1044,7 @@ pub unsafe fn digitize_raw<T: Reduce>(
         unsafe { search(n, |i| bins[i], side, shape, x, out) };
     } else {
         unsafe { search(n, |i| bins[n - 1 - i], side, shape, x, out) };
-        unsafe { crate::walk::unary(shape, (out.0, out.1), out, |idx| n - idx) };
+        unsafe { crate::kernels::walk::unary(shape, (out.0, out.1), out, |idx| n - idx) };
     }
     Ok(())
 }

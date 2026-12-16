@@ -1,8 +1,9 @@
 //! Sums, extremes and averages of an array or along one of its axes.
 
-use crate::element::{Cast, Float, Reduce};
-use crate::walk::{Plan, simd, walk};
-use crate::{Array, AsView, Bits, Element, Error, MAX_NDIM, Number, Result, View};
+use crate::kernels::element::{Cast, Float, Reduce};
+use crate::kernels::typed::{Array, AsView, View};
+use crate::kernels::walk::{Plan, simd, walk};
+use crate::{Bits, Element, Error, MAX_NDIM, Number, Result};
 
 /// Combines `get(from)` to `get(from + n - 1)`, for `n > 0`.
 ///
@@ -28,7 +29,7 @@ macro_rules! pairwise {
             let half = n / 2 - n / 2 % L;
             let (a, b) = unsafe {
                 if n >= 1 << 18 {
-                    crate::par::join(
+                    crate::kernels::par::join(
                         || $name::<L, R>(from, half, get, op),
                         || $name::<L, R>(from + half, n - half, get, op),
                     )
@@ -84,7 +85,7 @@ fn block<const L: usize, R: Copy>(
     (from + even..from + n).fold(r[0], |r, i| op(r, get(i)))
 }
 
-/// [`pairwise`] from the start, compiled for [`crate::walk::level`].
+/// [`pairwise`] from the start, compiled for [`crate::kernels::walk::level`].
 ///
 /// # Safety
 /// `get` and `op` may be called from several threads at once: they may only read memory that
@@ -95,7 +96,7 @@ unsafe fn combine<const L: usize, R: Copy>(
     get: impl Fn(usize) -> R,
     op: &impl Fn(R, R) -> R,
 ) -> R {
-    use crate::walk::{Level, level};
+    use crate::kernels::walk::{Level, level};
     #[cfg(target_arch = "x86_64")]
     match level() {
         // SAFETY: the processor has what the level needs.
@@ -116,7 +117,7 @@ unsafe fn combine<const L: usize, R: Copy>(
 /// them for a sum over a temporary array, such as the squares in `np.var`.
 ///
 /// # Safety
-/// As for [`crate::raw::binary`], and `out` must be initialized.
+/// As for [`crate::kernels::binary`], and `out` must be initialized.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn fold<const L: usize, A: Copy, B: Copy, R: Copy>(
     shape: &[usize],
@@ -189,7 +190,7 @@ unsafe fn buffered<const L: usize, A: Copy, B: Copy, R: Copy>(
     };
     // SAFETY: every piece writes its own slot; the array is only read.
     unsafe {
-        crate::par::pieces(count, 8, |from, to| {
+        crate::kernels::par::pieces(count, 8, |from, to| {
             for piece in from..to {
                 (slots as *mut R).add(piece).write(sum(piece));
             }
@@ -269,7 +270,7 @@ unsafe fn fold_run<const L: usize, A: Copy, B: Copy, R: Copy>(
 /// Whether `test` holds for any element. Stops early.
 ///
 /// # Safety
-/// As for [`crate::raw::unary`].
+/// As for [`crate::kernels::unary`].
 pub unsafe fn any<T: Reduce>(
     shape: &[usize],
     a: (*const T, &[isize]),
@@ -441,7 +442,7 @@ unsafe fn extreme_run<T: Reduce>(
 /// Writes the position of the first extreme along `axis` to `out`. NaN counts as the extreme.
 ///
 /// # Safety
-/// As for [`crate::raw::unary`], where `out` has one element along `axis`. `axis` must not be empty.
+/// As for [`crate::kernels::unary`], where `out` has one element along `axis`. `axis` must not be empty.
 pub unsafe fn arg<T: Reduce>(
     shape: &[usize],
     axis: usize,

@@ -2,8 +2,9 @@
 
 use std::ops::{Range, RangeFrom, RangeFull, RangeTo};
 
-use crate::walk::{self, broadcast_strides};
-use crate::{Array, AsView, Error, MAX_NDIM, Result, View};
+use crate::kernels::typed::{Array, AsView, View};
+use crate::kernels::walk::{self, broadcast_strides};
+use crate::{Error, MAX_NDIM, Result};
 
 /// What to take from one axis. Made by [`s!`](crate::s).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,9 +55,8 @@ ranges! {
 /// | `a[:, -1]` | `a.slice(s![.., -1])?` |
 /// | `a[1:3, ::2]` | `a.slice(s![1..3, (.., 2)])?` |
 /// | `a[::-1]` | `a.slice(s![(.., -1)])?` |
-#[macro_export]
 macro_rules! s {
-    ($($x:expr),* $(,)?) => { &[$($crate::Slice::from($x)),*] as &[$crate::Slice] };
+    ($($x:expr),* $(,)?) => { &[$(Slice::from($x)),*] as &[Slice] };
 }
 
 /// The first position, the number of positions and the step for an axis of length `n`.
@@ -154,7 +154,7 @@ impl<'a, T> View<'a, T> {
         if shape.len() > MAX_NDIM {
             return Err(Error::TooManyDims(shape.len()));
         }
-        if crate::array::count(shape).is_none() {
+        if crate::layout::checked_count(shape).is_none() {
             return Err(Error::LengthMismatch {
                 data: 0,
                 shape: usize::MAX,

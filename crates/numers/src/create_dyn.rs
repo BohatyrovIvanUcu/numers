@@ -13,15 +13,18 @@
 //! # Ok::<(), numers::Error>(())
 //! ```
 
-use crate::array::{Error, MAX_NDIM, Result};
-use crate::create::{
+use crate::DynArray;
+use crate::dtype::DType;
+use crate::error::{Error, Result};
+use crate::index_dyn::POSITION;
+use crate::kernels::create::{
     diag_1d_raw, diag_flat_raw, eye_raw, geomspace_f64, indices_raw, linspace_f64, logspace_f64,
     tri_indices_count, tri_indices_fill, tri_raw, tril_raw, vander_raw, window_bartlett,
     window_blackman, window_hamming, window_hanning, window_kaiser,
 };
-use crate::dyn_array::{DType, DynArray, Order};
-use crate::element::{Cast, RawBool};
-use crate::index_dyn::POSITION;
+use crate::kernels::element::{Cast, RawBool};
+use crate::layout::MAX_NDIM;
+use crate::layout::Order;
 use crate::shape_dyn::ravel;
 use crate::ufunc::{Arg, alloc_k_order, assign, write_scalar};
 

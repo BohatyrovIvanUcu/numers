@@ -5,9 +5,10 @@
 
 use std::f64::consts::PI;
 
-use crate::complex::{Complex, ComplexFloat};
-use crate::par;
-use crate::{Array, AsView, Error, MAX_NDIM, Result};
+use crate::kernels::complex::{Complex, ComplexFloat};
+use crate::kernels::par;
+use crate::kernels::typed::{Array, AsView};
+use crate::{Error, MAX_NDIM, Result};
 
 /// Minimum work units per worker before parallelizing FFT rows across threads.
 const GRAIN: usize = 1 << 15;
@@ -1373,7 +1374,7 @@ fn fftn_or_ifftn<T: ComplexFloat>(
         let mut out = Array::zeros(in_shape)?;
         let out_strides = c_element_strides(in_shape);
         unsafe {
-            crate::walk::unary(
+            crate::kernels::walk::unary(
                 in_shape,
                 (v.ptr, v.layout.strides()),
                 (out.as_mut_slice().as_mut_ptr(), &out_strides),

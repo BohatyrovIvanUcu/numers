@@ -2,14 +2,15 @@
 
 use std::collections::BTreeSet;
 
-use crate::array::{Error, MAX_NDIM, Result};
-use crate::complex::Complex;
+use crate::DynArray;
 use crate::decompose_dyn::{fits_float, float_result_dtype, load_f64, store_f64};
-use crate::dtype_rules::{Casting, can_cast, promote_types};
-use crate::dyn_array::{DType, DynArray, Item, Order};
-use crate::element::{Element, RawBool};
-use crate::linalg::cross_raw;
-use crate::linalg_extra::{
+use crate::dtype::{Casting, can_cast, promote_types};
+use crate::dtype::{DType, Item};
+use crate::error::{Error, Result};
+use crate::kernels::complex::Complex;
+use crate::kernels::element::{Element, RawBool};
+use crate::kernels::linalg::cross_raw;
+use crate::kernels::linalg_extra::{
     EinsumOptimize, EinsumSpec, MatrixNormOrd, cond as cond_f64, eig as eig_f64,
     eigvals as eigvals_f64, kron as kron_t, matrix_norm as matrix_norm_f64,
     matrix_power as matrix_power_t, matrix_power_neg as matrix_power_neg_f64, matvec as matvec_t,
@@ -17,10 +18,12 @@ use crate::linalg_extra::{
     tensorsolve as tensorsolve_f64, vecdot as vecdot_t, vecmat as vecmat_t,
     vector_norm as vector_norm_f64,
 };
-use crate::manip::diagonal_layout;
+use crate::kernels::manip::diagonal_layout;
+use crate::kernels::typed::{Array, View};
+use crate::kernels::walk::{axis_order, binary, broadcast_shape, broadcast_strides};
+use crate::layout::MAX_NDIM;
+use crate::layout::Order;
 use crate::reductions::{self, Reduction};
-use crate::walk::{axis_order, binary, broadcast_shape, broadcast_strides};
-use crate::{Array, View};
 
 /// Which matrix/vector product [`product`] computes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -437,7 +440,7 @@ pub fn product(what: Product, a: &DynArray, b: &DynArray) -> Result<DynArray> {
     }
 
     with_reduce!(run, T => unsafe {
-        crate::linalg::matmul_raw::<T>(
+        crate::kernels::linalg::matmul_raw::<T>(
             &shape[..stack],
             [m, k, n],
             (a.as_ptr().cast(), &sa[..stack + 2]),
@@ -682,7 +685,7 @@ pub fn einsum(
             .iter()
             .map(dyn_as_view::<T>)
             .collect::<Result<_>>()?;
-        let arr = crate::linalg_extra::einsum(spec, &views, optimize)?;
+        let arr = crate::kernels::linalg_extra::einsum(spec, &views, optimize)?;
         lay_out_array(arr, &axes)
     })
 }
@@ -940,7 +943,7 @@ pub fn vector_norm(x: &DynArray, axes: &[usize], keepdims: bool, ord: f64) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::linalg_extra::parse_subscripts;
+    use crate::kernels::linalg_extra::parse_subscripts;
 
     #[test]
     fn product_outer_cross_on_dyn_array() {

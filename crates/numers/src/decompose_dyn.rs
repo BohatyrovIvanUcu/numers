@@ -1,17 +1,18 @@
 //! Matrix decompositions and linear solvers on [`DynArray`]s.
 //!
-//! Computations run in `float64` via [`crate::decompose`], returning `float32` if every input
+//! Computations run in `float64` via [`crate::kernels::decompose`], returning `float32` if every input
 //! is `float32` and `float64` otherwise (with `int32` / `intp` scalars for rank).
 
-use crate::array::{Error, MAX_NDIM, Result};
-use crate::decompose::{
+use crate::DynArray;
+use crate::dtype::DType;
+use crate::error::{Error, Result};
+use crate::kernels::decompose::{
     cholesky as cholesky_f64, eigh as eigh_f64, eigvalsh as eigvalsh_f64, inv as inv_f64,
     lstsq as lstsq_f64, pinv as pinv_f64, qr as qr_f64, slogdet_checked, solve as solve_f64,
     svd as svd_f64, svdvals as svdvals_f64,
 };
-use crate::dyn_array::{DType, DynArray};
-use crate::walk::walk;
-use crate::{Array, View};
+use crate::kernels::typed::{Array, View};
+use crate::kernels::walk::walk;
 
 /// Output floating-point dtype: `F32` iff every input is `F32`, else `F64`.
 pub(crate) fn float_result_dtype(inputs: &[&DynArray]) -> DType {
@@ -31,9 +32,8 @@ fn is_real_dtype(dtype: DType) -> bool {
 pub(crate) enum F64Input<'a> {
     Borrowed {
         ptr: *const f64,
-        ndim: usize,
-        shape: [usize; MAX_NDIM],
-        strides: [isize; MAX_NDIM],
+        shape: crate::Dims,
+        strides: crate::Strides,
         _life: std::marker::PhantomData<&'a DynArray>,
     },
     Owned(DynArray),
@@ -47,13 +47,12 @@ impl F64Input<'_> {
         match self {
             F64Input::Borrowed {
                 ptr,
-                ndim,
                 shape,
                 strides,
                 ..
             } => {
                 // SAFETY: `load_f64` verified bounds and alignment from `DynArray`.
-                unsafe { View::from_raw_parts(*ptr, &shape[..*ndim], &strides[..*ndim]) }
+                unsafe { View::from_raw_parts(*ptr, shape, strides) }
                     .expect("DynArray ndim <= MAX_NDIM")
             }
             F64Input::Owned(arr) => {
@@ -67,7 +66,7 @@ impl F64Input<'_> {
 
     pub(crate) fn shape(&self) -> &[usize] {
         match self {
-            F64Input::Borrowed { ndim, shape, .. } => &shape[..*ndim],
+            F64Input::Borrowed { shape, .. } => shape,
             F64Input::Owned(arr) => arr.shape(),
         }
     }
@@ -134,11 +133,9 @@ pub(crate) fn load_f64<'a>(
     if a.dtype() == DType::F64 {
         check_finite_f64(a)?;
         let (ptr, strides) = a.as_raw::<f64>().ok_or(Error::InvalidValue)?;
-        let mut shape = [1; MAX_NDIM];
-        shape[..a.ndim()].copy_from_slice(a.shape());
+        let shape = crate::Dims::try_from_slice(a.shape())?;
         return Ok(F64Input::Borrowed {
             ptr,
-            ndim: a.ndim(),
             shape,
             strides,
             _life: std::marker::PhantomData,

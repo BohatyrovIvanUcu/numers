@@ -1,15 +1,18 @@
 //! Shape manipulation, views, joining, splitting and rearranging on [`DynArray`].
 
-use crate::array::{Error, MAX_NDIM, Result, count};
-use crate::complex::Complex;
-use crate::dtype_rules::promote_types;
-use crate::dyn_array::{DType, DynArray, Order, contiguous_strides};
-use crate::element::{Cast, RawBool};
-use crate::shape::{
+use crate::DynArray;
+use crate::dtype::DType;
+use crate::dtype::promote_types;
+use crate::error::{Error, Result};
+use crate::kernels::complex::Complex;
+use crate::kernels::element::{Cast, RawBool};
+use crate::kernels::shape::{
     broadcast_shapes, copy_strided_c, copy_strided_f, copy_strided_to, repeat_raw, roll_raw,
     tile_raw,
 };
-use crate::walk::{axis_order, broadcast_strides, unary};
+use crate::kernels::walk::{axis_order, broadcast_strides, unary};
+use crate::layout::{MAX_NDIM, checked_count as count};
+use crate::layout::{Order, contiguous_strides};
 
 /// Resolves an axis index (possibly negative) against `ndim`.
 pub(crate) fn resolve_axis(axis: isize, ndim: usize) -> Result<usize> {
@@ -93,7 +96,9 @@ pub(crate) fn view_reshape_strides(
     }
     let total: usize = old_shape.iter().product();
     if total == 0 {
-        return Some(contiguous_strides(new_shape, elem_size, order));
+        return contiguous_strides(new_shape, elem_size, order)
+            .ok()
+            .map(|s| s.to_buf(0));
     }
     let f_order = order == Order::F;
     let mut expected = elem_size as isize;
@@ -111,7 +116,9 @@ pub(crate) fn view_reshape_strides(
         })
     };
     if is_contig {
-        return Some(contiguous_strides(new_shape, elem_size, order));
+        return contiguous_strides(new_shape, elem_size, order)
+            .ok()
+            .map(|s| s.to_buf(0));
     }
     let mut chunks = [(0usize, 0isize); MAX_NDIM];
     let mut n_chunks = 0usize;
@@ -945,7 +952,7 @@ pub fn tile(a: &DynArray, reps: &[usize]) -> Result<DynArray> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dyn_array::Item;
+    use crate::dtype::Item;
     use std::sync::Arc;
 
     fn arr<T: Item>(v: Vec<T>, shape: &[usize]) -> DynArray {

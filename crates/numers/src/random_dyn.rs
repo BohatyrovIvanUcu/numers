@@ -3,10 +3,10 @@
 //!
 //! The draws are those of `Generator::rng`, in the order NumPy makes them.
 
-use crate::array::{Error, Result};
-pub use crate::random::BitBuffer;
-use crate::random::Generator;
-use crate::shape::copy_strided_to;
+use crate::error::{Error, Result};
+pub use crate::kernels::random::BitBuffer;
+use crate::kernels::random::Generator;
+use crate::kernels::shape::copy_strided_to;
 use crate::ufunc::alloc_k_order;
 use crate::{DynArray, Order};
 
@@ -26,7 +26,7 @@ fn put(dst: &DynArray, src: &DynArray) -> Result<()> {
     }
     let size = dst.dtype().size().max(1) as isize;
     let n = dst.ndim();
-    let ss = crate::contiguous_strides(src.shape(), 1, Order::C);
+    let ss = crate::contiguous_strides(src.shape(), 1, Order::C)?;
     let ds: Vec<isize> = dst.strides().iter().map(|s| s / size).collect();
     let ss = ss[..n].to_vec();
     // SAFETY: both checked when made; `src` is a private copy, so they do not overlap.
@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn small_integers_as_numpy() {
-        use crate::random::{Pcg64, SeedSequence};
+        use crate::kernels::random::{Pcg64, SeedSequence};
         let seeded = || {
             let ss = SeedSequence::from_words(Some(vec![5]), Vec::new(), 4);
             Generator::from_pcg64(Pcg64::from_seed_sequence(ss))

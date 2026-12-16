@@ -12,13 +12,14 @@
 //! # Ok::<(), numers::Error>(())
 //! ```
 
-use crate::array::{Error, Result};
+use crate::DynArray;
 use crate::create_dyn::scalar;
-use crate::dyn_array::{DType, DynArray};
-use crate::element::{Float, Number, RawBool};
-use crate::ops::unwrap_rows;
+use crate::dtype::DType;
+use crate::error::{Error, Result};
+use crate::kernels::element::{Float, Number, RawBool};
+use crate::kernels::ops::unwrap_rows;
+use crate::kernels::walk::{binary, broadcast_shape, broadcast_strides, unary};
 use crate::ufunc::{Arg, Ufunc, alloc_k_order, assign};
-use crate::walk::{binary, broadcast_shape, broadcast_strides, unary};
 
 macro_rules! with_number {
     ($dtype:expr, $t:ident => $body:expr) => {
@@ -269,7 +270,7 @@ unsafe fn all<T: Copy>(
     b: &DynArray,
     f: impl Fn(T, T) -> bool + Sync,
 ) -> Result<bool> {
-    let out = DynArray::zeros(DType::Bool, a.shape(), crate::dyn_array::Order::C)?;
+    let out = DynArray::zeros(DType::Bool, a.shape(), crate::Order::C)?;
     let (sa, sb, so, n) = (
         a.element_strides(),
         b.element_strides(),

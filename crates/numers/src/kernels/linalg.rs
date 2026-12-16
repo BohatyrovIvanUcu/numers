@@ -1,8 +1,9 @@
 //! Products of vectors and matrices.
 
-use crate::reduce::fold;
-use crate::walk::{broadcast_shape, walk};
-use crate::{Array, AsView, Error, MAX_NDIM, Number, Reduce, Result, View};
+use crate::kernels::reduce::fold;
+use crate::kernels::typed::{Array, AsView, View};
+use crate::kernels::walk::{broadcast_shape, walk};
+use crate::{Error, MAX_NDIM, Number, Reduce, Result};
 
 /// Up to as many multiplications, the simplest loop is the fastest.
 const TINY: usize = 5 * 5 * 5;
@@ -14,7 +15,7 @@ const GEMM_FROM: usize = 6 * 6 * 6;
 /// Every array has strides, in elements, for the axes of `stack` and then for rows and columns.
 ///
 /// # Safety
-/// As for [`crate::raw::binary`]: `a` and `b` valid for reads, `out` for writes without overlap.
+/// As for [`crate::kernels::binary`]: `a` and `b` valid for reads, `out` for writes without overlap.
 pub unsafe fn matmul_raw<T: Reduce>(
     stack: &[usize],
     [m, k, n]: [usize; 3],
@@ -207,7 +208,7 @@ pub fn outer<T: Reduce>(a: &impl AsView<T>, b: &impl AsView<T>) -> Result<Array<
         Array::from_vec(data, &[n, 1])
     };
     let (a, b) = (column(a.as_view())?, column(b.as_view())?);
-    crate::multiply(&a, &b.view().t())
+    crate::kernels::ops::multiply(&a, &b.view().t())
 }
 
 /// The cross product of vectors with 3 elements along the last axis. The other axes broadcast.

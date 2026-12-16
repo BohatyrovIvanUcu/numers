@@ -8,9 +8,10 @@ use std::fmt;
 use std::io::{self, Read, Write};
 use std::sync::Arc;
 
-use crate::array::MAX_NDIM;
-use crate::buffer::Storage;
-use crate::dyn_array::{DType, DynArray, Order, contiguous_strides};
+use crate::array::Array;
+use crate::dtype::DType;
+use crate::layout::{MAX_NDIM, Order, contiguous_strides};
+use crate::storage::Storage;
 
 const MAGIC: &[u8; 6] = b"\x93NUMPY";
 /// Where the data starts: a multiple of this, from the start of the file.
@@ -67,7 +68,7 @@ impl From<io::Error> for NpyError {
 
 /// Writes `a` as `numpy.save` does, byte for byte: format 1.0, in native byte order. A C- or
 /// F-contiguous array is written as it lies; any other is copied to C order first.
-pub fn write_npy(w: &mut impl Write, a: &DynArray) -> io::Result<()> {
+pub fn write_npy(w: &mut impl Write, a: &Array) -> io::Result<()> {
     let descr = descr(a.dtype()).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -139,7 +140,7 @@ pub fn write_npy(w: &mut impl Write, a: &DynArray) -> io::Result<()> {
 
 /// Reads a `.npy` file of format 1.0, 2.0 or 3.0. Big-endian data is swapped to native order;
 /// a Fortran-ordered file gives an F-ordered array. Reads exactly the file's bytes, no further.
-pub fn read_npy(r: &mut impl Read) -> Result<DynArray, NpyError> {
+pub fn read_npy(r: &mut impl Read) -> Result<Array, NpyError> {
     let mut magic = [0; 8];
     r.read_exact(&mut magic)?;
     if &magic[..6] != MAGIC {
@@ -176,14 +177,14 @@ pub fn read_npy(r: &mut impl Read) -> Result<DynArray, NpyError> {
         return Err(NpyError::Array(crate::Error::TooManyDims(shape.len())));
     }
     let size = dtype.size();
-    let nbytes = crate::array::count(&shape)
+    let nbytes: usize = crate::layout::checked_count(&shape)
         .and_then(|n| n.checked_mul(size))
         .filter(|&b| b <= isize::MAX as usize)
         .ok_or(NpyError::Array(crate::Error::InvalidValue))?;
     // Read in pieces into `u64`s, aligned for every dtype, so a header that claims more data than
     // the file has fails at its end instead of allocating all of it first.
     let mut words: Vec<u64> = Vec::new();
-    let mut done = 0;
+    let mut done: usize = 0;
     while done < nbytes {
         let n = (nbytes - done).min(1 << 20);
         words.resize((done + n).div_ceil(8), 0);
@@ -206,13 +207,13 @@ pub fn read_npy(r: &mut impl Read) -> Result<DynArray, NpyError> {
         bytes.chunks_exact_mut(unit).for_each(<[u8]>::reverse);
     }
     let order = if fortran { Order::F } else { Order::C };
-    let strides = contiguous_strides(&shape, size, order);
-    DynArray::new(
+    let strides = contiguous_strides(&shape, size, order).map_err(NpyError::Array)?;
+    Array::new(
         Arc::new(Storage::from_vec(words)),
         0,
         dtype,
         &shape,
-        &strides[..shape.len()],
+        &strides,
         true,
     )
     .map_err(NpyError::Array)

@@ -2,8 +2,9 @@
 
 use std::f64::consts::PI;
 
-use crate::walk;
-use crate::{Array, AsView, Cast, Element, Error, Float, MAX_NDIM, Number, Reduce, Result};
+use crate::kernels::typed::{Array, AsView};
+use crate::kernels::walk;
+use crate::{Cast, Element, Error, Float, MAX_NDIM, Number, Reduce, Result};
 
 /// Axis ordering convention for [`meshgrid`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
