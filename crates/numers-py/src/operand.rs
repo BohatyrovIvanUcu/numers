@@ -200,16 +200,22 @@ impl Operand {
                 return Operand::from_array(f);
             }
             // Exactly `float` and `int`: np.float64 is a subclass of float but has a type.
+            // Their value is in `value` too, as F64 or I64, for readers that do not settle them.
             if ffi::PyFloat_CheckExact(obj) != 0 {
-                return Some(Operand::scalar(
-                    F64,
-                    Weight::Float(ffi::PyFloat_AsDouble(obj)),
-                ));
+                let v = ffi::PyFloat_AsDouble(obj);
+                let mut x = Operand::scalar(F64, Weight::Float(v));
+                x.value = v.to_bits();
+                return Some(x);
             }
             if ffi::PyLong_CheckExact(obj) != 0 {
                 let mut overflow = 0;
                 let v = ffi::PyLong_AsLongLongAndOverflow(obj, &mut overflow);
-                return (overflow == 0).then(|| Operand::scalar(I64, Weight::Int(v)));
+                if overflow != 0 {
+                    return None;
+                }
+                let mut x = Operand::scalar(I64, Weight::Int(v));
+                x.value = v as u64;
+                return Some(x);
             }
             if ffi::PyBool_Check(obj) != 0 {
                 let mut x = Operand::scalar(Bool, Weight::Typed);

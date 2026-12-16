@@ -471,6 +471,11 @@ pub fn ravel_multi_index_raw(
     }
     let n = out.len();
     let ndim = dims.len();
+    // NumPy refuses dims whose size does not fit in `intp`.
+    dims.iter()
+        .try_fold(1usize, |a, &b| a.checked_mul(b))
+        .filter(|&n| n <= isize::MAX as usize)
+        .ok_or(IndexError)?;
     let mut strides = vec![1usize; ndim];
     if f_order {
         for d in 1..ndim {
@@ -505,6 +510,7 @@ pub fn unravel_index_raw(
     let total: usize = shape
         .iter()
         .try_fold(1usize, |a, &b| a.checked_mul(b))
+        .filter(|&n| n <= isize::MAX as usize)
         .ok_or(IndexError)?;
     for col in outs.iter_mut() {
         col.clear();
@@ -558,10 +564,11 @@ pub unsafe fn take_along_axis_raw(
         out_strides[d] = out_strides[d + 1] * out_shape[d + 1];
     }
     let out_step = out_strides[axis] * elem_size;
-    let mut outer_shape = [1usize; MAX_NDIM];
-    let mut arr_outer = [0isize; MAX_NDIM];
-    let mut idx_outer = [0isize; MAX_NDIM];
-    let mut out_outer = [0isize; MAX_NDIM];
+    // One axis more than `ndim`: `lines` leaves the last axis to us, and that is this unit one.
+    let mut outer_shape = [1usize; MAX_NDIM + 1];
+    let mut arr_outer = [0isize; MAX_NDIM + 1];
+    let mut idx_outer = [0isize; MAX_NDIM + 1];
+    let mut out_outer = [0isize; MAX_NDIM + 1];
     for d in 0..ndim {
         if d != axis {
             outer_shape[d] = out_shape[d];
@@ -573,8 +580,12 @@ pub unsafe fn take_along_axis_raw(
     let mut ok = true;
     let lane = out_shape[axis];
     lines(
-        &outer_shape[..ndim],
-        [&arr_outer[..ndim], &idx_outer[..ndim], &out_outer[..ndim]],
+        &outer_shape[..=ndim],
+        [
+            &arr_outer[..=ndim],
+            &idx_outer[..=ndim],
+            &out_outer[..=ndim],
+        ],
         |_, at| unsafe {
             if !ok {
                 return;
@@ -622,10 +633,11 @@ pub unsafe fn put_along_axis_raw(
     let arr_step = arr.1[axis] * elem_size as isize;
     let idx_step = idx.1[axis];
     let val_step = vals.1[axis] * elem_size as isize;
-    let mut outer_shape = [1usize; MAX_NDIM];
-    let mut arr_outer = [0isize; MAX_NDIM];
-    let mut idx_outer = [0isize; MAX_NDIM];
-    let mut val_outer = [0isize; MAX_NDIM];
+    // One axis more than `ndim`: `lines` leaves the last axis to us, and that is this unit one.
+    let mut outer_shape = [1usize; MAX_NDIM + 1];
+    let mut arr_outer = [0isize; MAX_NDIM + 1];
+    let mut idx_outer = [0isize; MAX_NDIM + 1];
+    let mut val_outer = [0isize; MAX_NDIM + 1];
     for d in 0..ndim {
         if d != axis {
             outer_shape[d] = iter_shape[d];
@@ -637,8 +649,12 @@ pub unsafe fn put_along_axis_raw(
     let mut ok = true;
     let lane = iter_shape[axis];
     lines(
-        &outer_shape[..ndim],
-        [&arr_outer[..ndim], &idx_outer[..ndim], &val_outer[..ndim]],
+        &outer_shape[..=ndim],
+        [
+            &arr_outer[..=ndim],
+            &idx_outer[..=ndim],
+            &val_outer[..=ndim],
+        ],
         |_, at| unsafe {
             if !ok {
                 return;

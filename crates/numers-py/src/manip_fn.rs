@@ -693,6 +693,12 @@ unsafe fn copy_operand_into_c(op: &Operand, dst: *mut u8, target_kind: Kind) -> 
     }
 }
 
+/// An array in Fortran order and not in C order: NumPy keeps that order in `insert` and `delete`.
+unsafe fn fortran_only(t: &Types, obj: *mut PyObject) -> bool {
+    let both = NPY_ARRAY_C_CONTIGUOUS | NPY_ARRAY_F_CONTIGUOUS;
+    unsafe { fields(t, obj).is_some_and(|f| f.flags & both == NPY_ARRAY_F_CONTIGUOUS) }
+}
+
 fn c_elem_strides(shape: &[usize]) -> Vec<isize> {
     let mut s = vec![0isize; shape.len()];
     let mut step = 1isize;
@@ -1003,7 +1009,7 @@ pub unsafe fn delete(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         }
         let mut arena = Arena::default();
         let mut a = arena.get(py, t, arr_o)?;
-        let ax = if none_is_null(axis_o).is_null() {
+        let mut ax = if none_is_null(axis_o).is_null() {
             a.flatten();
             0
         } else {
@@ -1022,10 +1028,17 @@ pub unsafe fn delete(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
             .collect();
         let mut out_shape = a.shape().to_vec();
         out_shape[ax] = positions.len();
-        let new = new_array(py, t, a.type_num, &out_shape, 0);
+        let fortran = fortran_only(t, arr_o);
+        let new = new_array(py, t, a.type_num, &out_shape, fortran as c_int);
         if !new.is_null() && !out_shape.contains(&0) {
             let (dst, _) = target::<u8>(new);
-            let sa = a.elements(a.shape());
+            let mut sa = a.elements(a.shape());
+            if fortran {
+                // Fortran order is row-major order of the reversed axes.
+                a.shape[..a.ndim].reverse();
+                sa[..a.ndim].reverse();
+                ax = a.ndim - 1 - ax;
+            }
             if a.ndim == 1 {
                 let sz = a.kind.size();
                 for (di, &si) in positions.iter().enumerate() {
@@ -1073,19 +1086,23 @@ pub unsafe fn insert(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         if v.kind != a.kind {
             return None; // keep exact promotion / NumPy coercion rules on mismatched dtypes
         }
+        if is_scalar_obj {
+            // NumPy gives `values` the array's ndim and then moves its first axis to `ax`.
+            let k = a.ndim.checked_sub(v.ndim)?;
+            v.shape.copy_within(..v.ndim, k);
+            v.strides.copy_within(..v.ndim, k);
+            v.shape[..k].fill(1);
+            v.strides[..k].fill(0);
+            v.ndim = a.ndim;
+            v.shape[..=ax].rotate_left(1);
+            v.strides[..=ax].rotate_left(1);
+        }
         // Handle clean 1D and single/sequence slice inserts with exact NumPy shapes.
         if !is_scalar_obj && indices.windows(2).any(|w| w[0] > w[1]) {
             return None; // unsorted duplicate scatter ordering delegated cleanly
         }
         let ins_len = if is_scalar_obj {
-            if ax_none {
-                if v.ndim > 1 {
-                    return None;
-                }
-                if v.ndim == 0 { 1 } else { v.shape[0] }
-            } else {
-                if v.ndim == a.ndim { v.shape[ax] } else { 1 }
-            }
+            v.shape[ax]
         } else {
             indices.len()
         };
@@ -1111,10 +1128,19 @@ pub unsafe fn insert(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         ) else {
             return None;
         };
-        let new = new_array(py, t, a.type_num, &out_shape, 0);
+        let fortran = !ax_none && fortran_only(t, arr_o);
+        let new = new_array(py, t, a.type_num, &out_shape, fortran as c_int);
         if !new.is_null() && !out_shape.contains(&0) {
             let (dst, _) = target::<u8>(new);
-            let out_es = c_elem_strides(&out_shape);
+            let out_es = if fortran {
+                let mut reversed = out_shape.clone();
+                reversed.reverse();
+                let mut es = c_elem_strides(&reversed);
+                es.reverse();
+                es
+            } else {
+                c_elem_strides(&out_shape)
+            };
             let sa = a.elements(a.shape());
             let sz = a.kind.size();
             let mut order_src = Vec::with_capacity(out_dim);
@@ -1428,7 +1454,8 @@ pub unsafe fn fill_diagonal(
             return None;
         }
         let a = array(t, a_o)?;
-        if a.ndim < 2 {
+        // NumPy raises for these: below 2-D, or above it with unequal lengths.
+        if a.ndim < 2 || (a.ndim > 2 && a.shape().windows(2).any(|w| w[0] != w[1])) {
             return None;
         }
         let wrap = if wrap_o.is_null() {
@@ -2365,8 +2392,19 @@ pub unsafe fn piecewise(
             });
             cond_masks.push(flat);
         } else if let Some((ct, clen)) = seq_len(cond_o) {
-            for k in 0..clen {
-                let item = seq_item(cond_o, ct, k);
+            if clen == 0 {
+                return None;
+            }
+            // As NumPy does, a list whose first item is not a list or an array is one condition.
+            let first = seq_item(cond_o, ct, 0);
+            let items: Vec<_> = if ffi::PyList_Check(first) == 0
+                && ffi::PyObject_TypeCheck(first, t.ndarray) == 0
+            {
+                vec![cond_o]
+            } else {
+                (0..clen).map(|k| seq_item(cond_o, ct, k)).collect()
+            };
+            for item in items {
                 let mut cm = arena.get(py, t, item)?;
                 if cm.kind != Kind::Bool {
                     cm.convert(Kind::Bool);
@@ -2679,7 +2717,8 @@ pub unsafe fn ndarray_put(
 pub unsafe fn putmask(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Named) -> Output {
     unsafe {
         let [a_o, mask_o, vals_o] = arguments([c"a", c"mask", c"values"], 3, args, named)?;
-        if a_o.is_null() || mask_o.is_null() || vals_o.is_null() {
+        // `a` is positional-only: NumPy raises TypeError when it comes by name.
+        if args.is_empty() || mask_o.is_null() || vals_o.is_null() {
             return None;
         }
         let mut arena = Arena::default();
