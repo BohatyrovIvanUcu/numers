@@ -847,7 +847,7 @@ pub unsafe fn gradient(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
             return if result.len() == 1 {
                 core_result(py, Ok(result.pop()?), false)
             } else {
-                core_tuple(py, Ok(result))
+                core_tuple(py, Ok(result), None)
             };
         }
         let mut f = array(t, args[0])?;
@@ -2159,7 +2159,7 @@ pub unsafe fn histogram2d(
                 core_histogramdd(py, &samples, &bins, range_obj, density_obj, weights_obj)?;
             let ey = edges.pop()?;
             let ex = edges.pop()?;
-            return core_tuple(py, Ok(vec![h, ex, ey]));
+            return core_tuple(py, Ok(vec![h, ex, ey]), None);
         }
         let x = array(t, x_obj)?;
         let y = array(t, y_obj)?;
