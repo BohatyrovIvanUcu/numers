@@ -50,7 +50,7 @@ def check_result(got, want, rtol=1e-10, atol=1e-12):
         assert type(got) is type(want), f"{type(got)} != {type(want)}"
         assert got == want
         return
-    expected_type = numers.Array if want.ndim else numpy.ndarray
+    expected_type = numers.Array if want.ndim or numers._NATIVE else numpy.ndarray  # native 0-d: numers' own
     assert type(got) is expected_type, f"{type(got)} != {expected_type}"
     assert (got.dtype, got.shape) == (want.dtype, want.shape)
     if want.dtype.kind in ("f", "c"):
