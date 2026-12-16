@@ -49,6 +49,7 @@ mod math;
 mod npy;
 mod ops;
 mod par;
+mod print;
 mod random;
 mod random_dist;
 mod reduce;
@@ -96,6 +97,7 @@ pub use linalg_extra::{
 pub use manip::{BitOrder, IndexError, IndexMode, PadMode};
 pub use npy::{NpyError, read_npy, write_npy};
 pub use ops::*;
+pub use print::{FloatMode, PrintOptions, Sign, array_repr, array_str, array2string};
 pub use random::{Generator, Pcg64, SeedSequence};
 pub use random_dist::MvNormMethod;
 pub use reduce::average;
