@@ -5,9 +5,7 @@ use std::ptr::null_mut;
 
 use numers::MAX_NDIM;
 use numers::raw::{RawBool, binary, broadcast_shape, broadcast_strides, cross_raw, matmul_raw};
-use numpy::npyffi::{
-    NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_WRITEABLE, PY_ARRAY_API, PY_UFUNC_API, PyArrayObject,
-};
+use numpy::npyffi::{NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_WRITEABLE, PY_UFUNC_API};
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
@@ -91,7 +89,7 @@ pub unsafe fn product_into(
             }
         };
         let fits = made.type_num == target.type_num && made.shape() == target.shape();
-        let copied = fits && PY_ARRAY_API.PyArray_CopyInto(py, out.cast(), new.cast()) == 0;
+        let copied = fits && crate::native::copy_into(py, out, new) == 0;
         ffi::Py_DECREF(new);
         match (fits, copied) {
             (false, _) => None, // NumPy converts the result or explains the mistake
@@ -171,7 +169,7 @@ pub unsafe fn product(
             if array.is_null() {
                 return Some(array); // out of memory
             }
-            let data = (*array.cast::<PyArrayObject>()).fields.data;
+            let data = crate::array::of(array).data;
             (array, data.cast::<u8>())
         };
         // The result is in C order.
@@ -232,7 +230,7 @@ pub unsafe fn outer(py: Python<'_>, t: &Types, args: &[*mut PyObject]) -> Option
         if new.is_null() {
             return Some(new);
         }
-        let out = (*new.cast::<PyArrayObject>()).fields.data;
+        let out = crate::array::of(new).data;
         let size = kind.size() as isize;
         let errors = watched(py, kind, shape[0] * shape[1], || {
             with_type!(kind, T => binary::<T, T, T>(
@@ -262,7 +260,7 @@ pub unsafe fn cross(py: Python<'_>, t: &Types, args: &[*mut PyObject]) -> Option
         if new.is_null() {
             return Some(new);
         }
-        let out = (*new.cast::<PyArrayObject>()).fields.data;
+        let out = crate::array::of(new).data;
         let (sa, sb) = (a.elements(shape), b.elements(shape));
         let mut so = [1; MAX_NDIM];
         for i in (1..ndim).rev() {

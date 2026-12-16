@@ -3,11 +3,11 @@
 //! It is a heap type with the exact memory layout of `numpy.ndarray`: no fields, no `__dict__` and
 //! no subclasses of its own. That is what makes [`adopt`] sound.
 
-use std::ffi::{c_int, c_void};
+use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
 use numpy::npyffi::{
-    NPY_TYPES, NpyTypes, PY_ARRAY_API, PyArrayObject, PyArrayObject_fields, get_type_object,
+    NPY_TYPES, NpyTypes, PY_ARRAY_API, PyArray_Descr, PyArrayObject, get_type_object, npy_intp,
 };
 use pyo3::ffi::{self, PyObject, PyTypeObject};
 use pyo3::prelude::*;
@@ -55,6 +55,8 @@ pub struct Types {
     pub report: Report,
     /// `NUMERS_ARRAY=native`: results are `numers.native.Array`, on numers' own memory.
     pub native: bool,
+    /// `numers.native.Array`
+    pub native_type: *mut PyTypeObject,
 }
 
 // SAFETY: the pointers are set once and both types live until the interpreter exits.
@@ -183,17 +185,77 @@ pub fn create_type(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
             dot,
             report,
             native: std::env::var_os("NUMERS_ARRAY").is_some_and(|v| v == "native"),
+            // A reference that is never given back: the type lives as long as the module.
+            native_type: py
+                .get_type::<crate::native::NativeArray>()
+                .into_ptr()
+                .cast(),
         })
     })?;
     // SAFETY: the type is alive, see `Types`.
     Ok(unsafe { Bound::from_borrowed_ptr(py, types.array.cast()).cast_into_unchecked() })
 }
 
-/// The fields of `obj` if it is exactly an `Array` or a `numpy.ndarray`, not another subclass.
-pub unsafe fn fields<'a>(t: &Types, obj: *mut PyObject) -> Option<&'a PyArrayObject_fields> {
+/// What Rust reads of an array, named as in NumPy's `PyArrayObject`.
+///
+/// The pointers stay valid while the array lives: they point into the array object itself.
+#[derive(Clone, Copy)]
+pub struct Fields {
+    pub data: *mut c_char,
+    pub nd: c_int,
+    pub dimensions: *mut npy_intp,
+    /// In bytes.
+    pub strides: *mut npy_intp,
+    /// Null for numers' own arrays.
+    pub base: *mut PyObject,
+    pub descr: *mut PyArray_Descr,
+    /// NumPy's `NPY_ARRAY_*` flags.
+    pub flags: c_int,
+}
+
+/// The fields of `obj` if it is exactly a numers array, an `Array` or a `numpy.ndarray`, not
+/// another subclass.
+pub unsafe fn fields(t: &Types, obj: *mut PyObject) -> Option<Fields> {
     unsafe {
         let ty = ffi::Py_TYPE(obj);
-        (ty == t.array || ty == t.ndarray).then(|| &(*obj.cast::<PyArrayObject>()).fields)
+        if ty == t.native_type {
+            return crate::native::fields_of(obj);
+        }
+        if ty != t.array && ty != t.ndarray {
+            return None;
+        }
+        let f = &(*obj.cast::<PyArrayObject>()).fields;
+        Some(Fields {
+            data: f.data,
+            nd: f.nd,
+            dimensions: f.dimensions,
+            strides: f.strides,
+            base: f.base,
+            descr: f.descr,
+            flags: f.flags,
+        })
+    }
+}
+
+/// [`fields`] of an array known to be one: a numers array, or one of NumPy's.
+///
+/// # Safety
+/// Attached to Python; `obj` is an alive array.
+pub unsafe fn of(obj: *mut PyObject) -> Fields {
+    unsafe {
+        let t = types(Python::assume_attached());
+        fields(t, obj).unwrap_or_else(|| {
+            let f = &(*obj.cast::<PyArrayObject>()).fields;
+            Fields {
+                data: f.data,
+                nd: f.nd,
+                dimensions: f.dimensions,
+                strides: f.strides,
+                base: f.base,
+                descr: f.descr,
+                flags: f.flags,
+            }
+        })
     }
 }
 
@@ -247,6 +309,10 @@ pub unsafe fn plain(py: Python<'_>, t: &Types, obj: *mut PyObject) -> *mut PyObj
     unsafe {
         if ffi::Py_TYPE(obj) == t.array {
             PY_ARRAY_API.PyArray_View(py, obj.cast(), null_mut(), t.ndarray)
+        } else if ffi::Py_TYPE(obj) == t.native_type {
+            let view = crate::native::numpy_of(py, obj);
+            ffi::Py_XINCREF(view);
+            view
         } else {
             ffi::Py_INCREF(obj);
             obj

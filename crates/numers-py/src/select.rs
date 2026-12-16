@@ -2,7 +2,6 @@
 
 use numers::raw::{RawBool, broadcast_shape, ternary};
 use numers::{Element, MAX_NDIM};
-use numpy::npyffi::PyArrayObject;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
@@ -78,7 +77,7 @@ unsafe fn run<A: Element, T: Element>(
         if new.is_null() {
             return Some(new);
         }
-        let fields = &(*new.cast::<PyArrayObject>()).fields;
+        let fields = crate::array::of(new);
         let mut out = [0; MAX_NDIM];
         for (i, s) in out[..ndim].iter_mut().enumerate() {
             *s = *fields.strides.add(i) / size_of::<T>() as isize;

@@ -12,7 +12,7 @@ use numers::raw::{
 use numers::{BitOrder, Element, IndexMode, MAX_NDIM, PadMode, broadcast_shapes};
 use numpy::npyffi::{
     NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_OWNDATA, NPY_ARRAY_WRITEABLE,
-    NPY_TYPES, PY_ARRAY_API, PyArrayObject,
+    NPY_TYPES, PY_ARRAY_API,
 };
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
@@ -1873,7 +1873,7 @@ pub unsafe fn argwhere(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
         let nrows = if cols.is_empty() {
             0
         } else {
-            (*cols[0].cast::<PyArrayObject>()).fields.dimensions.read() as usize
+            crate::array::of(cols[0]).dimensions.read() as usize
         };
         let new = new_array(py, t, Kind::POSITION.type_num(), &[nrows, ndim], 0);
         if !new.is_null() && nrows > 0 {
@@ -3135,7 +3135,7 @@ pub unsafe fn ix_(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Nam
             let item = if op.kind == Kind::Bool {
                 let mut cols = columns(py, t, &op);
                 let col = cols.pop()?;
-                let n = (*col.cast::<PyArrayObject>()).fields.dimensions.read() as usize;
+                let n = crate::array::of(col).dimensions.read() as usize;
                 let mut sh = vec![1usize; ndim];
                 sh[ax] = n;
                 let reshaped = new_array(py, t, Kind::POSITION.type_num(), &sh, 0);
@@ -3281,7 +3281,7 @@ pub unsafe fn unpackbits(
 
 unsafe fn return_existing_or_view(py: Python<'_>, t: &Types, obj: *mut PyObject) -> *mut PyObject {
     unsafe {
-        if ffi::Py_TYPE(obj) == t.array {
+        if ffi::Py_TYPE(obj) == t.array || ffi::Py_TYPE(obj) == t.native_type {
             ffi::Py_INCREF(obj);
             obj
         } else {
@@ -3458,7 +3458,11 @@ unsafe fn to_array_core(
                 }
                 // An equivalent dtype, such as long and longlong: a view with the one asked for.
                 let descr = PY_ARRAY_API.PyArray_DescrFromType(py, dst_type);
-                return Some(PY_ARRAY_API.PyArray_View(py, a_o.cast(), descr, t.array));
+                let view = crate::native::numpy_of(py, a_o);
+                if view.is_null() {
+                    return Some(view);
+                }
+                return Some(PY_ARRAY_API.PyArray_View(py, view.cast(), descr, t.array));
             }
             if copy_opt == Some(false) {
                 return None;

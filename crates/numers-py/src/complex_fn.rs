@@ -10,9 +10,7 @@ use numers::raw::{
     isreal_raw, sort_complex_rows,
 };
 use numers::{Cast, Complex, MAX_NDIM};
-use numpy::npyffi::{
-    NPY_ARRAY_ALIGNED, NPY_ARRAY_WRITEABLE, NPY_TYPES, PY_ARRAY_API, PyArrayObject,
-};
+use numpy::npyffi::{NPY_ARRAY_ALIGNED, NPY_ARRAY_WRITEABLE, NPY_TYPES, PyArrayObject};
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
@@ -234,8 +232,7 @@ pub(crate) unsafe fn conj_ufunc(
                 && c.strides_bytes[..c.ndim] == x.strides_bytes[..x.ndim];
             if !same && from < hi && lo < to {
                 let new = conj_ufunc(py, t, args, None)?;
-                let ok = !new.is_null()
-                    && PY_ARRAY_API.PyArray_CopyInto(py, out_obj.cast(), new.cast()) == 0;
+                let ok = !new.is_null() && crate::native::copy_into(py, out_obj, new) == 0;
                 ffi::Py_XDECREF(new);
                 return Some(if ok {
                     ffi::Py_NewRef(out_obj)
@@ -347,11 +344,19 @@ pub unsafe fn imag(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
             return Some(new);
         }
         let count: usize = shape.iter().product();
-        let f = &mut (*new.cast::<PyArrayObject>()).fields;
+        let f = crate::array::of(new);
         if count > 0 {
             std::ptr::write_bytes(f.data, 0, count * op.kind.size());
         }
-        f.flags &= !NPY_ARRAY_WRITEABLE;
+        if ffi::Py_TYPE(new) == t.native_type {
+            if let Err(e) = Borrowed::from_ptr(py, new).setattr("writeable", false) {
+                e.restore(py);
+                ffi::Py_DECREF(new);
+                return Some(null_mut());
+            }
+        } else {
+            (*new.cast::<PyArrayObject>()).fields.flags &= !NPY_ARRAY_WRITEABLE;
+        }
         Some(new)
     }
 }
@@ -583,7 +588,7 @@ unsafe fn is_complex_or_real(
         }
         let count: usize = shape.iter().product();
         if count > 0 {
-            let f = &(*new.cast::<PyArrayObject>()).fields;
+            let f = crate::array::of(new);
             std::ptr::write_bytes(f.data, u8::from(check_real), count);
         }
         Some(new)

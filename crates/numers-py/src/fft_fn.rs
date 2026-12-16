@@ -10,7 +10,7 @@ use numers::raw::{
     rfftn_raw,
 };
 use numers::{Complex, MAX_NDIM, Norm};
-use numpy::npyffi::{NPY_TYPES, PyArrayObject};
+use numpy::npyffi::NPY_TYPES;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
@@ -851,7 +851,7 @@ unsafe fn shift_impl(
             return Some(new);
         }
         if !shape.contains(&0) {
-            let f = &(*new.cast::<PyArrayObject>()).fields;
+            let f = crate::array::of(new);
             let mut dst_strides = [0isize; MAX_NDIM];
             for (i, s) in dst_strides[..ndim].iter_mut().enumerate() {
                 *s = *f.strides.add(i);

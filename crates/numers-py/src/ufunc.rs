@@ -8,8 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use numers::raw::{self, RawBool, axis_order, broadcast_shape, broadcast_strides};
 use numers::{Bits, Element, Float, Integer, MAX_NDIM, Number};
 use numpy::npyffi::{
-    NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_WRITEABLE, PY_ARRAY_API, PY_UFUNC_API, PyArrayObject,
-    npy_intp,
+    NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_WRITEABLE, PY_ARRAY_API, PY_UFUNC_API, npy_intp,
 };
 use pyo3::exceptions::PyTypeError;
 use pyo3::ffi::{self, PyObject};
@@ -380,8 +379,7 @@ pub unsafe fn call(
             // `out` may be an input too, which NumPy needs unchanged if it has to take over, and
             // one that overlaps an input in another way is written after reading all of it.
             let new = call(py, t, op, args, None)?;
-            let done =
-                !new.is_null() && PY_ARRAY_API.PyArray_CopyInto(py, target.cast(), new.cast()) == 0;
+            let done = !new.is_null() && crate::native::copy_into(py, target, new) == 0;
             ffi::Py_XDECREF(new);
             return Some(if done {
                 ffi::Py_NewRef(target)
@@ -400,7 +398,7 @@ pub unsafe fn call(
             target
         };
 
-        let f = &(*target.cast::<PyArrayObject>()).fields;
+        let f = crate::array::of(target);
         let mut strides = [0; MAX_NDIM];
         for (i, s) in strides[..ndim].iter_mut().enumerate() {
             *s = *f.strides.add(i) / out_kind.size() as isize;
@@ -662,8 +660,7 @@ unsafe fn ldexp_call(
 
         if !target.is_null() && overlaps {
             let new = ldexp_call(py, t, args, None)?;
-            let done =
-                !new.is_null() && PY_ARRAY_API.PyArray_CopyInto(py, target.cast(), new.cast()) == 0;
+            let done = !new.is_null() && crate::native::copy_into(py, target, new) == 0;
             ffi::Py_XDECREF(new);
             return Some(if done {
                 ffi::Py_NewRef(target)
@@ -681,7 +678,7 @@ unsafe fn ldexp_call(
             ffi::Py_INCREF(target);
             target
         };
-        let f = &(*target.cast::<PyArrayObject>()).fields;
+        let f = crate::array::of(target);
         let mut out_strides = [0; MAX_NDIM];
         for (i, s) in out_strides[..ndim].iter_mut().enumerate() {
             *s = *f.strides.add(i) / float_kind.size() as isize;
@@ -811,16 +808,8 @@ unsafe fn two_out_call(
                 if pair.is_null() {
                     return Some(null_mut());
                 }
-                let ok = PY_ARRAY_API.PyArray_CopyInto(
-                    py,
-                    o1.cast(),
-                    ffi::PyTuple_GetItem(pair, 0).cast(),
-                ) == 0
-                    && PY_ARRAY_API.PyArray_CopyInto(
-                        py,
-                        o2.cast(),
-                        ffi::PyTuple_GetItem(pair, 1).cast(),
-                    ) == 0;
+                let ok = crate::native::copy_into(py, o1, ffi::PyTuple_GetItem(pair, 0)) == 0
+                    && crate::native::copy_into(py, o2, ffi::PyTuple_GetItem(pair, 1)) == 0;
                 ffi::Py_DECREF(pair);
                 if !ok {
                     return Some(null_mut());
@@ -872,8 +861,8 @@ unsafe fn two_out_call(
                 [n1, n2]
             }
         };
-        let f1 = &(*t1.cast::<PyArrayObject>()).fields;
-        let f2 = &(*t2.cast::<PyArrayObject>()).fields;
+        let f1 = crate::array::of(t1);
+        let f2 = crate::array::of(t2);
         let mut so1 = [0; MAX_NDIM];
         let mut so2 = [0; MAX_NDIM];
         for i in 0..ndim {

@@ -5,7 +5,7 @@ use std::ptr::null_mut;
 
 use numers::raw::{self, RawBool};
 use numers::{Cast, Element, Float, MAX_NDIM, Number, Reduce, Side};
-use numpy::npyffi::{NPY_ARRAY_WRITEABLE, PyArrayObject};
+use numpy::npyffi::NPY_ARRAY_WRITEABLE;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
@@ -29,7 +29,7 @@ pub fn none_is_null(x: *mut PyObject) -> *mut PyObject {
 /// Where the elements of a new array are. Strides count elements.
 pub unsafe fn target<O>(new: *mut PyObject) -> (*mut O, [isize; MAX_NDIM]) {
     unsafe {
-        let f = &(*new.cast::<PyArrayObject>()).fields;
+        let f = crate::array::of(new);
         let mut strides = [0; MAX_NDIM];
         for (i, s) in strides[..f.nd as usize].iter_mut().enumerate() {
             *s = *f.strides.add(i) / size_of::<O>() as isize;

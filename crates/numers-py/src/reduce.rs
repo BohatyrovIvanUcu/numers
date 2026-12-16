@@ -5,7 +5,7 @@ use std::ptr::null_mut;
 
 use numers::raw::{self, Extreme, RawBool};
 use numers::{Cast, Element, Float, MAX_NDIM, Number, Reduce};
-use numpy::npyffi::{PY_ARRAY_API, PY_UFUNC_API, PyArray_Descr, PyArrayObject};
+use numpy::npyffi::{PY_ARRAY_API, PY_UFUNC_API, PyArray_Descr};
 use pyo3::exceptions::PyTypeError;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
@@ -296,11 +296,11 @@ pub unsafe fn reduce(
             if array.is_null() {
                 return Some(array); // out of memory
             }
-            (array, (*array.cast::<PyArrayObject>()).fields.data.cast())
+            (array, crate::array::of(array).data.cast())
         };
         let mut out = [0; MAX_NDIM];
         if kept > 0 {
-            let f = &(*array.cast::<PyArrayObject>()).fields;
+            let f = crate::array::of(array);
             let size = Kind::from_type_num(type_num)?.size() as isize;
             let mut from = 0;
             for i in 0..ndim {

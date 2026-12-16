@@ -10,8 +10,9 @@ use std::sync::Arc;
 
 use numers::{DType, DynArray, Order, Storage};
 use numpy::npyffi::{
-    NPY_ARRAY_OWNDATA, NPY_ARRAY_WRITEABLE, NPY_TYPES, PY_ARRAY_API, PyArrayObject,
-    PyDataType_ALIGNMENT, PyDataType_ELSIZE, npy_intp,
+    NPY_ARRAY_ALIGNED, NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_OWNDATA,
+    NPY_ARRAY_WRITEABLE, NPY_TYPES, PY_ARRAY_API, PyArrayObject, PyDataType_ALIGNMENT,
+    PyDataType_ELSIZE, npy_intp,
 };
 use pyo3::exceptions::{PyBufferError, PyTypeError, PyValueError};
 use pyo3::ffi;
@@ -19,7 +20,7 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyTuple};
 
-use crate::array::{fields, types};
+use crate::array::{Fields, fields, types};
 use crate::operand::{Kind, SWAPPED};
 
 /// The element type of a [`NativeArray`]: `numers.native.dtype`.
@@ -344,6 +345,14 @@ impl NativeArray {
         self.owns
     }
 
+    /// For the tests: whether NumPy's view of this array has been made.
+    #[getter]
+    fn _has_view(&self) -> bool {
+        self.view
+            .get(unsafe { Python::assume_attached() })
+            .is_some()
+    }
+
     /// For NumPy, without a copy.
     #[getter]
     fn __array_interface__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -433,12 +442,10 @@ impl NativeArray {
         kwargs: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let py = slf.py();
-        let mut seen = Vec::new();
-        let this = slf.borrow().view(py)?;
-        let inputs = to_numpy(py, inputs.as_any(), &mut seen)?;
-        let kwargs = kwargs
-            .map(|k| to_numpy(py, k.as_any(), &mut seen))
-            .transpose()?;
+        // Rust reads numers arrays as they are; what it leaves to NumPy gets NumPy's views.
+        let this = slf.as_any().clone();
+        let kwargs = kwargs.map(|k| k.as_any().clone());
+        let inputs = inputs.as_any().clone();
         let mut args = vec![ufunc.as_ptr(), method.as_ptr()];
         args.extend(
             inputs
@@ -470,7 +477,7 @@ impl NativeArray {
             )?
         };
         drop(held);
-        from_numpy(py, &result, &seen)
+        from_numpy(py, &result, &Vec::new())
     }
 
     /// A copy in C (or `'F'`) order.
@@ -538,8 +545,8 @@ unsafe fn numpy_view(
     }
 }
 
-/// A new, zeroed `numpy.ndarray` on numers' memory, or `None` for a type that numers does not
-/// keep. `fortran` lays it out in F order.
+/// A new numers array of NumPy's type `type_num`, or `None` for the types numers does not keep.
+/// Null with an error set if NumPy does not know the type.
 ///
 /// # Safety
 /// Attached to Python.
@@ -554,22 +561,121 @@ pub unsafe fn new_memory_array(
         return None; // no memory to own, and NumPy has strides of its own for it
     }
     let order = if fortran { Order::F } else { Order::C };
-    let a = DynArray::zeros(dtype, shape, order).ok()?; // NumPy reports what is wrong
-    // SAFETY: attached; a new reference, given back below.
+    let inner = DynArray::zeros(dtype, shape, order).ok()?; // NumPy reports what is wrong
+    // SAFETY: attached; a new reference.
+    let descr = unsafe {
+        Bound::from_owned_ptr_or_err(py, PY_ARRAY_API.PyArray_DescrFromType(py, type_num).cast())
+    };
+    let new = descr.and_then(|descr| {
+        let a = NativeArray {
+            inner,
+            descr: descr.unbind(),
+            view: PyOnceLock::new(),
+            owns: true,
+        };
+        Bound::new(py, a)
+    });
+    Some(new.map_or_else(
+        |e| {
+            e.restore(py);
+            std::ptr::null_mut()
+        },
+        |a| a.into_any().into_ptr(),
+    ))
+}
+
+/// [`fields`] of a numers array.
+///
+/// # Safety
+/// Attached to Python; `obj` is a [`NativeArray`].
+pub unsafe fn fields_of(obj: *mut ffi::PyObject) -> Option<Fields> {
     unsafe {
-        let descr = PY_ARRAY_API.PyArray_DescrFromType(py, type_num);
-        if descr.is_null() {
-            return Some(std::ptr::null_mut());
+        let py = Python::assume_attached();
+        let a = Borrowed::from_ptr(py, obj)
+            .cast_unchecked::<NativeArray>()
+            .try_borrow()
+            .ok()?;
+        let i = &a.inner;
+        let align = i.dtype().align() as isize;
+        let aligned = (i.as_ptr() as isize) % align == 0
+            && i.shape()
+                .iter()
+                .zip(i.strides())
+                .all(|(&n, &s)| n <= 1 || s % align == 0);
+        let flags = [
+            (i.is_c_contiguous(), NPY_ARRAY_C_CONTIGUOUS),
+            (i.is_f_contiguous(), NPY_ARRAY_F_CONTIGUOUS),
+            (a.owns, NPY_ARRAY_OWNDATA),
+            (aligned, NPY_ARRAY_ALIGNED),
+            (i.is_writeable(), NPY_ARRAY_WRITEABLE),
+        ]
+        .iter()
+        .filter(|f| f.0)
+        .fold(0, |all, f| all | f.1);
+        // The shape and strides live in `inner`, inside the object, as long as it does.
+        Some(Fields {
+            data: i.as_ptr().cast(),
+            nd: i.ndim() as c_int,
+            dimensions: i.shape().as_ptr() as *mut npy_intp,
+            strides: i.strides().as_ptr() as *mut npy_intp,
+            base: std::ptr::null_mut(),
+            descr: a.descr.as_ptr().cast(),
+            flags,
+        })
+    }
+}
+
+/// NumPy's `PyArray_CopyInto`, for numers arrays too: 0 if it worked, -1 with an error set.
+///
+/// # Safety
+/// Attached to Python; both are alive arrays.
+pub unsafe fn copy_into(py: Python<'_>, dst: *mut ffi::PyObject, src: *mut ffi::PyObject) -> c_int {
+    unsafe {
+        let (dst, src) = (numpy_of(py, dst), numpy_of(py, src));
+        if dst.is_null() || src.is_null() {
+            return -1;
         }
-        let view = numpy_view(py, &a, descr.cast());
-        ffi::Py_DECREF(descr.cast());
-        Some(view.map_or_else(
-            |e| {
+        PY_ARRAY_API.PyArray_CopyInto(py, dst.cast(), src.cast())
+    }
+}
+
+/// NumPy's `PyArray_Return`, for numers arrays too: a 0-d array becomes a NumPy scalar. Steals
+/// `obj`.
+///
+/// # Safety
+/// Attached to Python; `obj` is an alive array.
+pub unsafe fn array_return(py: Python<'_>, obj: *mut ffi::PyObject) -> *mut ffi::PyObject {
+    unsafe {
+        let view = numpy_of(py, obj);
+        if view != obj && !view.is_null() {
+            ffi::Py_INCREF(view);
+            ffi::Py_DECREF(obj);
+        } else if view.is_null() {
+            ffi::Py_DECREF(obj);
+            return view;
+        }
+        PY_ARRAY_API.PyArray_Return(py, view.cast())
+    }
+}
+
+/// `obj` for NumPy's C functions: a numers array's view of its memory, anything else itself.
+/// Borrowed, like `obj`; null with an error set if the view cannot be made.
+///
+/// # Safety
+/// Attached to Python; `obj` is alive.
+pub unsafe fn numpy_of(py: Python<'_>, obj: *mut ffi::PyObject) -> *mut ffi::PyObject {
+    unsafe {
+        let Ok(a) = Borrowed::from_ptr(py, obj).cast::<NativeArray>() else {
+            return obj;
+        };
+        // The array keeps its view, so the pointer outlives the reference dropped here.
+        match a.borrow().view(py) {
+            Ok(v) => v.as_ptr(),
+            Err(e) => {
                 e.restore(py);
                 std::ptr::null_mut()
-            },
-            Py::into_ptr,
-        ))
+            }
+        }
     }
 }
 
@@ -601,6 +707,10 @@ pub fn wrap<'py>(py: Python<'py>, a: &Bound<'py, PyAny>) -> PyResult<Bound<'py, 
         while !base.is_null() {
             if let Ok(m) = Borrowed::from_ptr(py, base).cast::<Memory>() {
                 ours = Some(m.get().0.clone());
+                break;
+            }
+            if let Ok(n) = Borrowed::from_ptr(py, base).cast::<NativeArray>() {
+                ours = Some(n.borrow().inner.storage().clone());
                 break;
             }
             base = match fields(t, base) {

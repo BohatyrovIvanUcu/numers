@@ -10,7 +10,7 @@ use numers::raw::{self, RawBool, broadcast_shape, broadcast_strides};
 use numers::{
     Array, Cast, ConvolveMode, Float, GradientSpacing, HistBins, MAX_NDIM, Number, Reduce, View,
 };
-use numpy::npyffi::{PY_ARRAY_API, PyArrayObject, npy_intp};
+use numpy::npyffi::{PY_ARRAY_API, npy_intp};
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyTuple};
@@ -830,7 +830,7 @@ pub unsafe fn trapezoid(
             if new.is_null() {
                 return Some(new);
             }
-            let f = &(*new.cast::<PyArrayObject>()).fields;
+            let f = crate::array::of(new);
             let mut s = Vec::with_capacity(y_shape.len());
             let mut k = 0;
             for i in 0..y_shape.len() {

@@ -6,7 +6,7 @@ use std::ptr::null_mut;
 
 use numers::raw::{self, Extreme, RawBool};
 use numers::{Cast, Element, Float, MAX_NDIM, Number, Reduce};
-use numpy::npyffi::{PY_UFUNC_API, PyArrayObject};
+use numpy::npyffi::PY_UFUNC_API;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
@@ -112,11 +112,11 @@ unsafe fn nan_reduce(
             if array.is_null() {
                 return Some(array);
             }
-            (array, (*array.cast::<PyArrayObject>()).fields.data.cast())
+            (array, crate::array::of(array).data.cast())
         };
         let mut out = [0isize; MAX_NDIM];
         if kept > 0 {
-            let f = &(*array.cast::<PyArrayObject>()).fields;
+            let f = crate::array::of(array);
             let mut from = 0;
             for i in 0..ndim {
                 if !lost[i] {
@@ -839,15 +839,11 @@ pub unsafe fn average(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
             if arr.is_null() {
                 return Some(arr);
             }
-            (
-                arr,
-                (*arr.cast::<PyArrayObject>()).fields.data.cast(),
-                order,
-            )
+            (arr, crate::array::of(arr).data.cast(), order)
         };
         let mut out_strides = [0isize; MAX_NDIM];
         if kept > 0 {
-            let f = &(*avg_arr.cast::<PyArrayObject>()).fields;
+            let f = crate::array::of(avg_arr);
             let mut from = 0;
             for i in 0..ndim {
                 if !lost[i] {
@@ -958,11 +954,11 @@ pub unsafe fn average(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: 
                 return Some(null_mut());
             }
             if order == 0 || left.len() <= 1 {
-                let dst = (*sow.cast::<PyArrayObject>()).fields.data.cast::<u8>();
+                let dst = crate::array::of(sow).data.cast::<u8>();
                 dst.copy_from_nonoverlapping(den_buf.as_ptr().cast(), results * res_size as usize);
             } else {
                 let mut src_strides = [0isize; MAX_NDIM];
-                let f_avg = &(*avg_arr.cast::<PyArrayObject>()).fields;
+                let f_avg = crate::array::of(avg_arr);
                 for (i, s) in src_strides[..kept].iter_mut().enumerate() {
                     *s = *f_avg.strides.add(i) / res_size;
                 }

@@ -13,8 +13,7 @@ use numers::raw::{
 };
 use numers::{MAX_NDIM, broadcast_shapes};
 use numpy::npyffi::{
-    NPY_ARRAY_ALIGNED, NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_WRITEABLE, PY_ARRAY_API, PyArrayObject,
-    npy_intp,
+    NPY_ARRAY_ALIGNED, NPY_ARRAY_F_CONTIGUOUS, NPY_ARRAY_WRITEABLE, PY_ARRAY_API, npy_intp,
 };
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
@@ -341,7 +340,7 @@ unsafe fn reshape_core(
         }
         let total: usize = old_shape.iter().product();
         if total > 0 {
-            let dst = (*new.cast::<PyArrayObject>()).fields.data.cast::<u8>();
+            let dst = crate::array::of(new).data.cast::<u8>();
             let elem_strides: Vec<isize> =
                 old_strides.iter().map(|s| s / elem_size as isize).collect();
             if f_order {

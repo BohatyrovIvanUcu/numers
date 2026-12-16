@@ -9,7 +9,6 @@ use std::ffi::{c_int, c_void};
 use std::mem::transmute;
 use std::ptr::null_mut;
 
-use numpy::npyffi::PyArrayObject;
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
@@ -158,7 +157,7 @@ unsafe extern "C" fn Py_mp_subscript(a: *mut PyObject, key: *mut PyObject) -> *m
         if !result.is_null()
             && ffi::Py_TYPE(result) == t.array
             && ffi::Py_REFCNT(result) == 1
-            && (*result.cast::<PyArrayObject>()).fields.nd == 0
+            && crate::array::of(result).nd == 0
         {
             (*result).ob_type = t.ndarray;
             ffi::Py_DECREF(t.array.cast()); // instances of heap types own a reference to them

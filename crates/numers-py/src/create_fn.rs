@@ -12,7 +12,7 @@ use numers::raw::{
     window_bartlett, window_blackman, window_hamming, window_hanning, window_kaiser,
 };
 use numers::{Cast, MAX_NDIM};
-use numpy::npyffi::{NPY_ARRAY_F_CONTIGUOUS, PY_ARRAY_API, PyArray_Descr, PyArrayObject};
+use numpy::npyffi::{NPY_ARRAY_F_CONTIGUOUS, PY_ARRAY_API, PyArray_Descr};
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
@@ -165,7 +165,7 @@ unsafe fn alloc_filled(
             return Some(new);
         }
         let total: usize = shape.iter().product();
-        let data = (*new.cast::<PyArrayObject>()).fields.data;
+        let data = crate::array::of(new).data;
         match fill {
             FillKind::Zero => {
                 if total > 0 {
@@ -255,7 +255,7 @@ unsafe fn like_filled(
             return Some(new);
         }
         let total: usize = shape.iter().product();
-        let data = (*new.cast::<PyArrayObject>()).fields.data;
+        let data = crate::array::of(new).data;
         match fill {
             FillKind::Zero if total > 0 => write_bytes(data.cast::<u8>(), 0, total * kind.size()),
             FillKind::One if total > 0 => fill_one(data.cast(), total, kind),
@@ -335,7 +335,7 @@ pub unsafe fn full(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
         }
         let total: usize = shape.iter().product();
         if total > 0 {
-            let data = (*new.cast::<PyArrayObject>()).fields.data;
+            let data = crate::array::of(new).data;
             with_type!(kind, T => {
                 let v = *val.data().cast::<T>();
                 std::slice::from_raw_parts_mut(data.cast::<T>(), total).fill(v);
@@ -402,7 +402,7 @@ pub unsafe fn full_like(
         }
         let total: usize = shape.iter().product();
         if total > 0 {
-            let data = (*new.cast::<PyArrayObject>()).fields.data;
+            let data = crate::array::of(new).data;
             with_type!(kind, T => {
                 let v = *val.data().cast::<T>();
                 std::slice::from_raw_parts_mut(data.cast::<T>(), total).fill(v);
@@ -516,7 +516,7 @@ pub unsafe fn arange(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &
         if new.is_null() || len == 0 {
             return Some(new);
         }
-        let data = (*new.cast::<PyArrayObject>()).fields.data;
+        let data = crate::array::of(new).data;
         macro_rules! fill_arange {
             ($t:ty) => {{
                 let out = std::slice::from_raw_parts_mut(data.cast::<$t>(), len);
@@ -641,7 +641,7 @@ pub unsafe fn linspace(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
             return Some(new);
         }
         if n > 0 {
-            let data = (*new.cast::<PyArrayObject>()).fields.data.cast();
+            let data = crate::array::of(new).data.cast();
             write_f64_cast(data, &buf, kind, true);
         }
         if !retstep {
@@ -704,7 +704,7 @@ pub unsafe fn logspace(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
             return Some(new);
         }
         if n > 0 {
-            let data = (*new.cast::<PyArrayObject>()).fields.data.cast();
+            let data = crate::array::of(new).data.cast();
             write_f64_cast(data, &buf, kind, false);
         }
         Some(new)
@@ -744,7 +744,7 @@ pub unsafe fn geomspace(
             return Some(new);
         }
         if n > 0 {
-            let data = (*new.cast::<PyArrayObject>()).fields.data.cast();
+            let data = crate::array::of(new).data.cast();
             write_f64_cast(data, &buf, kind, false);
         }
         Some(new)
@@ -776,7 +776,7 @@ pub unsafe fn eye(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Nam
         if new.is_null() {
             return Some(new);
         }
-        let data = (*new.cast::<PyArrayObject>()).fields.data.cast::<u8>();
+        let data = crate::array::of(new).data.cast::<u8>();
         if n * m > 0 {
             write_bytes(data, 0, n * m * kind.size());
             let (_, so) = target::<u8>(new);
@@ -803,7 +803,7 @@ pub unsafe fn identity(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
         if new.is_null() {
             return Some(new);
         }
-        let data = (*new.cast::<PyArrayObject>()).fields.data.cast::<u8>();
+        let data = crate::array::of(new).data.cast::<u8>();
         if n > 0 {
             write_bytes(data, 0, n * n * kind.size());
             let strides = [n as isize, 1];
@@ -924,7 +924,7 @@ pub unsafe fn diag(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &Na
                     return Some(new);
                 }
                 if n > 0 {
-                    let data = (*new.cast::<PyArrayObject>()).fields.data.cast::<u8>();
+                    let data = crate::array::of(new).data.cast::<u8>();
                     write_bytes(data, 0, n * n * a.kind.size());
                     with_type!(a.kind, T => {
                         let (out, so) = target::<T>(new);
@@ -963,7 +963,7 @@ pub unsafe fn diagflat(py: Python<'_>, t: &Types, args: &[*mut PyObject], named:
             return Some(new);
         }
         if n > 0 {
-            let data = (*new.cast::<PyArrayObject>()).fields.data.cast::<u8>();
+            let data = crate::array::of(new).data.cast::<u8>();
             write_bytes(data, 0, n * n * a.kind.size());
             let sa = a.elements(shape);
             with_type!(a.kind, T => {
@@ -1434,7 +1434,7 @@ pub unsafe fn mask_indices(
             return Some(null_mut());
         }
         if n > 0 {
-            let data = (*ones.cast::<PyArrayObject>()).fields.data.cast::<f64>();
+            let data = crate::array::of(ones).data.cast::<f64>();
             std::slice::from_raw_parts_mut(data, n * n).fill(1.0);
         }
         let k_obj = if k_o.is_null() {

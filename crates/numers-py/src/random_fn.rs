@@ -2141,7 +2141,7 @@ unsafe fn take_indices_along_axis<'py>(
             }
         }
         if out_shape.is_empty() {
-            let scalar = PY_ARRAY_API.PyArray_Return(py, obj.cast());
+            let scalar = crate::native::array_return(py, obj);
             return Ok(Bound::from_owned_ptr(py, scalar).unbind());
         }
         Ok(Bound::from_owned_ptr(py, obj).unbind())

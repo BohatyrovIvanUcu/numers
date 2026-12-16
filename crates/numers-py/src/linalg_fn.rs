@@ -15,7 +15,7 @@ use numers::{
     Array, EinsumOptimize, EinsumSpec, Element, MAX_NDIM, MatrixNormOrd, View, parse_subscripts,
 };
 use numpy::npyffi::{
-    NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_WRITEABLE, NPY_TYPES, PY_ARRAY_API, PyArrayObject, npy_intp,
+    NPY_ARRAY_C_CONTIGUOUS, NPY_ARRAY_WRITEABLE, NPY_TYPES, PY_ARRAY_API, npy_intp,
 };
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
@@ -119,7 +119,7 @@ unsafe fn to_py_held<T: Copy>(
             if obj.is_null() {
                 return Some(null_mut());
             }
-            let dst = (*obj.cast::<PyArrayObject>()).fields.data.cast::<T>();
+            let dst = crate::array::of(obj).data.cast::<T>();
             dst.write(val);
             return Some(obj);
         }
@@ -140,7 +140,7 @@ unsafe fn to_py_held<T: Copy>(
             }
             let dst = target::<T>(c_arr).0;
             std::ptr::copy_nonoverlapping(arr.as_slice().as_ptr(), dst, arr.as_slice().len());
-            let ok = PY_ARRAY_API.PyArray_CopyInto(py, new.cast(), c_arr.cast()) == 0;
+            let ok = crate::native::copy_into(py, new, c_arr) == 0;
             ffi::Py_DECREF(c_arr);
             if !ok {
                 ffi::Py_DECREF(new);
@@ -184,7 +184,7 @@ unsafe fn copy_into_out(
             return None;
         };
         let fits = made_op.type_num == target_op.type_num && made_op.shape() == target_op.shape();
-        let copied = fits && PY_ARRAY_API.PyArray_CopyInto(py, out.cast(), new.cast()) == 0;
+        let copied = fits && crate::native::copy_into(py, out, new) == 0;
         ffi::Py_DECREF(new);
         match (fits, copied) {
             (false, _) => None,
@@ -1205,7 +1205,7 @@ pub unsafe fn cross(py: Python<'_>, t: &Types, args: &[*mut PyObject], named: &N
         if new.is_null() {
             return Some(new);
         }
-        let out_ptr = (*new.cast::<PyArrayObject>()).fields.data;
+        let out_ptr = crate::array::of(new).data;
         let mut so = [0isize; MAX_NDIM];
         let mut step = 1isize;
         for i in (0..ndim).rev() {

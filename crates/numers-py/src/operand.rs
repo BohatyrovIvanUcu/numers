@@ -6,7 +6,7 @@ use std::ptr::null;
 
 use numers::raw::{self, RawBool, broadcast_strides};
 use numers::{Cast, MAX_NDIM};
-use numpy::npyffi::{NPY_ARRAY_ALIGNED, NPY_TYPES, PY_ARRAY_API, PyArrayObject_fields};
+use numpy::npyffi::{NPY_ARRAY_ALIGNED, NPY_TYPES, PY_ARRAY_API};
 use pyo3::ffi::{self, PyObject};
 use pyo3::prelude::*;
 
@@ -231,7 +231,7 @@ impl Operand {
         }
     }
 
-    pub unsafe fn from_array(f: &PyArrayObject_fields) -> Option<Operand> {
+    pub unsafe fn from_array(f: crate::array::Fields) -> Option<Operand> {
         unsafe {
             let descr = &(*f.descr).fields;
             let ndim = f.nd as usize;
