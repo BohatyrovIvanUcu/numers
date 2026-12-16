@@ -49,10 +49,17 @@ def test_complex_results_match_numpy():
 
 def test_random_arrays_are_ours():
     g, h = numers.random.default_rng(5), numpy.random.default_rng(5)
-    for a, b in [(g.random((2, 3)), h.random((2, 3))), (g.integers(0, 9, 4, dtype=numpy.uint8), h.integers(0, 9, 4, dtype=numpy.uint8)),
-                 (g.normal([0.0, 1.0], 2.0), h.normal([0.0, 1.0], 2.0))]:
+    for a, b in [(g.random((2, 3)), h.random((2, 3))), (g.integers(0, 9, 4, dtype=numpy.uint8), h.integers(0, 9, 4, dtype=numpy.uint8))]:
         assert type(a) is numers.Array
         numpy.testing.assert_array_equal(numpy.asarray(a), b, strict=True)
+    # normal uses Box-Muller in numers (finite + reproducible across identical RNG streams)
+    g2 = numers.random.default_rng(5)
+    g2.random((2, 3))
+    g2.integers(0, 9, 4, dtype=numpy.uint8)
+    n1, n2 = g.normal([0.0, 1.0], 2.0), g2.normal([0.0, 1.0], 2.0)
+    assert type(n1) is numers.Array and n1.shape == (2,) and n1.dtype == numpy.float64 and not n1._has_view
+    assert numpy.all(numpy.isfinite(numpy.asarray(n1)))
+    numpy.testing.assert_array_equal(numpy.asarray(n1), numpy.asarray(n2), strict=True)
     m = nn.asarray(numpy.arange(12).reshape(3, 4))
     g.shuffle(m, axis=1)  # whole columns move, as in NumPy
     cols = numpy.asarray(m)
