@@ -55,8 +55,16 @@ def _out(x, seen):
     return x
 
 
+def _keep_out(kwargs, seen):
+    """What was given as ``out=`` comes back as itself."""
+    out = kwargs.get("out")
+    for x in out if type(out) is tuple else (out,):
+        seen[id(x)] = (x, x)
+
+
 def _call(f, args, kwargs):
     seen = {}
+    _keep_out(kwargs, seen)
     return _out(f(*_in(args, seen), **_in(kwargs, seen)), seen)
 
 
@@ -168,6 +176,7 @@ def __dir__():
 def _method(name):
     def call(self, *args, **kwargs):
         seen = {}
+        _keep_out(kwargs, seen)
         view = _in(self, seen)
         return _out(getattr(view, name)(*_in(args, seen), **_in(kwargs, seen)), seen)
 
@@ -276,6 +285,17 @@ def _reduce(self):
     return _from_numpy, (self.to_numpy().copy(),)
 
 
+def _reduce_ex(self, protocol):
+    # Protocol 5 hands NumPy's buffer of the same memory to the pickler, which may keep it out of band.
+    func, args, *state = self.to_numpy().__reduce_ex__(protocol)
+    return _reduce(self) if state else (_rebuild, (func, *args))
+
+
+def _rebuild(func, *args):
+    return _wrap(func(*args))
+
+
 Array.__array_function__ = _array_function
 Array.__reduce__ = _reduce
+Array.__reduce_ex__ = _reduce_ex
 Array.__module__ = __name__

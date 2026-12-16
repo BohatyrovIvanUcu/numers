@@ -10,7 +10,7 @@ use pyo3::types::{PyDict, PyTuple};
 
 use crate::array::{Types, adopt_all, types};
 use crate::linalg::{Product, cross, outer, product, product_into, via_method};
-use crate::native::{from_numpy, to_numpy};
+use crate::native::{from_numpy, keep_out, keep_view, to_numpy};
 use crate::reduce::{norm, replace};
 use crate::select;
 use crate::{
@@ -477,11 +477,21 @@ impl Function {
         let t = types(py);
         if t.native {
             // Rust reads numers arrays as they are. NumPy gets its views of them, and the caller
-            // gets numers arrays back.
-            if let Some(result) = self.run(args, kwargs) {
-                return from_numpy(py, &result?, &Vec::new());
-            }
+            // gets numers arrays back, and what was given as `out=` as itself.
             let mut seen = Vec::new();
+            if let Some(out) = kwargs.map(|k| k.get_item("out")).transpose()?.flatten() {
+                keep_out(&out, &mut seen);
+            }
+            if let Some(result) = self.run(args, kwargs) {
+                let result = result?;
+                for x in args
+                    .iter()
+                    .chain(kwargs.into_iter().flat_map(|k| k.values()))
+                {
+                    keep_view(&x, &mut seen);
+                }
+                return from_numpy(py, &result, &seen);
+            }
             let args = to_numpy(py, args.as_any(), &mut seen)?.cast_into::<PyTuple>()?;
             let kwargs = match kwargs {
                 Some(k) => Some(to_numpy(py, k.as_any(), &mut seen)?.cast_into::<PyDict>()?),
